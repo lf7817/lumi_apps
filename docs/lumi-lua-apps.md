@@ -1,0 +1,1024 @@
+# lumi_apps — Lumi for Pico Lua 应用开发指引
+
+`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南基于 `lumi_ui_read_pico.bin`（固件 1.0.2）的静态逆向、固件内置的 7 个 Lua 应用源码，以及当前应用 `apps/2048/` 在多轮实机测试中的经验整理。
+
+当前 `lumi_apps` 集合只有一个应用：`2048`。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
+
+适用于：
+
+- 小纸 Pico / Lumi（ESP32-S3，540×960 电子墨水屏）
+- 固件 1.0.2，内置 Lua 5.4.7
+- 在 TF 卡 `apps/` 下直接运行的第三方 Lua 应用
+
+> 固件未公开正式的第三方 Lua SDK，下文接口来自运行时注册表的逆向结果。升级固件后请重新做真机验证，并在关键路径上使用 `pcall` 或能力判断。
+
+## 目录
+
+1. [最快上手](#1-最快上手)
+2. [固件与运行模型](#2-固件与运行模型)
+3. [应用目录与 manifest](#3-应用目录与-manifest)
+4. [生命周期与事件](#4-生命周期与事件)
+5. [屏幕、旋转与布局](#5-屏幕旋转与布局)
+6. [输入、点击与手势](#6-输入点击与手势)
+7. [绘图与电子墨水刷新](#7-绘图与电子墨水刷新)
+8. [声音与系统限制](#8-声音与系统限制)
+9. [文件、存储与常用模块](#9-文件存储与常用模块)
+10. [最小骨架与常用做法](#10-最小骨架与常用做法)
+11. [应用案例：2048](#11-应用案例2048)
+12. [固件内置应用参考](#12-固件内置应用参考)
+13. [图标与发布检查](#13-图标与发布检查)
+14. [排错清单](#14-排错清单)
+15. [LMC1 与接口附录](#15-lmc1-与接口附录)
+
+---
+
+## 1. 最快上手
+
+### 应用集合结构
+
+`lumi_apps` 的 `apps/` 目录对应设备 TF 卡根目录的 `/sdcard/apps/`。每个子目录就是一个独立应用，目录名即应用 ID。
+
+```text
+lumi_apps/
+  apps/
+    2048/                    # 当前唯一应用
+      main.lua
+      manifest.json
+      icon.png
+  docs/
+    lumi-lua-apps.md
+  tools/
+    unpack_lmc.py
+```
+
+新增应用时在 `apps/` 下建立新的应用目录，例如 `apps/calculator/`、`apps/notes/`。
+
+### 安装当前应用：2048
+
+1. 用 FAT32 或 exFAT 格式化 microSD 卡。
+2. 把仓库里的 `apps/2048/` 整个目录复制到 TF 卡根目录的 `apps/` 下。
+3. 最终路径应为：
+
+```text
+/sdcard/apps/2048/main.lua
+/sdcard/apps/2048/manifest.json
+/sdcard/apps/2048/icon.png
+```
+
+4. 插卡并重启设备，打开“应用”列表即可看到 `2048`。
+
+应用运行时，相对路径会落在自己的数据目录：
+
+```text
+/sdcard/apps/2048/data/save.json
+```
+
+### 最小可运行应用
+
+第三方应用直接放明文 `.lua` 即可，不需要重刷固件，也不需要把源码加密成 `LMC1`。
+
+```text
+apps/
+  hello/
+    main.lua
+```
+
+```lua
+local G = gfx.G
+
+function on_init()
+    sys.keys(nil, "退出")
+end
+
+function on_draw()
+    local w, h = gfx.size()
+    gfx.clear(G.PAPER)
+    gfx.text(w / 2, h / 2 - 30, "Hello Lumi", 42, true, G.INK, 1)
+end
+
+function on_key(key)
+    if key == 2 then
+        sys.exit()
+    end
+end
+```
+
+固件先检查入口文件是否以 `LMC1` 开头；不是 `LMC1` 就按普通 Lua 源码加载。
+
+---
+
+## 2. 固件与运行模型
+
+### 技术栈
+
+- 硬件：ESP32-S3
+- 系统：ESP-IDF 6.1
+- 脚本引擎：Lua 5.4.7
+- 屏幕：540×960 电子墨水屏，支持竖屏/横屏旋转
+- 存储：TF 卡 `/sdcard`
+
+### 应用扫描规则
+
+- 仓库 `lumi_apps/apps/` 与设备上的 `/sdcard/apps/` 一一对应；当前集合中只有 `2048`。
+- 扫描目录：`/sdcard/apps/`
+- 每个子目录是一个应用，子目录名就是应用 ID。
+- 应用 ID 最长 31 字节，不要以 `.` 开头。
+- 最多加载 32 个应用。
+- 默认入口文件是 `main.lua`，可选 `manifest.json` 设置显示名、图标、作者和描述。
+- `main.lua` 不是返回模块表，而是在顶层定义全局回调函数，例如 `on_init`、`on_draw`、`on_touch`。
+- 顶层 `local` 变量的生命周期等于应用运行期间，可用于保存游戏状态。
+
+### 明文源码与内置应用
+
+- 外部应用直接使用明文 Lua。
+- 固件内置的 7 个应用使用 `LMC1` 加密封装，启动时由固件解密后加载。
+- 运行时同样支持明文 Lua，因此第三方开发无需处理 `LMC1`。
+
+### 关键固件位置（1.0.2）
+
+| 内容 | 地址/字符串 |
+| --- | --- |
+| 应用目录 | `/sdcard/apps/%s`，`0x3c23d788` |
+| 应用数据目录 | `/sdcard/apps/%s/data`，`0x3c23d798` |
+| manifest | `%s/manifest.json`，`0x3c23df98` |
+| 默认入口 | `main.lua`，`0x3c23dfd0` |
+| 应用扫描与 manifest 解析 | 约 `0x420e34a0`–`0x420e3a40` |
+| LMC1 解密与加载 | 约 `0x420ddf98`–`0x420de230` |
+
+---
+
+## 3. 应用目录与 manifest
+
+### 最小结构
+
+下面以通用目录为例；当前 `lumi_apps` 中对应的是 `apps/2048/`。
+
+```text
+apps/
+  myapp/
+    main.lua
+```
+
+### 推荐结构
+
+```text
+apps/
+  myapp/
+    main.lua
+    manifest.json
+    icon.png
+```
+
+### manifest.json 字段
+
+1.0.2 的解析器实际识别以下字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `name` | string | 应用列表显示名，最长 31 字节 |
+| `author` | string | 作者，最长 31 字节 |
+| `description` | string | 描述，最长 95 字节 |
+| `icon` | string | 内置图标名，或相对应用目录的图片路径 |
+| `entry` | string | 可选入口文件名，默认 `main.lua`，最长 47 字节 |
+| `min_api` | number | 可选最低 API 版本，正整数 |
+
+注意：
+
+- 使用 UTF-8，不要带 BOM。
+- `description` 的限制是 **95 字节**，中文通常占 3 字节，实际约 30 个汉字。
+- 1.0.2 的解析器里 `entry` 和 `version` 会写入同一段临时缓冲。为规避兼容问题，不要写 `version`，直接使用默认入口 `main.lua`。
+- `icon` 如果包含 `.`，会被当成应用目录下的相对路径。路径不能含 `..`、不能以 `/` 开头、不能含 `\`，并且文件必须存在。
+
+内置图标名可直接用于 `manifest.json` 的 `icon` 字段：
+
+```text
+apps, calculator, gomoku, alarm, pomodoro, tomato, flipclock,
+pixelpad, plus, star, bell, clock, timer, image, pen, wifi, play
+```
+
+示例：
+
+```json
+{
+  "name": "2048",
+  "author": "Lumi",
+  "description": "经典 4×4 数字合成游戏，支持手势与四向方向键、自动存档和撤销。",
+  "icon": "icon.png"
+}
+```
+
+### 自定义图标
+
+- 推荐 256×256、8-bit RGBA PNG。
+- 图标会显示在应用列表中，建议用大色块、粗轮廓和高对比，不要依赖很细的线条或小字。
+- 同时缩到 64×64 检查可读性。
+- 仓库中的 `apps/2048/icon.png` 就是按此规格制作的，四个方块按阅读顺序组成“2048”。
+
+---
+
+## 4. 生命周期与事件
+
+### 回调表
+
+在 `main.lua` 顶层定义这些全局函数。用不到的可以不定义。
+
+| 回调 | 触发时机与用途 |
+| --- | --- |
+| `on_init()` | 应用启动；加载存档、初始化状态、设置软键和模式 |
+| `on_draw()` | 系统要求重绘；只负责把完整界面画进帧缓冲 |
+| `on_touch(ev, x, y)` | 触摸事件；`ev` 为 `"down"`、`"move"` 或 `"up"` |
+| `on_swipe(dir)` | 水平系统手势；本机实测 `dir < 0` 为右滑、`dir > 0` 为左滑 |
+| `on_vswipe(dir)` | 垂直系统手势；`dir < 0` 为上滑、`dir > 0` 为下滑 |
+| `on_key(key)` | 软键/物理键；`0` 为左键，`2` 为右键/返回/退出 |
+| `on_timer()` | `sys.set_timer(ms)` 设置的周期定时器触发 |
+| `on_wake()` | 屏幕从睡眠恢复；通常需要整页刷新恢复画面 |
+| `on_exit()` | 退出应用；保存状态、关闭 `drag_mode`、停止声音 |
+| `on_input(ok, text)` | `ui.input(...)` 输入框的异步结果 |
+| `on_net(req_id, ok, status, payload)` | `net.request(...)` 的异步结果 |
+
+固件字符串中还注册了 `on_ble`、`on_wifi`，但 7 个内置应用没有使用它们；除非做固件相关实验，不建议依赖这些高级回调。
+
+### 生命周期要点
+
+- `on_init()` 只执行一次，适合建立默认状态和读取存档。
+- 应用不会自动持久化 Lua 变量；必须在状态变化或 `on_exit()` 时写入文件。
+- `on_draw()` 不要反复调用 `gfx.flush`。把绘制和刷新分开：事件处理中重画受影响内容后，再调用一次或多次 `gfx.flush`。
+- 横竖屏切换会再次触发绘制；不要在 `on_init()` 里把坐标写死，应在 `layout()` 中调用 `gfx.size()` 重新计算。
+- 退出前如果开启了 `sys.drag_mode(true)`，务必在 `on_exit()` 里调用 `sys.drag_mode(false)`。
+- 周期性任务用 `sys.set_timer(ms)`，结束时设为 `0`；需要保持屏幕唤醒时配合 `sys.keep_awake(true)`，完成后关闭并视需要 `sys.doze(false)`。
+
+### 软键标签
+
+```lua
+sys.keys("撤销", "退出")
+```
+
+- 第一个参数显示在左键 `0` 上，第二个显示在右键 `2` 上。
+- 传 `nil` 可以清掉对应标签。
+- 中部“首页”由系统处理。
+- 标签不会根据应用状态自动更新；如果状态变化后文案要变，应在 `on_draw()` 或每个事件末尾调用 `update_keys()`。7 个内置应用都采用包装回调的方式在事件后刷新标签。
+
+---
+
+## 5. 屏幕、旋转与布局
+
+### 实际尺寸与方向
+
+始终通过 `gfx.size()` 读取当前方向：
+
+| 方向 | `w, h` |
+| --- | --- |
+| 竖屏 | `540 × 960` |
+| 横屏 | `960 × 540` |
+
+判断方式：
+
+```lua
+local W, H = gfx.size()
+local landscape = W > H
+```
+
+### 安全区域
+
+- 竖屏底部有系统软键栏；2048 使用 `H - 36` 作为安全底线，建议至少留约 36px。
+- 横屏时系统软键栏转到屏幕右侧；2048 留 40px，内置应用一般留 28–56px，建议至少留约 40px。
+- 如果不显示系统软键栏，可用 `sys.keys_visible(false)` 释放空间；但用户会失去系统的左/右/首页入口。时钟类应用会按需隐藏并重新布局，普通游戏不建议默认隐藏。
+- 触摸坐标与当前方向的 `gfx` 坐标一致，原点在左上角。
+
+### 内置应用的顶部栏惯例
+
+内置应用普遍使用：
+
+```text
+返回按钮：x=20, y=18, w=60, h=56，圆角 28，图标 "back"
+标题：x=96, y=26, 字号 34，粗体
+```
+
+这能和其他应用保持视觉一致，也留出了合适的点击区域。
+
+### 从 2048 迭代得到的布局结论
+
+这些是实机多轮反馈后确认有效的经验：
+
+1. **必须同时支持横竖屏重新布局**：在 `on_draw()`、`on_touch()`、`on_wake()` 中都可以调用 `layout()`，不要只在 `on_init()` 计算一次。
+2. **竖屏不要用四个方向键排成一行**：虽然宽，但上下方向不直观，而且挤占棋盘。用 3×3 十字布局，中间显示装饰文字。
+3. **方向键要做大**：竖屏和横屏单键都使用 100×100。小于约 70px 时容易误触。
+4. **功能按钮不要做成横贯半屏的长条**：竖屏“新局/撤销”缩到约 131×56，并在方向键右侧上下排列；横屏两个按钮放在方向键上方，不跟方向键同排。
+5. **对齐棋盘与方向键**：竖屏方向键左边与棋盘左边齐平；横屏方向键底部与棋盘底部齐平，避免方向键单独悬空或偏上。
+6. **棋盘和控件要共享可用高度**：先确定顶部信息区和底部控件区，再把剩余空间分配给棋盘；不要所有元素都追求最大，导致互相挤压。
+7. **实机触摸区域要留足间距**：相邻方向键之间至少 8px；动作按钮之间至少 12px。
+
+### 2048 最终布局参数
+
+竖屏 `540 × 960`：
+
+| 元素 | 位置/尺寸 |
+| --- | --- |
+| 返回按钮 | `x=14, y=14, 60×56` |
+| 分数/最高分 | `y=74, h=84`；宽 252，左右各一张 |
+| 棋盘 | `433×433`，位于 `(53, 162)` |
+| 3×3 方向键 | 左上角 `(53, 608)`，单键 `100×100`，间隔 8，总尺寸 `316×316` |
+| 新局 | `x=389, y=704, 131×56` |
+| 撤销 | `x=389, y=772, 131×56` |
+| 竖屏安全底线 | `y=924`（留 36px 给系统栏） |
+
+横屏 `960 × 540`：
+
+| 元素 | 位置/尺寸 |
+| --- | --- |
+| 棋盘 | `522×522`，位于 `(398, 9)` |
+| 分数/最高分 | `y=78, h=56`；宽 170，两张并排 |
+| 新局/撤销 | `y=142, h=46, w=170`，位于方向键上方 |
+| 3×3 方向键 | 左上角 `(37, 215)`，单键 `100×100`，间隔 8，总尺寸 `316×316` |
+| 底部对齐 | 方向键底边与棋盘底边 `y=531` 齐平 |
+
+---
+
+## 6. 输入、点击与手势
+
+### 点击处理
+
+推荐“在 `down` 记住按下的控件，在 `up` 确认仍在同一控件内”的方式：
+
+```lua
+local press_id = nil
+
+function on_touch(ev, x, y)
+    if ev == "down" then
+        press_id = hit_at(x, y)
+    elseif ev == "up" then
+        local pressed = press_id
+        press_id = nil
+        if pressed and hit_at(x, y) == pressed then
+            activate(pressed)
+        end
+    end
+end
+```
+
+`hit_at` 应从后往前遍历点击区，因为后加入的覆盖层/按钮优先级更高：
+
+```lua
+local function hit_at(x, y)
+    for i = #hits, 1, -1 do
+        local h = hits[i]
+        if x >= h.x and x <= h.x + h.w
+            and y >= h.y and y <= h.y + h.h then
+            return h.id
+        end
+    end
+    return nil
+end
+```
+
+### 原始触摸与 `drag_mode`
+
+- 不开启 `drag_mode` 时，普通应用的 `on_touch` 通常只关心 `"up"` 来做点击；也可以记录 `"down"` 坐标后自己计算滑动。
+- 像素画板在 `on_init()` 中调用 `sys.drag_mode(true)`，从 `on_touch(ev, x, y)` 接收连续的 `"down"`、`"move"`、`"up"`，并在 `on_exit()` 中调用 `sys.drag_mode(false)`。
+- 需要连续轨迹（画板、拖拽）才开 `drag_mode`；普通点击界面保持关闭，避免不必要的模式切换。
+
+### 系统手势方向：实机与直觉不同
+
+| 回调 | 实机方向 |
+| --- | --- |
+| `on_swipe(dir)` | `dir < 0` → 向右；`dir > 0` → 向左 |
+| `on_vswipe(dir)` | `dir < 0` → 向上；`dir > 0` → 向下 |
+
+这一点必须特别注意：
+
+- 本机固件的 `on_swipe` 符号与手指移动方向相反。
+- `on_touch` 原始坐标计算出来的方向符合直觉：`dx > 0` 向右、`dx < 0` 向左、`dy > 0` 向下、`dy < 0` 向上。
+- 内置 KOReader 用 `dir < 0` 表示“下一页”，不要仅凭业务含义推断手指方向；在自己的应用里要实机确认。
+- 2048 的修正写法：
+
+```lua
+function on_swipe(dir)
+    if type(dir) ~= "number" then return end
+    gesture_fallback(dir < 0 and "right" or "left")
+end
+
+function on_vswipe(dir)
+    if type(dir) ~= "number" then return end
+    gesture_fallback(dir < 0 and "up" or "down")
+end
+```
+
+### 手势回退与去重
+
+系统回调与 `on_touch` 计算可能同时触发。2048 同时做了：
+
+1. 在 `on_touch("down")` 记录起点，在 `"up"` 计算 `dx/dy`。
+2. 以 `max(28, cell * 0.24)` 作为最小位移阈值。
+3. 比较 `abs(dx)` 与 `abs(dy)`，选择主导方向。
+4. 用 `sys.millis()` 记录最后处理时间，做约 120ms 去重，避免同一次滑动被处理两次：
+
+```lua
+local last_raw_ms = -10000
+local last_fallback_ms = -10000
+
+local function gesture_fallback(dir)
+    local now = sys.millis()
+    if now - last_raw_ms < 120 or now - last_fallback_ms < 120 then
+        return
+    end
+    last_fallback_ms = now
+    perform_move(dir)
+end
+```
+
+### 手势可靠性与方向键兜底
+
+多轮实机测试中：
+
+- 早期只靠手势时，竖向手势出现过无法稳定触发。
+- 后期固件的竖向回调可用，但横向符号与直觉相反，必须校正。
+- 触摸链路受固件版本、旋转和具体滑动方式影响；**不要把关键操作只绑在手势上**。
+- 2048 最终保留大号方向键作为主入口，手势作为补充。这是实机体验更稳的方案。
+
+### 软键与物理键
+
+```lua
+sys.keys("撤销", "退出")
+```
+
+- `on_key(0)`：左侧软键/左键。
+- `on_key(2)`：右侧软键/退出键。
+- `sys.keys_visible(false)` 可隐藏软键栏；`sys.keys_visible()` 返回当前显示状态。
+
+---
+
+## 7. 绘图与电子墨水刷新
+
+### 绘制模型
+
+所有 `gfx` 绘图命令先写入帧缓冲，调用 `gfx.flush(...)` 后才会更新电子墨水屏。
+
+```lua
+local G = gfx.G
+local w, h = gfx.size()
+
+gfx.clear(G.PAPER)
+gfx.fill(x, y, w, h, G.INK)
+gfx.rrect(x, y, w, h, radius, G.SURFACE)
+gfx.ring(x, y, w, h, radius, stroke, G.LINE)
+gfx.line(x1, y1, x2, y2, stroke, G.INK)
+gfx.circle(cx, cy, radius, G.INK)
+gfx.icon("back", x, y, 28, 2.4, G.INK)
+gfx.text(x, y, "文本", 28, true, G.INK, 0, max_width)
+```
+
+### 常用 gfx 接口
+
+| 接口 | 说明 |
+| --- | --- |
+| `gfx.size()` | 返回当前 `w, h` |
+| `gfx.clear(color)` | 清空帧缓冲 |
+| `gfx.fill(x, y, w, h, color)` | 填充矩形 |
+| `gfx.rrect(x, y, w, h, radius, color)` | 圆角矩形 |
+| `gfx.ring(x, y, w, h, radius, stroke, color)` | 圆角边框 |
+| `gfx.circle(cx, cy, radius, color)` | 实心圆 |
+| `gfx.line(x1, y1, x2, y2, stroke, color)` | 线段 |
+| `gfx.icon(name, x, y, size, stroke, color)` | 内置图标 |
+| `gfx.text(x, y, text, size, bold, color, align, max_width)` | 单行文字 |
+| `gfx.text_w(text, size, bold)` | 返回文字宽度，用于防溢出 |
+| `gfx.flush(mode, x, y, w, h)` | 刷新帧缓冲或指定区域 |
+
+固件里还注册了 `gfx.text_lines`、`gfx.measure_lines`、`gfx.image`、`gfx.qr`、`gfx.du`、`gfx.du_end`。这些接口不在 7 个内置应用的核心流程中，属于高级功能；普通应用优先使用上面的基础接口。
+
+### `gfx.text` 参数
+
+- `align`：`0` 左对齐、`1` 居中、`2` 右对齐。
+- `max_width`：可选，限制单行显示宽度；它不做自动换行。需要多行时请自行拆行，或研究 `gfx.text_lines` / `gfx.measure_lines`。
+- `y` 是文本区域的顶部，而不是基线。
+- 先用 `gfx.text_w(text, size, bold)` 判断是否放得下，是内置五子棋的做法。
+
+常用字号：
+
+- 页面标题：34，粗体
+- 按钮/正文：22–28
+- 大数字/计时器：72–96
+
+### 颜色常量
+
+| 常量 | 用途 |
+| --- | --- |
+| `G.PAPER` | 纸面底色/浅色 |
+| `G.SURFACE` | 卡片、控件底色 |
+| `G.RULE` | 很浅的分隔/次级色块 |
+| `G.LINE` | 边线、中等灰阶 |
+| `G.MUTED` | 次级文字、较深灰阶 |
+| `G.INK` | 主文字、最深色块 |
+| `G.PRESS` | 按压高亮 |
+
+### 刷新模式
+
+```lua
+gfx.flush("page")                         -- 全屏 page 刷新
+gfx.flush("full")                         -- 全屏完整刷新，主要用来清残影
+gfx.flush("fast", x, y, w, h)             -- 只刷新小区域
+gfx.flush("page", x, y, w, h)             -- 指定区域按 page 模式刷新
+```
+
+选择建议：
+
+- **普通数字/棋子/棋盘变化**：`"fast"` 指定区域。
+- **出现覆盖层、切页、较大面积变化**：`"page"` 指定区域或全屏。
+- **新局、唤醒、布局切换**：全屏 `"page"`。
+- **残影控制**：每 20–30 次局部更新做一次 `"full"`。
+
+### 参考内置五子棋做局部刷新
+
+五子棋在普通落子后只刷两块区域：
+
+```lua
+gfx.flush("fast", bx - 20, by - 20, bsize + 40, bsize + 40) -- 棋盘
+gfx.flush("fast", status_box.x, status_box.y,
+          status_box.w, status_box.h)                       -- 状态栏
+```
+
+出现胜负提示或点击新局/悔棋时，再整页 `gfx.flush("page")`。
+
+2048 借鉴后采用更细的刷新：
+
+```lua
+-- 普通移动
+gfx.flush("fast", board_x, board_y, board_size, board_size)
+-- 分数发生变化的区域
+gfx.flush("fast", score_box.x, score_box.y, score_box.w, score_box.h)
+-- 撤销按钮从不可用变为可用时
+gfx.flush("fast", undo_box.x, undo_box.y, undo_box.w, undo_box.h)
+```
+
+- 每 30 步调用一次 `gfx.flush("full")` 清残影。
+- 新局和 `on_wake()` 用全页 `gfx.flush("page")`。
+- 在 2048 中，胜利/结束覆盖层用 `gfx.flush("page", board_region...)`，避免整屏刷新拖慢操作。
+
+### 刷新注意事项
+
+- 先在帧缓冲里把所有变化画完，再按区域 flush；不要只 flush 一小块却期望其他区域也更新。
+- 传给 `gfx.flush` 的矩形要裁剪到屏幕范围内，避免负数或越界。
+- 在耗时绘制或刷新前调用 `sys.tick()` 让出执行权，否则界面会显得卡顿。
+- 大量 `"fast"` 不清理会积累残影，尤其深色大块反复变化时；定期 `"full"` 很重要。
+- 像素画板的 `gfx.du(x, y, w, h, invert)` / `gfx.du_end(...)` 是更底层的局部增量更新，只有在能保证每格状态与屏幕同步时才使用；普通应用不要替代 `gfx.flush`。
+
+---
+
+## 8. 声音与系统限制
+
+### 可用声音接口
+
+```lua
+sys.beep(freq_hz, duration_ms)
+sys.beep_stop()
+sys.chime()
+```
+
+固件会对 `sys.beep` 的参数做范围限制：
+
+- 频率：限制到约 200–8000Hz，默认约 2000Hz
+- 时长：限制到约 10–1500ms，默认约 100ms
+
+内置五子棋在胜负确定时调用：
+
+```lua
+sys.beep(2200, 100)
+```
+
+2048 参考它：
+
+- 游戏结束（无路可走）：`sys.beep(2200, 100)`
+- 达成 2048：`sys.beep(1800, 80)`
+- 退出时：`sys.beep_stop()`
+
+### 固件全局静音无法从 Lua 控制
+
+这是逆向中最容易误判的一点：
+
+- 固件内部有系统设置键 `mute`，播放声音前会检查一个全局静音状态。
+- 系统的“声音”设置存在，但 Lua 的 `sys` 接口没有暴露 `mute` 或音量设置。
+- `kv.set("mute", ...)` 只是应用自己的键值存储，不会修改固件系统设置。
+- 应用内做一个“音效开关”只能拦截应用自己调用的 `sys.beep` / `sys.chime`；它挡不住系统提示音，也无法真正控制系统全局静音。
+- 2048 曾在实机里验证过应用内音效开关，最终因为“关掉后仍可能听到固件声音”而移除了该开关；现在只保留五子棋风格的游戏结束提示音，是否真正出声跟随固件“声音”设置。
+
+因此：
+
+- 若应用需要静音开关，必须在 UI 上明确写成“应用音效”，且只影响本应用主动发出的声音。
+- 不要把 `alarm.set_ring` / `alarm.set_tone_hz` 当作系统静音；它们只调整闹钟铃声。
+- `sys.chime()` 是系统提示音，也不提供单独的音量参数。
+
+---
+
+## 9. 文件、存储与常用模块
+
+### `fs` 文件接口
+
+相对路径位于当前应用的数据目录 `/sdcard/apps/<应用ID>/data/`。
+
+```lua
+local raw = fs.read("save.json")
+if raw then
+    local ok, obj = pcall(json.decode, raw)
+    if ok and type(obj) == "table" then
+        -- 校验字段后再使用
+    end
+end
+
+fs.write("save.json", json.encode({ best = 1024 }))
+```
+
+常用函数：
+
+```lua
+fs.read(path)
+fs.write(path, data)
+fs.exists(path)
+fs.remove(path)
+fs.list(path)
+```
+
+保存建议：
+
+- 存档保持小而简单，只存必要字段；不要保存整个帧缓冲。
+- 每次状态变化或退出时保存一次即可。
+- 读取后校验类型和范围；错误/损坏存档应回退到新游戏。
+- 撤销栈等历史数据要设上限；2048 的撤销栈最多保留 20 步。
+- 大图、缓存等不要反复写入，电子墨水屏应用也会受 SD 写入速度和寿命影响。
+
+### 应用级键值存储 `kv`
+
+内置 KOReader 使用 `kv` 保存服务器和账号等小配置：
+
+```lua
+local server = kv.get("server", "https://sync.koreader.rocks")
+kv.set("server", server)
+```
+
+`kv` 只适合应用自己的小配置；它不是系统设置接口，不要用它控制固件声音、旋转或系统状态。
+
+### 常用模块一览
+
+| 模块 | 已确认的接口 | 用途 |
+| --- | --- | --- |
+| `json` | `encode(table)`、`decode(string)` | 存档和网络 JSON |
+| `fs` | `read`、`write`、`exists`、`remove`、`list` | 应用数据目录文件 |
+| `kv` | `get`、`set`、`delete`、`keys`、`clear` | 应用级键值存储 |
+| `crypto` | `md5`、`sha256`、`base64_encode/decode`、`url_encode/decode` | 校验、编码 |
+| `alarm` | `list/add/update/remove/next`、`ring/set_ring`、`tone_hz/set_tone_hz` | 闹钟与铃声，内置闹钟应用使用 |
+| `ui` | `input(options)` | 弹出输入框，结果在 `on_input(ok, text)` |
+| `net` | `request`、`get`、`download`、`cancel`、`busy`、`active`、`status` | 网络请求，结果在 `on_net` |
+| `library` | `count/current/get/list`、`hash`、`find_by_file`、`import_book` | 书架数据，KOReader 同步示例使用 |
+| `reader` | `get_progress`、`set_progress`、`open`、`bookmarks` | 阅读进度与打开书籍 |
+| `lock` | `status`、`set_image`、`capture`、`set_overlay`、`clear` | 锁屏功能，像素画板用到 `lock.capture` |
+
+写普通小游戏通常只需要 `gfx`、`sys`、`fs`、`json`、`math`、`table`、`string`、`utf8`。不要把标准 `io`、`os` 或 C 扩展当作可用能力。
+
+### 输入框示例
+
+```lua
+ui.input({
+    title = "玩家名",
+    value = "",
+    placeholder = "输入名字",
+    max_len = 32,
+})
+
+function on_input(ok, text)
+    if ok then
+        player_name = text
+    end
+end
+```
+
+### 网络请求示例
+
+```lua
+local id, err = net.request({
+    url = "https://example.com/api",
+    method = "GET",
+    headers = { ["Accept"] = "application/json" },
+})
+
+function on_net(req_id, ok, status, payload)
+    if req_id ~= id then return end
+    -- ok 为网络是否成功；status 为 HTTP 状态；payload 为响应体
+end
+```
+
+没有 Wi-Fi 时 `net.request` 可能返回 `nil, "no_wifi"`；内置 KOReader 会提示“正在连接 Wi-Fi”或调用 `sys.open_wifi()` / `sys.wifi_ensure()`。
+
+---
+
+## 10. 最小骨架与常用做法
+
+下面是一个包含布局、点击检测和局部刷新的最小结构：
+
+```lua
+local G = gfx.G
+local W, H = 0, 0
+local ui = {}
+local hits = {}
+local press_id = nil
+local count = 0
+
+local function add_hit(id, x, y, w, h)
+    hits[#hits + 1] = { id = id, x = x, y = y, w = w, h = h }
+end
+
+local function hit_at(x, y)
+    for i = #hits, 1, -1 do
+        local h = hits[i]
+        if x >= h.x and x <= h.x + h.w
+            and y >= h.y and y <= h.y + h.h then
+            return h.id
+        end
+    end
+end
+
+local function layout()
+    W, H = gfx.size()
+    hits = {}
+    ui.back = { x = 20, y = 18, w = 60, h = 56 }
+    ui.bump = { x = 80, y = H - 170, w = W - 160, h = 76 }
+    add_hit("back", ui.back.x, ui.back.y, ui.back.w, ui.back.h)
+    add_hit("bump", ui.bump.x, ui.bump.y, ui.bump.w, ui.bump.h)
+end
+
+local function draw_all()
+    layout()
+    gfx.clear(G.PAPER)
+    gfx.rrect(ui.back.x, ui.back.y, ui.back.w, ui.back.h, 28, G.SURFACE)
+    gfx.icon("back", ui.back.x + 16, ui.back.y + 14, 28, 2.4, G.INK)
+    gfx.text(96, 26, "示例", 34, true, G.INK, 0)
+    gfx.text(W / 2, H / 2 - 60, tostring(count), 96, true, G.INK, 1)
+    gfx.rrect(ui.bump.x, ui.bump.y, ui.bump.w, ui.bump.h, 24, G.INK)
+    gfx.text(ui.bump.x + ui.bump.w / 2, ui.bump.y + 20,
+             "点一下", 28, true, G.PAPER, 1)
+end
+
+local function activate(id)
+    if id == "back" then
+        sys.exit()
+    elseif id == "bump" then
+        count = count + 1
+        draw_all()
+        sys.tick()
+        -- 只刷新数字所在的小区域；实际项目中可再缩窄到数字盒
+        gfx.flush("fast", W / 2 - 120, H / 2 - 70, 240, 130)
+    end
+end
+
+function on_init()
+    layout()
+    sys.keys(nil, "退出")
+end
+
+function on_draw()
+    draw_all()
+end
+
+function on_touch(ev, x, y)
+    layout()
+    if ev == "down" then
+        press_id = hit_at(x, y)
+    elseif ev == "up" then
+        local pressed = press_id
+        press_id = nil
+        if pressed and hit_at(x, y) == pressed then
+            activate(pressed)
+        end
+    end
+end
+
+function on_key(key)
+    if key == 2 then
+        sys.exit()
+    end
+end
+```
+
+### 常用结构顺序
+
+1. `on_init`：读取存档、初始化状态、`layout()`、设置软键。
+2. `on_draw`：调用 `layout()`（或使用缓存布局）并重画完整帧缓冲；不在这里重复 flush。
+3. 点击/手势/按键：修改状态 -> 重画 -> `sys.tick()` -> 刷新受影响区域。
+4. `on_wake`：重画并整页刷新。
+5. `on_exit`：保存状态、关闭 `drag_mode`、停止提示音。
+
+---
+
+## 11. 应用案例：2048
+
+`apps/2048/` 是 `lumi_apps` 当前唯一的应用，也是后续新增应用时最完整的参考案例。文件：
+
+```text
+apps/2048/main.lua
+apps/2048/manifest.json
+apps/2048/icon.png
+```
+
+### 迭代过程总结
+
+这个应用经过多轮实机反馈后，形成了以下结论：
+
+1. **手势只作为补充**：只靠手势时竖向滑动出现过不稳定；最终保留四向方向键作为主入口，手势作为可选补充。
+2. **竖屏方向键恢复 3×3**：四键排成一行不是好的竖屏交互；恢复十字布局并放大到单键 100×100，方向键左边与棋盘左边齐平。
+3. **竖屏功能按钮做短**：新局/撤销缩为 131×56，并在方向键右侧上下排列。
+4. **横屏方向键底部对齐棋盘**：横屏方向键保持 100×100 九宫格，底边与棋盘底边齐平，避免方向键单独偏上。
+5. **横向系统手势反了**：`on_swipe` 的 `dir < 0` 实际是右滑，最终按实机校正；竖向 `on_vswipe` 保持 `dir < 0` 上滑。
+6. **应用内声音开关不解决系统静音**：固件全局 `mute` 不开放给 Lua，开关只能影响应用自己的 `sys.beep`，最终移除；保留五子棋风格结束音。
+7. **局部刷新参考五子棋**：普通移动只 `"fast"` 刷新棋盘、分数和变化的按钮状态，每 30 步 `"full"` 清残影。
+8. **图标重做**：使用 256×256 RGBA PNG，四个方块按阅读顺序组成“2048”。
+
+### 最终功能
+
+- 标准 4×4 2048 合并规则，单个方块每回合只合并一次
+- 竖屏 3×3 大方向键 + 横屏 3×3 九宫格方向键
+- 横屏/竖屏自动重新布局
+- 手势操作（系统回调 + `on_touch` 回退 + 120ms 去重）
+- 新局、撤销（最多 20 步）
+- 自动保存最高分和当前局面
+- 达成 2048 后可继续游戏
+- 无解时显示结束覆盖层，可一键重开
+- 游戏结束提示音：`sys.beep(2200, 100)`；达成 2048：`sys.beep(1800, 80)`
+- 自定义 `icon.png`
+- 局部刷新，每 30 步完整刷新
+
+### 验证方式
+
+开发过程中用模拟的 `gfx / sys / fs / json` 环境做回归测试，覆盖：
+
+- 四个方向合并、单次合并限制、无效移动
+- 分数、最高分、撤销与存档恢复
+- 540×960 与 960×540 两套布局的边界和点击区
+- 竖屏 3×3 方向键、横屏大方向键
+- 系统 `on_swipe` / `on_vswipe` 与 `on_touch` 回退
+- 结束提示音、覆盖层、新局、每 30 步 `"full"` 清残影
+- 局部刷新模式和刷新区域
+- `texluac -p` 语法检查、manifest JSON 和图标尺寸检查
+
+---
+
+## 12. 固件内置应用参考
+
+设备固件自带以下 7 个应用，它们不属于 `lumi_apps`，但可作为学习官方实现方式的参考。
+
+| 应用 | 主要接口/做法 | 可借鉴点 |
+| --- | --- | --- |
+| 计算器 | `gfx.rrect`、点击网格、数值格式化 | 规则网格布局、数字显示格式化 |
+| 五子棋 | `gfx.flush("fast", 棋盘)` + `"fast"` 状态栏；结束时 `"page"`；`sys.beep(2200,100)`；`prefs.json` | 电子墨水局部刷新、结束提示音、简单配置存档 |
+| 闹钟 | `alarm.list/add/update/remove/next/ring/set_ring`；`sys.time`；`sys.chime`；`sys.toast` | 系统模块调用、时间校验、列表/编辑双页面 |
+| 番茄钟 | `sys.set_timer`、`sys.keep_awake`、`sys.doze`、`sys.chime`、`stats.json` | 定时任务、休眠控制、少量局部刷新 |
+| 翻页桌钟 | `sys.time`、`sys.set_timer`、`sys.keys_visible`、`sys.dark`、定时局部刷新 | 时钟/秒表类刷新策略、深浅色适配、隐藏软键栏 |
+| 像素画板 | `sys.drag_mode(true/false)`、`down/move/up`、`gfx.du/du_end`、撤销栈、`lock.capture` | 原始拖动轨迹、画布增量更新、退出时关闭 drag_mode |
+| KOReader 同步 | `kv`、`crypto`、`ui.input`、`net.request`、`on_net`、`library`、`reader`、`on_swipe` | 异步联网、输入框、进度同步和横屏手势翻页 |
+
+这些内置应用共同使用的习惯：
+
+- 用 `sys.tr()` 包住界面文字，支持系统语言切换。
+- 用 `sys.tick()` 在长任务、网络或刷新前让出执行权。
+- 每次 `on_draw()` 都重新读取 `gfx.size()` 计算布局，而不是依赖启动时的尺寸。
+- 软键文案依赖状态时，在事件处理后调用 `update_keys()`。
+
+---
+
+## 13. 图标与发布检查
+
+### 图标规格
+
+- 推荐 256×256、8-bit RGBA PNG。
+- 背景与图案要有明确对比；电子墨水屏上细线和小字容易糊。
+- 同时缩到 64×64 预览；应用列表中的图标通常比原图小很多。
+- 路径写相对路径，例如 `"icon": "icon.png"`。
+- 不要使用内置图标名再加 `.png` 这种混合写法。
+
+### 发布前检查
+
+- [ ] 目录是 `/sdcard/apps/<应用ID>/`，没有多套一层目录。
+- [ ] 应用 ID 不以 `.` 开头，长度不超过 31 字节。
+- [ ] 入口文件为 `main.lua`，未依赖有风险的 `version` 字段。
+- [ ] 应用总数不超过 32。
+- [ ] `manifest.json` 为合法 UTF-8 JSON，无 BOM。
+- [ ] `name` ≤ 31 字节、`description` ≤ 95 字节。
+- [ ] 图标路径合法、文件存在，缩到小尺寸仍能辨认。
+- [ ] 竖屏和横屏都测试过布局与点击区。
+- [ ] 普通操作使用局部刷新，残影通过定期 `"full"` 控制。
+- [ ] `on_wake()` 会整页重绘。
+- [ ] 退出时保存状态，并关闭 `drag_mode`、停止声音。
+- [ ] 存档损坏或不存在时能回退到默认状态，不会崩溃。
+- [ ] 应用在无网络、无 TF 数据目录、无存档的情况下也能启动。
+
+---
+
+## 14. 排错清单
+
+| 现象 | 常见原因 | 处理 |
+| --- | --- | --- |
+| 应用列表看不到应用 | 目录层级错误、入口不存在、目录名以 `.` 开头、应用超过 32 个 | 核对 `/sdcard/apps/<id>/main.lua` 和目录数量 |
+| 启动后白屏/黑屏 | `on_draw` 没绘制、没 flush，或脚本抛错 | 查固件日志/串口；先做最小 `on_draw` |
+| manifest 不生效 | JSON 错误、带 BOM、字段超长 | 用 JSON 工具校验；`description` 按字节检查 |
+| 横屏后点击位置不对 | 只启动了布局，没有在 `on_draw`/`on_touch` 重新计算 | 在 `layout()` 中重新调用 `gfx.size()` |
+| 手势方向反了 | 本机 `on_swipe` 符号与手指方向相反 | 对 `on_swipe` 单独做方向校正，并实机确认 |
+| 一次滑动触发两次 | 系统 swipe 回调和 `on_touch` 回退同时执行 | 用毫秒时间戳做约 120ms 去重 |
+| 竖向手势偶尔无效 | 触摸链路/固件手势识别不稳定 | 保留可见方向键或按钮；不要只依赖手势 |
+| 屏幕残影严重 | 连续大量 `"fast"`，没有清理 | 每 20–30 次局部刷新做一次 `"full"`，减少大面积深色闪烁 |
+| 刷新很慢 | 每次绘制都整屏刷新 | 先画帧缓冲，只 flush 发生变化的矩形 |
+| 声音开关关掉仍有声 | `sys.beep` 受固件全局静音控制，Lua 没有静音 API | 不要承诺应用内开关能控制系统静音；只拦截自己的 beep |
+| 退出应用后拖动模式残留 | 开了 `sys.drag_mode(true)` 但未关闭 | 在 `on_exit()` 调 `sys.drag_mode(false)` |
+| 存档不保留 | 只存了 Lua 变量，没有写盘 | 用 `fs.write`/`kv.set` 在状态变化或退出时保存 |
+| 应用运行一段时间崩溃 | 撤销栈/缓存无限增长，或内存占用过高 | 给历史记录、图片和缓存设上限，及时释放引用 |
+
+如果应用运行出错，可检查固件日志或串口输出，通常会看到 `app <id> error` 或 `panic` 信息。
+
+---
+
+## 15. LMC1 与接口附录
+
+### LMC1 容器格式
+
+7 个内置应用以 `LMC1` 块封装，解密后是明文 Lua 5.4 源码。
+
+| 偏移 | 大小 | 含义 |
+| --- | --- | --- |
+| `0` | 4 | ASCII `LMC1` |
+| `4` | 4 | 小端 `uint32` 明文长度 `n`，限制 `1..0x3ffff` |
+| `8` | 4 | 小端 `uint32` 盐值 `salt` |
+| `12` | `n` | 密文字节 |
+| `12+n` | 4 | 明文 FNV-1a 32 位校验 |
+
+解密算法：
+
+```text
+state = salt == 0xA54FF53A ? 0x9E3779B9 : salt ^ 0xA54FF53A
+fnv = 0x811C9DC5
+
+for i in 0 .. n-1:
+    state ^= (state << 13) & 0xffffffff
+    state ^= state >> 17
+    state ^= (state << 5) & 0xffffffff
+    key = (((-125 * i) & 0xffffffff) ^ state ^ (state >> 24)) & 0xff
+    plain[i] = cipher[i] ^ key
+    fnv = ((fnv ^ plain[i]) * 0x01000193) & 0xffffffff
+```
+
+`lumi_apps` 附带解包工具：
+
+```bash
+python3 tools/unpack_lmc.py lumi_ui_read_pico.bin -o extracted_lua
+```
+
+工具会扫描通过长度和 FNV 校验的 `LMC1` 块，输出为 `builtin_01.lua` 等文件。
+
+固件镜像中每个内置块后面还跟着一个等于 `n + 16` 的 4 字节小端长度值；运行时加载器传给解密函数的缓冲区长度要求正好是 `n + 16`。
+
+### 固件里确认注册的核心接口
+
+以下是 1.0.2 注册表中确认存在的名称，供查漏补缺；实际参数和返回值仍应以内置应用用法和实机测试为准。
+
+#### `sys`
+
+```text
+time, millis, battery, beep, chime, tick, beep_stop, toast, exit,
+set_timer, timer_start, timer_cancel, timer_clear, api_version,
+os_version, caps, app_info, mem, log, logs, orientation,
+set_orientation, ble_capture, wifi_status, wifi_ensure, open_wifi,
+keep_awake, doze, drag_mode, keys, keys_visible, lang, tr, dark,
+read_stats
+```
+
+#### `gfx`
+
+```text
+size, clear, fill, rrect, ring, circle, line, text, text_w,
+text_lines, measure_lines, icon, image, qr, flush, du, du_end
+```
+
+#### 其他模块
+
+```text
+fs: read, write, exists, remove, list
+json: encode, decode
+kv: get, set, delete, keys, clear
+crypto: md5, sha256, base64_encode, base64_decode, url_encode, url_decode
+alarm: list, add, update, remove, next, tone_hz, set_tone_hz, ring, set_ring
+net: request, get, download, busy, active, status, cancel, wifi_ensure, open_wifi
+ui: input
+library: count, current, get, list, find_by_file, hash, import_book
+reader: get_progress, set_progress, open, bookmarks
+lock: status, set_image, capture, set_overlay, clear
+```
+
+### 关键固件地址（1.0.2）
+
+- `/sdcard/apps/%s`：`0x3c23d788`
+- `/sdcard/apps/%s/data`：`0x3c23d798`
+- `%s/manifest.json`：`0x3c23df98`
+- `main.lua`：`0x3c23dfd0`
+- 应用扫描与 manifest 解析：约 `0x420e34a0`–`0x420e3a40`
+- LMC1 解密与源码加载：约 `0x420ddf98`–`0x420de230`
+- `sys` 注册表：约 `0x3c272064`–`0x3c272174`
+- `gfx` 注册表：约 `0x3c272184`–`0x3c272204`
+- `sys.beep` 实现：`0x420da1f8`（内部调用 `0x420d77e8`）
+- 声音全局静音检查字节：`0x3fcad659`（由固件系统设置写入，Lua 无入口）
+
+> 地址和内部行为只适用于当前逆向的 1.0.2 固件；后续固件升级后应重新核对。
+
