@@ -26,13 +26,17 @@ lumi_apps/
   docs/
     lumi-lua-apps.md      # Lumi Lua 应用开发指引
   tools/
+    simulator.py          # 本地预览服务器
+    simulator_runtime.lua # 模拟平台接口的 Lua 运行时
+    simulator_ui/         # 浏览器预览界面
     unpack_lmc.py         # 内置 LMC1 Lua 应用解包工具
 ```
 
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/`](apps/) | 应用集合；每个子目录是一个 Lua 应用，目录名即应用 ID |
-| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：接口、生命周期、布局、手势、刷新、声音、LMC1 等 |
+| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网、LMC1 等 |
+| [`tools/simulator.py`](tools/simulator.py) | 本地 Lua 预览器：用真实 Lua 运行时驱动浏览器设备壳，可模拟触摸、手势、横竖屏、存档和自动重载 |
 | [`tools/unpack_lmc.py`](tools/unpack_lmc.py) | 扫描并从固件镜像中解密内置 `LMC1` Lua 源码 |
 
 ## 当前应用：2048
@@ -101,9 +105,27 @@ apps/
 - 点击、`drag_mode`、系统手势方向与去重
 - 绘图 API 和电子墨水局部刷新策略
 - 声音接口及固件全局静音限制
-- 文件存储、常用模块、应用骨架与排错清单
+- 文件存储、Wi-Fi 联网与异步网络请求、常用模块、应用骨架与排错清单
 - 固件 7 个内置应用的实现参考
 - `LMC1` 容器格式、解密算法和固件接口附录
+
+### 本地预览（模拟器）
+
+不需要每次改完都拷贝到 TF 卡。模拟器直接在电脑上运行 `apps/<应用ID>/main.lua`，并用浏览器模拟 Lumi 的屏幕、触摸、手势、软键和电子墨水刷新：
+
+```bash
+python3 tools/simulator.py --app 2048
+```
+
+需要本机有 Lua 5.3/5.4（优先使用系统 `lua5.4`）或 TeX Live 自带的 `texlua`。运行后会打开 `http://127.0.0.1:8765/`，也可以手动打开终端里打印的地址。
+
+- 支持 540×960 / 960×540 旋转、`on_touch` / `on_swipe` / `on_vswipe` / `on_key` / `on_timer` / `on_wake` / `on_input` / `on_exit`
+- 支持 `gfx` 基础绘图与局部刷新、`sys` 软键/声音/定时器、`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`
+- 鼠标拖动会同时模拟触摸回退和本机的反向系统手势，可在日志中查看回调方向与去重效果
+- 修改 `main.lua` 或 `manifest.json` 后自动重载；应用数据保存在 `.simulator-data/<应用ID>/`，界面中可一键清空
+- 网络模拟为离线状态：`net.request` 返回 `nil, "no_wifi"`，不会访问外网
+
+常用参数：`--no-open` 不自动开浏览器，`--port 8765` 改端口，`--lua /path/to/lua5.4` 指定解释器，`--apps-dir` / `--data-dir` 改目录。字体和图标为近似渲染，刷新的真实耗时、残影和 Wi-Fi 行为仍以真机为准；发布前仍需在设备上做最终验证。
 
 ## 解包内置 LMC1 应用
 
@@ -121,6 +143,8 @@ python3 tools/unpack_lmc.py /path/to/lumi_ui_read_pico.bin -o extracted_lua
 
 - 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自固件 1.0.2 的静态逆向和实机测试。
 - 系统全局静音、音量等设置没有暴露给 Lua，应用只能控制自己主动调用的声音接口。
+- Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。
+- 本地模拟器用于布局与交互预览；字体、图标、刷新耗时、残影和联网行为与真机存在差异，发布前仍需实机验证。
 - 系统手势在实机上的触发与方向受固件和方向影响；关键操作应保留屏幕按钮或方向键。
 - 升级固件后，接口地址或行为可能变化，请重新验证。
 

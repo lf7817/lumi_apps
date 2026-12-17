@@ -22,7 +22,7 @@
 6. [输入、点击与手势](#6-输入点击与手势)
 7. [绘图与电子墨水刷新](#7-绘图与电子墨水刷新)
 8. [声音与系统限制](#8-声音与系统限制)
-9. [文件、存储与常用模块](#9-文件存储与常用模块)
+9. [文件、存储与网络](#9-文件存储与网络)
 10. [最小骨架与常用做法](#10-最小骨架与常用做法)
 11. [应用案例：2048](#11-应用案例2048)
 12. [固件内置应用参考](#12-固件内置应用参考)
@@ -48,6 +48,9 @@ lumi_apps/
   docs/
     lumi-lua-apps.md
   tools/
+    simulator.py
+    simulator_runtime.lua
+    simulator_ui/
     unpack_lmc.py
 ```
 
@@ -104,6 +107,28 @@ end
 ```
 
 固件先检查入口文件是否以 `LMC1` 开头；不是 `LMC1` 就按普通 Lua 源码加载。
+
+### 本地模拟器预览
+
+改完应用不必每次都拷到 TF 卡。模拟器会启动真实的 Lua 运行时加载 `apps/<应用ID>/main.lua`，并在浏览器中模拟设备外壳、屏幕、触摸、系统手势、软键和电子墨水刷新：
+
+```bash
+python3 tools/simulator.py --app 2048
+```
+
+然后打开终端打印的 `http://127.0.0.1:8765/`（默认会自动打开浏览器）。本机需要 Lua 5.3/5.4，或 TeX Live 提供的 `texlua`；也可以传入 `--lua /path/to/lua5.4` 指定解释器。
+
+模拟器覆盖的主要行为：
+
+- `on_init` / `on_draw` / `on_touch` / `on_swipe` / `on_vswipe` / `on_key` / `on_timer` / `on_wake` / `on_input` / `on_exit`
+- 540×960 与 960×540 旋转，按 `gfx.size()` 重新执行 `on_draw()`
+- `gfx` 基础绘图、`flush("fast"/"page"/"full", ...)`、`du` / `du_end`，以及可开关的刷新区域高亮
+- `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit` 等
+- `fs` 相对路径、`kv`、`json`、`crypto`、`alarm`、`ui.input`
+- 鼠标/触控拖动同时模拟 `on_touch` 回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
+- 文件保存后自动重载；应用数据位于仓库根目录的 `.simulator-data/<应用ID>/`，不会写入 `apps/*/data/`
+
+模拟器不是固件替代品：`net` 固定返回离线状态（`nil, "no_wifi"`），字体和图标为近似绘制，刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟。TeX Lua 为 Lua 5.3，生产语义仍以设备上的 Lua 5.4.7 为准；布局、交互和发布前检查仍应在真机上复核。
 
 ---
 
@@ -234,9 +259,10 @@ pixelpad, plus, star, bell, clock, timer, image, pen, wifi, play
 | `on_wake()` | 屏幕从睡眠恢复；通常需要整页刷新恢复画面 |
 | `on_exit()` | 退出应用；保存状态、关闭 `drag_mode`、停止声音 |
 | `on_input(ok, text)` | `ui.input(...)` 输入框的异步结果 |
-| `on_net(req_id, ok, status, payload)` | `net.request(...)` 的异步结果 |
+| `on_net(req_id, ok, status, payload)` | `net.request(...)` 的异步结果；`payload` 为响应体、下载保存路径或错误文本 |
+| `on_wifi(connected, ssid)` | Wi-Fi 连接可用时固件尝试触发；`connected` 为布尔值，`ssid` 为当前网络名 |
 
-固件字符串中还注册了 `on_ble`、`on_wifi`，但 7 个内置应用没有使用它们；除非做固件相关实验，不建议依赖这些高级回调。
+固件字符串中还注册了 `on_ble`，但 7 个内置应用没有使用它，不建议依赖。`on_wifi(connected, ssid)` 虽然可用，但 7 个内置应用也都没有依赖它；关键联网流程应主动查询 `sys.wifi_status()` / `net.status()`，不能只等待该回调。
 
 ### 生命周期要点
 
@@ -608,7 +634,7 @@ sys.beep(2200, 100)
 
 ---
 
-## 9. 文件、存储与常用模块
+## 9. 文件、存储与网络
 
 ### `fs` 文件接口
 
@@ -665,7 +691,7 @@ kv.set("server", server)
 | `crypto` | `md5`、`sha256`、`base64_encode/decode`、`url_encode/decode` | 校验、编码 |
 | `alarm` | `list/add/update/remove/next`、`ring/set_ring`、`tone_hz/set_tone_hz` | 闹钟与铃声，内置闹钟应用使用 |
 | `ui` | `input(options)` | 弹出输入框，结果在 `on_input(ok, text)` |
-| `net` | `request`、`get`、`download`、`cancel`、`busy`、`active`、`status` | 网络请求，结果在 `on_net` |
+| `net` | `request`、`get`、`download`、`cancel`、`busy`、`active`、`status`、`wifi_ensure`、`open_wifi` | 异步 HTTP(S) 请求与网络状态，结果在 `on_net` |
 | `library` | `count/current/get/list`、`hash`、`find_by_file`、`import_book` | 书架数据，KOReader 同步示例使用 |
 | `reader` | `get_progress`、`set_progress`、`open`、`bookmarks` | 阅读进度与打开书籍 |
 | `lock` | `status`、`set_image`、`capture`、`set_overlay`、`clear` | 锁屏功能，像素画板用到 `lock.capture` |
@@ -689,22 +715,230 @@ function on_input(ok, text)
 end
 ```
 
-### 网络请求示例
+### Wi-Fi 与网络请求
+
+#### Wi-Fi 连接模型
+
+设备 Wi-Fi 由固件系统设置管理。Lua 应用不能扫描网络、传入 SSID/密码，也不能直接切换已保存的网络；要配网或切换网络，需要进入系统 Wi-Fi 页面。
+
+可用的 Wi-Fi 接口：
+
+| 接口 | 行为 |
+| --- | --- |
+| `sys.wifi_status()` | 返回 `connected (boolean), ssid (string), radio_on (boolean，Wi-Fi 已启动)`，直接读取固件 Wi-Fi 状态 |
+| `sys.wifi_ensure()` | 请求固件异步启动/确保 Wi-Fi；无返回值，也不会等待连接完成 |
+| `sys.open_wifi()` | 请求打开系统 Wi-Fi 页面；会离开当前应用界面，调用前应先保存状态 |
+| `net.wifi_ensure()` / `net.open_wifi()` | 与对应的 `sys` 接口相同 |
+| `net.status()` | 无参时返回状态表：`wifi_on`、`connected`、`ssid`、`level`（信号档位 0–3，以 `connected` 为准）、`active`（当前请求数）、`max_slots`（4） |
+| `net.status(req_id)` | 查询单个请求，返回 `"pending"`、`"done"` 或 `nil`（不存在/已回收） |
+
+`on_wifi(connected, ssid)` 会在固件判断 Wi-Fi 可用时尝试回调，但 7 个内置应用都没有依赖它。需要稳定重试时，建议同时用 `sys.set_timer(ms)` 轮询 `sys.wifi_status()` 作为兜底。
+
+#### `net.request` 的连接行为（重点）
+
+`net.request(...)`（以及 `net.get` / `net.download`）在提交请求前会**自动调用一次固件的 `wifi_ensure` 钩子**，然后立刻检查当前是否已连接：
+
+- 已连接：请求进入队列（最多 4 个并发），返回整数请求 ID；结果稍后通过 `on_net(req_id, ok, status, payload)` 返回。
+- 尚未连接：**立即**返回 `nil, "no_wifi"`。请求不会进入队列，也不会触发 `on_net`；应用需要等 Wi-Fi 连上后再次调用。
+
+因此，调用一次 `net.request` 不会阻塞等待 Wi-Fi 就绪，也不会自动重试。内置 KOReader 的同步就是这种最小用法：它没有显式调用 `sys.wifi_ensure()` / `sys.open_wifi()`，只在 `net.request` 返回 `nil, "no_wifi"` 时提示“正在连接 Wi-Fi”并结束本次操作，等用户再次点击同步。
+
+更友好的第三方应用可以这样处理：
+
+1. 收到 `"no_wifi"` 后显示“正在连接 Wi-Fi”，不要当作最终失败。
+2. 用 `sys.set_timer()` 周期性检查 `sys.wifi_status()`；也可同时提供 `on_wifi(connected, ssid)` 立即重试，但保留定时器兜底。
+3. Wi-Fi 可用后重发请求；若用户需要换网或首次配网，提供“打开 Wi-Fi 设置”按钮，保存当前状态后调用 `sys.open_wifi()`。
+
+#### `net.request(options)`
 
 ```lua
 local id, err = net.request({
-    url = "https://example.com/api",
+    url = "https://example.com/api/progress",
     method = "GET",
-    headers = { ["Accept"] = "application/json" },
+    headers = {
+        ["Accept"] = "application/json",
+        ["X-Client"] = "my-lumi-app",
+    },
+    timeout_ms = 10000,
 })
+```
 
+`net.request` 立即返回 `req_id`，或返回 `nil, err`。只有拿到 `req_id` 的请求才会触发 `on_net`。请求参数：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `url` | string | 必填；支持 `http://` 和 `https://`，最长 1023 字节 |
+| `method` | string | 可选，默认 `"GET"`；支持 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`、`HEAD` |
+| `headers` | table | 可选；字符串键值，不能含 CR/LF；最多 12 组，Header 名最长 63 字节，值总容量约 6 KiB |
+| `body` | string | 可选，请求体，最长 65536 字节（64 KiB） |
+| `save_to` | string | 可选；下载保存到应用数据目录的相对路径，最长 96 字节，不能以 `/` 或 `\` 开头、不能含 `\` 或 `..`；成功时 `on_net` 的 `payload` 是保存路径 |
+| `timeout_ms` | number | 可选，默认 15000，固件限制在 1000–60000ms |
+| `max_bytes` | number | 可选，接收数据字节上限，固件上限 262144 字节（256 KiB） |
+| `insecure` | boolean | 可选，默认 `false`；为 `true` 时跳过 TLS 证书校验，仅用于调试或自签名服务 |
+| `follow_redirects` | boolean | 可选，是否自动跟随 3xx 重定向 |
+| `max_redirects` | number | 可选，最大 8 次 |
+| `ua` | string | 可选，User-Agent，最长 63 字节；未设置时为 `Lumi-Lua/1.0` |
+
+补充约束与返回值：
+
+- 同时最多 4 个在途请求；槽位已满时返回 `nil, "busy"`。
+- 常见立即错误还包括 `"bad_url"`、`"url_too_long"`、`"bad_method"`、`"bad_path"`、`"body_too_large"`、`"no_wifi"`、`"oom"`、`"task_fail"`。
+- `sys.caps()` 可判断能力：`net_request = true`、`net_headers = true`、`net_concurrent = 4`。
+
+便捷接口：
+
+```lua
+net.get(url, options)                 -- GET；等效于 net.request({ url = url, method = "GET", ... })
+net.download(url, "file.bin", options) -- GET 并保存到应用数据目录
+net.busy()                            -- 是否有在途请求
+net.active()                          -- 当前在途请求数量
+net.status()                          -- Wi-Fi/网络状态表
+net.status(req_id)                    -- "pending" / "done" / nil
+net.cancel(req_id)                    -- 取消指定请求；不传参数时取消全部
+```
+
+#### `on_net` 结果处理
+
+```lua
 function on_net(req_id, ok, status, payload)
-    if req_id ~= id then return end
-    -- ok 为网络是否成功；status 为 HTTP 状态；payload 为响应体
+    -- 只用 req_id 匹配自己发起的请求
 end
 ```
 
-没有 Wi-Fi 时 `net.request` 可能返回 `nil, "no_wifi"`；内置 KOReader 会提示“正在连接 Wi-Fi”或调用 `sys.open_wifi()` / `sys.wifi_ensure()`。
+- `req_id`：`net.request` 返回的请求 ID。
+- `ok`：请求链路是否成功完成；不要只凭它判断业务结果。
+- `status`：HTTP 状态码；连接失败、超时或取消时为 `0`。
+- `payload`：成功时为响应体字符串（`save_to` / `net.download` 时为保存路径）；失败时可能是错误文本或空字符串。
+
+处理建议：
+
+- 用 `pending[req_id]` 记录请求类型；收到回调后先取出并删除，忽略未知或已过期的 ID。
+- 先检查 `status == 0`（传输失败），再检查 401/403 等 HTTP 状态，最后处理 2xx 业务数据。
+- JSON 响应必须用 `pcall(json.decode, payload)` 并校验字段类型；不要直接相信服务端数据。
+- 应用退出或切换状态时可调用 `net.cancel(req_id)`，且回调里要再次确认当前页面/状态，避免旧响应覆盖新状态。
+- 不要在 `on_net` 中死等或做重活；需要长时间处理时先刷新状态，长任务前调用 `sys.tick()`。
+
+#### 最小 Wi-Fi 重试示例
+
+```lua
+local pending = {}
+local waiting_wifi = false
+local poll_timer = 0
+
+local function request_data()
+    if waiting_wifi then return end
+    local id, err = net.request({
+        url = "https://example.com/api/data",
+        method = "GET",
+        headers = { ["Accept"] = "application/json" },
+        timeout_ms = 10000,
+    })
+    if not id then
+        if err == "no_wifi" then
+            waiting_wifi = true
+            poll_timer = 1000
+            sys.set_timer(poll_timer)
+            sys.toast("正在连接 Wi-Fi")
+        elseif err == "busy" then
+            sys.toast("网络正忙，请稍后重试")
+        else
+            sys.toast("请求失败")
+        end
+        return
+    end
+    pending[id] = "data"
+end
+
+local function retry_when_ready()
+    if not waiting_wifi then return end
+    local connected = sys.wifi_status()
+    if not connected then return end
+    waiting_wifi = false
+    if poll_timer ~= 0 then
+        poll_timer = 0
+        sys.set_timer(0)
+    end
+    request_data()
+end
+
+function on_timer()
+    retry_when_ready()
+end
+
+function on_wifi(connected, ssid)
+    if connected then retry_when_ready() end
+end
+
+function on_net(req_id, ok, status, payload)
+    local op = pending[req_id]
+    pending[req_id] = nil
+    if op ~= "data" then return end
+    if status == 0 then
+        sys.toast("网络连接失败")
+        return
+    end
+    if status == 401 or status == 403 then
+        sys.toast("认证失败")
+        return
+    end
+    if status < 200 or status >= 300 then
+        sys.toast("请求失败 (" .. tostring(status) .. ")")
+        return
+    end
+    local decoded, data = pcall(json.decode, payload or "")
+    if not decoded or type(data) ~= "table" then
+        sys.toast("响应格式错误")
+        return
+    end
+    -- 使用 data
+end
+```
+
+注意：`sys.set_timer` 是应用级周期定时器；如果应用已有其他定时任务，应在同一个 `on_timer()` 中统一调度，不要互相覆盖。
+
+#### 内置 KOReader 同步实现参考
+
+内置 KOReader 应用（解包后的 `builtin_07.lua`）展示了完整的异步 HTTP(S) 同步流程，可直接借鉴其请求与错误处理方式：
+
+1. **配置存储**：用 `kv` 保存 `server`、`user`、`pass_md5` 和 `last_note`。账号和服务器通过 `ui.input(...)` 输入；密码框使用 `password = true`，只把 `crypto.md5(password)` 写入 `pass_md5`，不在 `kv` 中保存明文密码。
+2. **认证 Header**：
+
+   ```lua
+   {
+       ["x-auth-user"] = cfg.user,
+       ["x-auth-key"] = cfg.pass_md5,
+       ["Accept"] = "application/vnd.koreader.v1+json",
+       ["Content-Type"] = "application/json",
+   }
+   ```
+
+3. **拉取远端进度**：用 `library.hash(book_id, "koreader")` 取 KOReader 文档哈希，再调用
+
+   ```lua
+   net.request({
+       url = server .. "/syncs/progress/" .. crypto.url_encode(book_hash),
+       method = "GET",
+       headers = auth_headers(),
+   })
+   ```
+
+4. **决定拉取还是推送**：`on_net` 收到 200 且服务端 `percentage` 大于本地进度 `0.005` 以上时，调用 `reader.set_progress(book_id, { percentage = data.percentage })`；否则把本地进度推送到远端。
+5. **推送本地进度**：`PUT /syncs/progress`，请求体包含：
+
+   ```lua
+   {
+       document = book_hash,
+       progress = string.format("lumi:ch=%d:off=%d", prog.chapter or 0, prog.byte_off or 0),
+       percentage = prog.percentage or 0,
+       device = "Lumi-Read-Pico",
+       device_id = crypto.md5("Lumi-Read-Pico:" .. cfg.user),
+   }
+   ```
+
+6. **结果判断**：`status == 0` 当作网络失败；401/403 当作账号或密码错误；推送接受 200/201/202；200 的 GET 响应用 `json.decode` 并校验 `percentage` 类型后再写入阅读进度。
+7. **Wi-Fi 处理**：源码没有调用 `sys.open_wifi()` 或 `sys.wifi_ensure()`；它依赖 `net.request` 内部先触发 Wi-Fi ensure，并在返回 `nil, "no_wifi"` 时显示“正在连接 Wi-Fi”。它不做自动重试，用户再次点同步才会重新发起请求。
+
+> `crypto.md5` 在这里是 KOReader 协议的认证要求，不代表 MD5 适合作为通用密码存储方案。接入其他服务时应遵循该服务的认证方式。
 
 ---
 
@@ -870,7 +1104,7 @@ apps/2048/icon.png
 | 番茄钟 | `sys.set_timer`、`sys.keep_awake`、`sys.doze`、`sys.chime`、`stats.json` | 定时任务、休眠控制、少量局部刷新 |
 | 翻页桌钟 | `sys.time`、`sys.set_timer`、`sys.keys_visible`、`sys.dark`、定时局部刷新 | 时钟/秒表类刷新策略、深浅色适配、隐藏软键栏 |
 | 像素画板 | `sys.drag_mode(true/false)`、`down/move/up`、`gfx.du/du_end`、撤销栈、`lock.capture` | 原始拖动轨迹、画布增量更新、退出时关闭 drag_mode |
-| KOReader 同步 | `kv`、`crypto`、`ui.input`、`net.request`、`on_net`、`library`、`reader`、`on_swipe` | 异步联网、输入框、进度同步和横屏手势翻页 |
+| KOReader 同步 | `kv`、`crypto.md5`、`ui.input`、`net.request`、`on_net`、`library.hash`、`reader.get_progress/set_progress`、`on_swipe` | `net.request` 自动触发 Wi-Fi ensure；`no_wifi` 时提示用户重试；GET 拉取、PUT 推送的异步同步流程 |
 
 这些内置应用共同使用的习惯：
 
@@ -878,6 +1112,8 @@ apps/2048/icon.png
 - 用 `sys.tick()` 在长任务、网络或刷新前让出执行权。
 - 每次 `on_draw()` 都重新读取 `gfx.size()` 计算布局，而不是依赖启动时的尺寸。
 - 软键文案依赖状态时，在事件处理后调用 `update_keys()`。
+
+KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi-Fi 拉起发生在 `net.request` 提交层，未连接时会立即返回 `nil, "no_wifi"`，界面只负责提示并让用户再次触发同步。
 
 ---
 
@@ -906,6 +1142,7 @@ apps/2048/icon.png
 - [ ] 退出时保存状态，并关闭 `drag_mode`、停止声音。
 - [ ] 存档损坏或不存在时能回退到默认状态，不会崩溃。
 - [ ] 应用在无网络、无 TF 数据目录、无存档的情况下也能启动。
+- [ ] 联网应用能处理 `no_wifi`、`busy`、HTTP 4xx/5xx、超时/取消和过期回调，不会卡死或误写状态。
 
 ---
 
@@ -926,6 +1163,10 @@ apps/2048/icon.png
 | 退出应用后拖动模式残留 | 开了 `sys.drag_mode(true)` 但未关闭 | 在 `on_exit()` 调 `sys.drag_mode(false)` |
 | 存档不保留 | 只存了 Lua 变量，没有写盘 | 用 `fs.write`/`kv.set` 在状态变化或退出时保存 |
 | 应用运行一段时间崩溃 | 撤销栈/缓存无限增长，或内存占用过高 | 给历史记录、图片和缓存设上限，及时释放引用 |
+| 请求直接返回 `nil, "no_wifi"` | Wi-Fi 尚未连接；`net.request` 只触发一次 ensure，不排队等待 | 提示“正在连接 Wi-Fi”，轮询 `sys.wifi_status()` / `net.status()` 后重试；首次配网可在保存状态后调用 `sys.open_wifi()` |
+| `on_net` 不触发或状态被旧请求覆盖 | 把 `no_wifi` / `busy` 当作已入队请求；或多个请求未按 ID 区分 | 只有拿到 `req_id` 才等待回调；用 `pending[req_id]` 匹配并在回调中确认当前页面，必要时 `net.cancel()` |
+| 第 5 个请求返回 `nil, "busy"` | 固件最多允许 4 个并发请求 | 控制并发数，或等待完成、取消旧请求后再发 |
+| HTTPS 请求连接失败 | 证书校验失败、系统时间不正确，或服务使用自签名证书 | 先检查系统时间和证书；`insecure = true` 只用于临时调试 |
 
 如果应用运行出错，可检查固件日志或串口输出，通常会看到 `app <id> error` 或 `panic` 信息。
 
@@ -1007,6 +1248,15 @@ reader: get_progress, set_progress, open, bookmarks
 lock: status, set_image, capture, set_overlay, clear
 ```
 
+#### Wi-Fi 与网络接口签名（1.0.2）
+
+- `sys.wifi_status()` → `connected: boolean, ssid: string, radio_on: boolean（Wi-Fi 已启动）`
+- `sys.wifi_ensure()` / `sys.open_wifi()` → 无返回值；前者请求异步确保 Wi-Fi，后者切换到系统 Wi-Fi 页面
+- `net.request(opts)` / `net.get(url[, opts])` / `net.download(url, save_to[, opts])` → `req_id` 或 `nil, err`；结果通过 `on_net(req_id, ok, status, payload)` 回调
+- `net.status()` → `{ wifi_on, connected, ssid, level, active, max_slots }`；`net.status(req_id)` → `"pending"` / `"done"` / `nil`
+- `net.busy()` → boolean；`net.active()` → number；`net.cancel([req_id])` → 无返回值
+- `net.request` 提交前会自动触发 `wifi_ensure`；尚未连接时立即返回 `nil, "no_wifi"`，不会入队或自动重试
+
 ### 关键固件地址（1.0.2）
 
 - `/sdcard/apps/%s`：`0x3c23d788`
@@ -1017,6 +1267,10 @@ lock: status, set_image, capture, set_overlay, clear
 - LMC1 解密与源码加载：约 `0x420ddf98`–`0x420de230`
 - `sys` 注册表：约 `0x3c272064`–`0x3c272174`
 - `gfx` 注册表：约 `0x3c272184`–`0x3c272204`
+- `net` 注册表：`0x3c271fcc`–`0x3c272014`
+- `sys.wifi_status`：`0x420da064`；`sys.wifi_ensure` / `sys.open_wifi`：`0x420d8168` / `0x420d817c`
+- `net.request`：`0x420dc600`；提交队列与 `no_wifi` 检查：`0x420db120`；`net.status`：`0x420d8ce0`
+- `on_wifi` 通知：`0x420df168`
 - `sys.beep` 实现：`0x420da1f8`（内部调用 `0x420d77e8`）
 - 声音全局静音检查字节：`0x3fcad659`（由固件系统设置写入，Lua 无入口）
 

@@ -1,0 +1,1898 @@
+local host_io = io
+local host_os = os
+local host_debug = debug
+local host_math = math
+local host_string = string
+local host_table = table
+local host_utf8 = utf8
+
+local APP_DIR = assert(arg[1], "missing app directory")
+local DATA_DIR = assert(arg[2], "missing data directory")
+local W = tonumber(arg[3]) or 540
+local H = tonumber(arg[4]) or 960
+local APP_ID = arg[5] or "app"
+local APP_NAME = arg[6] or APP_ID
+local LANG = arg[7] or "zh"
+
+local ok_md5, md5_lib = pcall(require, "md5")
+local ok_sha2, sha2_lib = pcall(require, "sha2")
+local ok_lfs, lfs_lib = pcall(require, "lfs")
+
+local JSON_ARRAY_MT = { __json_kind = "array" }
+local JSON_OBJECT_MT = { __json_kind = "object" }
+local JSON_NULL = setmetatable({}, { __tostring = function() return "null" end })
+
+local function array(value)
+    return setmetatable(value or {}, JSON_ARRAY_MT)
+end
+
+local function object(value)
+    return setmetatable(value or {}, JSON_OBJECT_MT)
+end
+
+local function shallow_copy(source)
+    local copy = {}
+    if type(source) == "table" then
+        for key, value in pairs(source) do
+            copy[key] = value
+        end
+    end
+    return copy
+end
+
+local function json_escape(value)
+    local escapes = {
+        ['"'] = '\\"',
+        ["\\"] = "\\\\",
+        ["\b"] = "\\b",
+        ["\f"] = "\\f",
+        ["\n"] = "\\n",
+        ["\r"] = "\\r",
+        ["\t"] = "\\t",
+    }
+    return '"' .. value:gsub('[%z\1-\31\127\\"]', function(char)
+        return escapes[char] or host_string.format("\\u%04x", char:byte())
+    end) .. '"'
+end
+
+local function json_number(value)
+    if value ~= value or value == host_math.huge or value == -host_math.huge then
+        return "null"
+    end
+    if host_math.type and host_math.type(value) == "integer" then
+        return host_string.format("%d", value)
+    end
+    if value == host_math.floor(value) and host_math.abs(value) < 1e15 then
+        return host_string.format("%.0f", value)
+    end
+    return host_string.format("%.15g", value)
+end
+
+local function is_sequence(value)
+    local count = 0
+    local max_index = 0
+    for key in pairs(value) do
+        if type(key) ~= "number" or key < 1 or key % 1 ~= 0 then
+            return false
+        end
+        if key > max_index then
+            max_index = key
+        end
+        count = count + 1
+    end
+    return count == max_index
+end
+
+local function encode_json(value, seen, app_mode)
+    local value_type = type(value)
+    if value == JSON_NULL then
+        return "null"
+    elseif value_type == "nil" then
+        return "null"
+    elseif value_type == "boolean" then
+        return value and "true" or "false"
+    elseif value_type == "number" then
+        return json_number(value)
+    elseif value_type == "string" then
+        return json_escape(value)
+    elseif value_type ~= "table" then
+        error("cannot encode " .. value_type .. " as JSON")
+    end
+
+    seen = seen or {}
+    if seen[value] then
+        error("cannot encode circular table as JSON")
+    end
+    seen[value] = true
+
+    local meta = getmetatable(value)
+    local kind = meta and meta.__json_kind
+    local encode_as_array
+    if kind == "array" then
+        encode_as_array = true
+    elseif kind == "object" then
+        encode_as_array = false
+    elseif app_mode then
+        if next(value) == nil then
+            encode_as_array = false
+        else
+            encode_as_array = is_sequence(value)
+        end
+    else
+        encode_as_array = is_sequence(value)
+    end
+
+    local output = {}
+    if encode_as_array then
+        output[#output + 1] = "["
+        for index = 1, #value do
+            if index > 1 then
+                output[#output + 1] = ","
+            end
+            output[#output + 1] = encode_json(value[index], seen, app_mode)
+        end
+        output[#output + 1] = "]"
+    else
+        local keys = {}
+        for key in pairs(value) do
+            keys[#keys + 1] = key
+        end
+        host_table.sort(keys, function(a, b)
+            return tostring(a) < tostring(b)
+        end)
+        output[#output + 1] = "{"
+        local written = 0
+        for _, key in ipairs(keys) do
+            local key_type = type(key)
+            if key_type == "string" or key_type == "number" then
+                if written > 0 then
+                    output[#output + 1] = ","
+                end
+                output[#output + 1] = json_escape(tostring(key))
+                output[#output + 1] = ":"
+                output[#output + 1] = encode_json(value[key], seen, app_mode)
+                written = written + 1
+            end
+        end
+        output[#output + 1] = "}"
+    end
+
+    seen[value] = nil
+    return host_table.concat(output)
+end
+
+local function codepoint_to_utf8(codepoint)
+    if codepoint < 0x80 then
+        return host_string.char(codepoint)
+    elseif codepoint < 0x800 then
+        return host_string.char(
+            0xC0 + host_math.floor(codepoint / 0x40),
+            0x80 + (codepoint % 0x40)
+        )
+    elseif codepoint < 0x10000 then
+        return host_string.char(
+            0xE0 + host_math.floor(codepoint / 0x1000),
+            0x80 + (host_math.floor(codepoint / 0x40) % 0x40),
+            0x80 + (codepoint % 0x40)
+        )
+    end
+    return host_string.char(
+        0xF0 + host_math.floor(codepoint / 0x40000),
+        0x80 + (host_math.floor(codepoint / 0x1000) % 0x40),
+        0x80 + (host_math.floor(codepoint / 0x40) % 0x40),
+        0x80 + (codepoint % 0x40)
+    )
+end
+
+local function decode_json(text)
+    local source = tostring(text)
+    local position = 1
+    local length = #source
+
+    local function fail(message)
+        error(host_string.format("JSON decode error at byte %d: %s", position, message), 0)
+    end
+
+    local function skip_space()
+        while position <= length do
+            local char = source:sub(position, position)
+            if char == " " or char == "\n" or char == "\r" or char == "\t" then
+                position = position + 1
+            else
+                break
+            end
+        end
+    end
+
+    local parse_value
+
+    local function parse_hex4()
+        local hex = source:sub(position, position + 3)
+        if #hex ~= 4 or not hex:match("^[0-9a-fA-F]+$") then
+            fail("invalid unicode escape")
+        end
+        position = position + 4
+        return tonumber(hex, 16)
+    end
+
+    local function parse_string()
+        position = position + 1
+        local chars = {}
+        while position <= length do
+            local char = source:sub(position, position)
+            if char == '"' then
+                position = position + 1
+                return host_table.concat(chars)
+            elseif char == "\\" then
+                position = position + 1
+                local escaped = source:sub(position, position)
+                if escaped == '"' or escaped == "\\" or escaped == "/" then
+                    chars[#chars + 1] = escaped
+                    position = position + 1
+                elseif escaped == "b" then
+                    chars[#chars + 1] = "\b"
+                    position = position + 1
+                elseif escaped == "f" then
+                    chars[#chars + 1] = "\f"
+                    position = position + 1
+                elseif escaped == "n" then
+                    chars[#chars + 1] = "\n"
+                    position = position + 1
+                elseif escaped == "r" then
+                    chars[#chars + 1] = "\r"
+                    position = position + 1
+                elseif escaped == "t" then
+                    chars[#chars + 1] = "\t"
+                    position = position + 1
+                elseif escaped == "u" then
+                    position = position + 1
+                    local codepoint = parse_hex4()
+                    if codepoint >= 0xD800 and codepoint <= 0xDBFF then
+                        local saved = position
+                        if source:sub(position, position + 1) == "\\u" then
+                            position = position + 2
+                            local low = parse_hex4()
+                            if low >= 0xDC00 and low <= 0xDFFF then
+                                codepoint = 0x10000 + (codepoint - 0xD800) * 0x400 + (low - 0xDC00)
+                            else
+                                position = saved
+                            end
+                        end
+                    end
+                    chars[#chars + 1] = codepoint_to_utf8(codepoint)
+                else
+                    fail("invalid escape")
+                end
+            else
+                chars[#chars + 1] = char
+                position = position + 1
+            end
+        end
+        fail("unterminated string")
+    end
+
+    local function parse_number()
+        local start = position
+        if source:sub(position, position) == "-" then
+            position = position + 1
+        end
+        while position <= length and source:sub(position, position):match("%d") do
+            position = position + 1
+        end
+        if source:sub(position, position) == "." then
+            position = position + 1
+            while position <= length and source:sub(position, position):match("%d") do
+                position = position + 1
+            end
+        end
+        local exponent = source:sub(position, position)
+        if exponent == "e" or exponent == "E" then
+            position = position + 1
+            local sign = source:sub(position, position)
+            if sign == "+" or sign == "-" then
+                position = position + 1
+            end
+            while position <= length and source:sub(position, position):match("%d") do
+                position = position + 1
+            end
+        end
+        local number = tonumber(source:sub(start, position - 1))
+        if number == nil then
+            fail("invalid number")
+        end
+        return number
+    end
+
+    local function parse_array()
+        position = position + 1
+        local result = array()
+        skip_space()
+        if source:sub(position, position) == "]" then
+            position = position + 1
+            return result
+        end
+        while true do
+            skip_space()
+            result[#result + 1] = parse_value()
+            skip_space()
+            local char = source:sub(position, position)
+            if char == "]" then
+                position = position + 1
+                return result
+            elseif char == "," then
+                position = position + 1
+            else
+                fail("expected ',' or ']'")
+            end
+        end
+    end
+
+    local function parse_object()
+        position = position + 1
+        local result = object()
+        skip_space()
+        if source:sub(position, position) == "}" then
+            position = position + 1
+            return result
+        end
+        while true do
+            skip_space()
+            if source:sub(position, position) ~= '"' then
+                fail("expected string key")
+            end
+            local key = parse_string()
+            skip_space()
+            if source:sub(position, position) ~= ":" then
+                fail("expected ':'")
+            end
+            position = position + 1
+            skip_space()
+            result[key] = parse_value()
+            skip_space()
+            local char = source:sub(position, position)
+            if char == "}" then
+                position = position + 1
+                return result
+            elseif char == "," then
+                position = position + 1
+            else
+                fail("expected ',' or '}'")
+            end
+        end
+    end
+
+    parse_value = function()
+        skip_space()
+        local char = source:sub(position, position)
+        if char == '"' then
+            return parse_string()
+        elseif char == "{" then
+            return parse_object()
+        elseif char == "[" then
+            return parse_array()
+        elseif char == "t" and source:sub(position, position + 3) == "true" then
+            position = position + 4
+            return true
+        elseif char == "f" and source:sub(position, position + 4) == "false" then
+            position = position + 5
+            return false
+        elseif char == "n" and source:sub(position, position + 3) == "null" then
+            position = position + 4
+            return nil
+        elseif char == "-" or (char ~= "" and char:match("%d")) then
+            return parse_number()
+        end
+        fail("unexpected token")
+    end
+
+    local result = parse_value()
+    skip_space()
+    if position <= length then
+        fail("trailing data")
+    end
+    return result
+end
+
+local stdout = host_io.stdout
+
+local function emit(value)
+    stdout:write(encode_json(value, nil, false), "\n")
+    stdout:flush()
+end
+
+local function emit_done()
+    emit(object({ type = "done" }))
+end
+
+local function emit_log(level, text)
+    emit(object({
+        type = "log",
+        level = level,
+        text = tostring(text),
+    }))
+end
+
+local function emit_error(source_name, message)
+    emit(object({
+        type = "error",
+        source = source_name,
+        text = tostring(message),
+    }))
+end
+
+local function clip_rect(x, y, width, height)
+    local left = host_math.max(0, host_math.floor(tonumber(x) or 0))
+    local top = host_math.max(0, host_math.floor(tonumber(y) or 0))
+    local right = host_math.min(W, host_math.ceil((tonumber(x) or 0) + (tonumber(width) or W)))
+    local bottom = host_math.min(H, host_math.ceil((tonumber(y) or 0) + (tonumber(height) or H)))
+    if right <= left or bottom <= top then
+        return 0, 0, 0, 0
+    end
+    return left, top, right - left, bottom - top
+end
+
+local app_state = {
+    keys_left = nil,
+    keys_right = nil,
+    keys_visible = true,
+    drag_mode = false,
+    timer_ms = 0,
+    keep_awake = false,
+    dark = false,
+    orientation = W > H and "landscape" or "portrait",
+}
+
+local current_millis = 0
+local flush_counter = 0
+local pending_orientation = nil
+local exit_requested = false
+local exiting = false
+local exited = false
+local callbacks_ready = false
+local env = {}
+
+local function make_state_item()
+    local keys = array({
+        app_state.keys_left == nil and JSON_NULL or tostring(app_state.keys_left),
+        app_state.keys_right == nil and JSON_NULL or tostring(app_state.keys_right),
+    })
+    return object({
+        type = "state",
+        keys = keys,
+        keys_visible = app_state.keys_visible,
+        drag_mode = app_state.drag_mode,
+        timer_ms = app_state.timer_ms,
+        keep_awake = app_state.keep_awake,
+        dark = app_state.dark,
+        orientation = app_state.orientation,
+        width = W,
+        height = H,
+    })
+end
+
+local function emit_state()
+    emit(make_state_item())
+end
+
+local G = {
+    PAPER = 0,
+    SURFACE = 1,
+    RULE = 2,
+    LINE = 3,
+    MUTED = 4,
+    INK = 5,
+    PRESS = 6,
+}
+
+local function emit_draw(op, fields)
+    fields.op = op
+    emit(object(fields))
+end
+
+local function gfx_flush(mode, x, y, width, height)
+    mode = mode or "page"
+    if x == nil or y == nil or width == nil or height == nil then
+        x, y, width, height = 0, 0, W, H
+    else
+        x, y, width, height = clip_rect(x, y, width, height)
+    end
+    flush_counter = flush_counter + 1
+    emit_draw("flush", {
+        mode = tostring(mode),
+        x = x,
+        y = y,
+        w = width,
+        h = height,
+    })
+end
+
+local function text_width(text, size, bold)
+    local value = tostring(text or "")
+    local font_size = tonumber(size) or 24
+    local total = 0
+    local index = 1
+    while index <= #value do
+        local byte = value:byte(index)
+        local codepoint
+        if byte < 0x80 then
+            codepoint = byte
+            index = index + 1
+        elseif byte < 0xE0 then
+            codepoint = byte
+            index = index + 2
+        elseif byte < 0xF0 then
+            codepoint = byte
+            index = index + 3
+        else
+            codepoint = byte
+            index = index + 4
+        end
+        if codepoint == 32 then
+            total = total + 0.30
+        elseif codepoint >= 48 and codepoint <= 57 then
+            total = total + 0.57
+        elseif codepoint >= 65 and codepoint <= 90 then
+            total = total + 0.64
+        elseif codepoint >= 97 and codepoint <= 122 then
+            total = total + 0.54
+        elseif codepoint < 128 then
+            total = total + 0.50
+        else
+            total = total + 1.0
+        end
+    end
+    if bold then
+        total = total * 1.04
+    end
+    return host_math.floor(total * font_size + 0.5)
+end
+
+local gfx = {
+    G = G,
+    size = function()
+        return W, H
+    end,
+    clear = function(color)
+        emit_draw("clear", { color = tonumber(color) or G.PAPER })
+    end,
+    fill = function(x, y, width, height, color)
+        emit_draw("fill", {
+            x = tonumber(x) or 0,
+            y = tonumber(y) or 0,
+            w = tonumber(width) or 0,
+            h = tonumber(height) or 0,
+            color = tonumber(color) or G.INK,
+        })
+    end,
+    rrect = function(x, y, width, height, radius, color)
+        emit_draw("rrect", {
+            x = tonumber(x) or 0,
+            y = tonumber(y) or 0,
+            w = tonumber(width) or 0,
+            h = tonumber(height) or 0,
+            r = tonumber(radius) or 0,
+            color = tonumber(color) or G.INK,
+        })
+    end,
+    ring = function(x, y, width, height, radius, stroke, color)
+        emit_draw("ring", {
+            x = tonumber(x) or 0,
+            y = tonumber(y) or 0,
+            w = tonumber(width) or 0,
+            h = tonumber(height) or 0,
+            r = tonumber(radius) or 0,
+            stroke = tonumber(stroke) or 1,
+            color = tonumber(color) or G.INK,
+        })
+    end,
+    circle = function(cx, cy, radius, color)
+        emit_draw("circle", {
+            cx = tonumber(cx) or 0,
+            cy = tonumber(cy) or 0,
+            r = tonumber(radius) or 0,
+            color = tonumber(color) or G.INK,
+        })
+    end,
+    line = function(x1, y1, x2, y2, stroke, color)
+        emit_draw("line", {
+            x1 = tonumber(x1) or 0,
+            y1 = tonumber(y1) or 0,
+            x2 = tonumber(x2) or 0,
+            y2 = tonumber(y2) or 0,
+            stroke = tonumber(stroke) or 1,
+            color = tonumber(color) or G.INK,
+        })
+    end,
+    icon = function(name, x, y, size, stroke, color)
+        emit_draw("icon", {
+            name = tostring(name or ""),
+            x = tonumber(x) or 0,
+            y = tonumber(y) or 0,
+            size = tonumber(size) or 24,
+            stroke = tonumber(stroke) or 2,
+            color = tonumber(color) or G.INK,
+        })
+    end,
+    text = function(x, y, text, size, bold, color, align, max_width)
+        local item = {
+            x = tonumber(x) or 0,
+            y = tonumber(y) or 0,
+            text = tostring(text or ""),
+            size = tonumber(size) or 24,
+            bold = bold == true,
+            color = tonumber(color) or G.INK,
+            align = tonumber(align) or 0,
+        }
+        if max_width ~= nil then
+            item.max_width = tonumber(max_width)
+        end
+        emit_draw("text", item)
+    end,
+    text_w = text_width,
+    flush = gfx_flush,
+    du = function(x, y, width, height, invert)
+        emit_draw("du", {
+            x = tonumber(x) or 0,
+            y = tonumber(y) or 0,
+            w = tonumber(width) or 0,
+            h = tonumber(height) or 0,
+            invert = invert == true,
+        })
+    end,
+    du_end = function(x, y, width, height)
+        local left, top, clipped_w, clipped_h = clip_rect(x, y, width, height)
+        emit_draw("du_end", {
+            x = left,
+            y = top,
+            w = clipped_w,
+            h = clipped_h,
+        })
+    end,
+    image = function()
+        emit_log("warn", "gfx.image is not implemented in the simulator yet")
+    end,
+    qr = function()
+        emit_log("warn", "gfx.qr is not implemented in the simulator yet")
+    end,
+}
+
+local sys = {
+    API_VERSION = 1,
+}
+
+local function normalize_orientation(value)
+    if type(value) == "string" then
+        local normalized = value:lower()
+        if normalized == "portrait" or normalized == "p" or normalized == "vertical" then
+            return "portrait"
+        elseif normalized == "landscape" or normalized == "l" or normalized == "horizontal" then
+            return "landscape"
+        end
+    elseif type(value) == "boolean" then
+        return value and "landscape" or "portrait"
+    elseif type(value) == "number" then
+        return value ~= 0 and "landscape" or "portrait"
+    end
+    return nil
+end
+
+local function dimensions_for_orientation(orientation)
+    if orientation == "landscape" then
+        return 960, 540
+    end
+    return 540, 960
+end
+
+sys.time = function()
+    local now = host_os.date("*t")
+    return {
+        ok = true,
+        year = now.year,
+        month = now.month,
+        day = now.day,
+        hour = now.hour,
+        min = now.min,
+        sec = now.sec,
+        wday = (now.wday - 1) % 7,
+    }
+end
+
+sys.millis = function()
+    return current_millis
+end
+
+sys.battery = function()
+    return 86
+end
+
+sys.dark = function(value)
+    if value == nil then
+        return app_state.dark
+    end
+    app_state.dark = value == true
+    emit_state()
+    return app_state.dark
+end
+
+sys.lang = function()
+    return LANG
+end
+
+sys.tr = function(text)
+    return text
+end
+
+sys.keys = function(left, right)
+    app_state.keys_left = left
+    app_state.keys_right = right
+    emit_state()
+end
+
+sys.keys_visible = function(visible)
+    if visible == nil then
+        return app_state.keys_visible
+    end
+    app_state.keys_visible = visible ~= false
+    emit_state()
+    return app_state.keys_visible
+end
+
+sys.drag_mode = function(enabled)
+    if enabled == nil then
+        return app_state.drag_mode
+    end
+    app_state.drag_mode = enabled == true
+    emit_state()
+    return app_state.drag_mode
+end
+
+sys.keep_awake = function(enabled)
+    if enabled == nil then
+        return app_state.keep_awake
+    end
+    app_state.keep_awake = enabled ~= false
+    emit_state()
+    return app_state.keep_awake
+end
+
+sys.doze = function()
+    return true
+end
+
+sys.tick = function()
+    return true
+end
+
+sys.toast = function(text)
+    emit(object({
+        type = "toast",
+        text = tostring(text or ""),
+    }))
+end
+
+sys.log = function(...)
+    local parts = {}
+    for index = 1, select("#", ...) do
+        parts[#parts + 1] = tostring(select(index, ...))
+    end
+    emit_log("sys", host_table.concat(parts, " "))
+end
+
+sys.logs = function()
+    return array()
+end
+
+sys.exit = function()
+    if not exiting and not exited then
+        exit_requested = true
+    end
+end
+
+sys.set_timer = function(milliseconds)
+    local value = host_math.floor(tonumber(milliseconds) or 0)
+    if value < 0 then
+        value = 0
+    end
+    app_state.timer_ms = value
+    emit_state()
+    emit(object({
+        type = "timer",
+        ms = value,
+    }))
+end
+
+sys.timer_start = function(milliseconds)
+    sys.set_timer(milliseconds)
+end
+
+sys.timer_cancel = function()
+    sys.set_timer(0)
+end
+
+sys.timer_clear = function()
+    sys.set_timer(0)
+end
+
+sys.beep_stop = function()
+    emit(object({ type = "audio", action = "stop" }))
+end
+
+sys.beep = function(frequency, duration)
+    local freq = tonumber(frequency) or 2000
+    local ms = tonumber(duration) or 100
+    if freq < 200 then
+        freq = 200
+    elseif freq > 8000 then
+        freq = 8000
+    end
+    if ms < 10 then
+        ms = 10
+    elseif ms > 1500 then
+        ms = 1500
+    end
+    emit(object({
+        type = "audio",
+        action = "beep",
+        freq = freq,
+        duration = ms,
+    }))
+end
+
+sys.chime = function()
+    emit(object({ type = "audio", action = "chime" }))
+end
+
+sys.orientation = function()
+    return app_state.orientation
+end
+
+sys.set_orientation = function(value)
+    local orientation = normalize_orientation(value)
+    if orientation then
+        pending_orientation = orientation
+    end
+end
+
+sys.api_version = function()
+    return 1
+end
+
+sys.os_version = function()
+    return "1.0.2-sim"
+end
+
+sys.caps = function()
+    return {
+        touch = true,
+        sound = true,
+        net_request = true,
+        net_headers = true,
+        net_concurrent = 4,
+    }
+end
+
+sys.app_info = function()
+    return {
+        id = APP_ID,
+        name = APP_NAME,
+    }
+end
+
+sys.mem = function()
+    return {
+        free = 180000,
+        total = 320000,
+        used = 140000,
+    }
+end
+
+sys.wifi_status = function()
+    return false, "", false
+end
+
+sys.wifi_ensure = function()
+    emit_log("info", "sys.wifi_ensure requested (simulator network is offline)")
+end
+
+sys.open_wifi = function()
+    emit_log("info", "sys.open_wifi requested (Wi-Fi settings are not simulated)")
+end
+
+sys.read_stats = function()
+    return nil
+end
+
+local function normalize_data_path(path)
+    if type(path) ~= "string" or path == "" then
+        return nil
+    end
+    if path:sub(1, 1) == "/" or path:find("\\", 1, true) or path:find("%z", 1, true) then
+        return nil
+    end
+    local segments = {}
+    for segment in path:gmatch("[^/]+") do
+        if segment == "." or segment == ".." or segment:sub(1, 10) == ".lumi_sim" then
+            return nil
+        end
+        segments[#segments + 1] = segment
+    end
+    if #segments == 0 then
+        return nil
+    end
+    return DATA_DIR .. "/" .. host_table.concat(segments, "/")
+end
+
+local function read_host_file(path)
+    local file, err = host_io.open(path, "rb")
+    if not file then
+        return nil, err
+    end
+    local content = file:read("*a")
+    file:close()
+    return content
+end
+
+local function write_host_file(path, content)
+    local file, err = host_io.open(path, "wb")
+    if not file then
+        return nil, err
+    end
+    local ok, write_err = file:write(content)
+    file:close()
+    if not ok then
+        return nil, write_err
+    end
+    return true
+end
+
+local fs = {}
+
+fs.read = function(path)
+    local full_path = normalize_data_path(path)
+    if not full_path then
+        return nil, "invalid_path"
+    end
+    local content = read_host_file(full_path)
+    return content
+end
+
+fs.write = function(path, data)
+    local full_path = normalize_data_path(path)
+    if not full_path then
+        return nil, "invalid_path"
+    end
+    if type(data) ~= "string" then
+        data = tostring(data or "")
+    end
+    return write_host_file(full_path, data)
+end
+
+fs.exists = function(path)
+    local full_path = normalize_data_path(path)
+    if not full_path then
+        return false
+    end
+    local file = host_io.open(full_path, "rb")
+    if file then
+        file:close()
+        return true
+    end
+    return false
+end
+
+fs.remove = function(path)
+    local full_path = normalize_data_path(path)
+    if not full_path then
+        return nil, "invalid_path"
+    end
+    local ok, err = host_os.remove(full_path)
+    if not ok then
+        return nil, err
+    end
+    return true
+end
+
+fs.list = function(path)
+    local result = array()
+    if not ok_lfs then
+        return result
+    end
+    local full_path = DATA_DIR
+    if path ~= nil and path ~= "" then
+        full_path = normalize_data_path(path)
+        if not full_path then
+            return result
+        end
+    end
+    local iterator, state = lfs_lib.dir(full_path)
+    if not iterator then
+        return result
+    end
+    for entry in iterator, state do
+        if entry ~= "." and entry ~= ".." and entry:sub(1, 10) ~= ".lumi_sim" then
+            result[#result + 1] = entry
+        end
+    end
+    return result
+end
+
+local kv_store = {}
+local KV_FILE = DATA_DIR .. "/.lumi_sim_kv.json"
+
+local function load_kv()
+    local raw = read_host_file(KV_FILE)
+    if not raw or raw == "" then
+        return
+    end
+    local ok, decoded = pcall(decode_json, raw)
+    if ok and type(decoded) == "table" then
+        kv_store = decoded
+    end
+end
+
+local function save_kv()
+    pcall(write_host_file, KV_FILE, encode_json(kv_store, nil, true))
+end
+
+load_kv()
+
+local kv = {
+    get = function(key, default)
+        local value = kv_store[tostring(key)]
+        if value == nil then
+            return default
+        end
+        return value
+    end,
+    set = function(key, value)
+        kv_store[tostring(key)] = value
+        save_kv()
+        return true
+    end,
+    delete = function(key)
+        kv_store[tostring(key)] = nil
+        save_kv()
+        return true
+    end,
+    keys = function()
+        local keys = array()
+        for key in pairs(kv_store) do
+            keys[#keys + 1] = key
+        end
+        host_table.sort(keys)
+        return keys
+    end,
+    clear = function()
+        kv_store = {}
+        save_kv()
+        return true
+    end,
+}
+kv.del = kv.delete
+
+local json = {
+    encode = function(value)
+        return encode_json(value, nil, true)
+    end,
+    decode = function(value)
+        return decode_json(value)
+    end,
+}
+
+local BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+local function base64_encode(data)
+    local output = {}
+    local index = 1
+    local length = #data
+    while index <= length do
+        local a = data:byte(index) or 0
+        local b = data:byte(index + 1)
+        local c = data:byte(index + 2)
+        local value = a * 65536 + (b or 0) * 256 + (c or 0)
+        local first = host_math.floor(value / 262144) % 64
+        local second = host_math.floor(value / 4096) % 64
+        local third = host_math.floor(value / 64) % 64
+        local fourth = value % 64
+        output[#output + 1] = BASE64_CHARS:sub(first + 1, first + 1)
+        output[#output + 1] = BASE64_CHARS:sub(second + 1, second + 1)
+        output[#output + 1] = b and BASE64_CHARS:sub(third + 1, third + 1) or "="
+        output[#output + 1] = c and BASE64_CHARS:sub(fourth + 1, fourth + 1) or "="
+        index = index + 3
+    end
+    return host_table.concat(output)
+end
+
+local function base64_decode(data)
+    local cleaned = tostring(data or ""):gsub("%s+", "")
+    local output = {}
+    local buffer = 0
+    local bits = 0
+    for index = 1, #cleaned do
+        local char = cleaned:sub(index, index)
+        if char ~= "=" then
+            local value = BASE64_CHARS:find(char, 1, true)
+            if not value then
+                error("invalid base64 data")
+            end
+            buffer = buffer * 64 + (value - 1)
+            bits = bits + 6
+            if bits >= 8 then
+                bits = bits - 8
+                local byte = host_math.floor(buffer / (2 ^ bits)) % 256
+                output[#output + 1] = host_string.char(byte)
+                buffer = buffer % (2 ^ bits)
+            end
+        end
+    end
+    return host_table.concat(output)
+end
+
+local function url_encode(value)
+    return (tostring(value or ""):gsub("[^A-Za-z0-9%-_%.~]", function(char)
+        return host_string.format("%%%02X", char:byte())
+    end))
+end
+
+local function url_decode(value)
+    local replaced = tostring(value or ""):gsub("+", " ")
+    return (replaced:gsub("%%(%x%x)", function(hex)
+        return host_string.char(tonumber(hex, 16))
+    end))
+end
+
+local function bytes_to_hex(value)
+    return (value:gsub(".", function(char)
+        return host_string.format("%02x", char:byte())
+    end))
+end
+
+local MD5_SHIFTS = {
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+}
+
+local MD5_K = {
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+}
+
+local SHA256_K = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+}
+
+local function u32(value)
+    return value & 0xffffffff
+end
+
+local function read_u32_le(value, position)
+    local a, b, c, d = value:byte(position, position + 3)
+    return a + b * 256 + c * 65536 + d * 16777216
+end
+
+local function read_u32_be(value, position)
+    local a, b, c, d = value:byte(position, position + 3)
+    return a * 16777216 + b * 65536 + c * 256 + d
+end
+
+local function append_u32_le(parts, value)
+    parts[#parts + 1] = host_string.char(
+        value & 0xff,
+        (value >> 8) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 24) & 0xff
+    )
+end
+
+local function append_u32_be(parts, value)
+    parts[#parts + 1] = host_string.char(
+        (value >> 24) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 8) & 0xff,
+        value & 0xff
+    )
+end
+
+local function pad_hash_message(message, big_endian)
+    local bit_length = #message * 8
+    local zero_count = (56 - (#message + 1) % 64) % 64
+    local parts = { message, "\128", host_string.rep("\0", zero_count) }
+    local low = u32(bit_length)
+    local high = u32(bit_length >> 32)
+    if big_endian then
+        append_u32_be(parts, high)
+        append_u32_be(parts, low)
+    else
+        append_u32_le(parts, low)
+        append_u32_le(parts, high)
+    end
+    return host_table.concat(parts)
+end
+
+local function rol32(value, bits)
+    return u32((value << bits) | (value >> (32 - bits)))
+end
+
+local function rotr32(value, bits)
+    return u32((value >> bits) | (value << (32 - bits)))
+end
+
+local function hex_u32_le(value)
+    return host_string.format(
+        "%02x%02x%02x%02x",
+        value & 0xff,
+        (value >> 8) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 24) & 0xff
+    )
+end
+
+local function hex_u32_be(value)
+    return host_string.format(
+        "%02x%02x%02x%02x",
+        (value >> 24) & 0xff,
+        (value >> 16) & 0xff,
+        (value >> 8) & 0xff,
+        value & 0xff
+    )
+end
+
+local function pure_md5_hex(message)
+    local padded = pad_hash_message(message, false)
+    local a0, b0, c0, d0 = 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476
+    local words = {}
+    for offset = 1, #padded, 64 do
+        for index = 0, 15 do
+            words[index] = read_u32_le(padded, offset + index * 4)
+        end
+        local a, b, c, d = a0, b0, c0, d0
+        for index = 0, 63 do
+            local mix
+            local word_index
+            if index < 16 then
+                mix = (b & c) | (u32(~b) & d)
+                word_index = index
+            elseif index < 32 then
+                mix = (d & b) | (u32(~d) & c)
+                word_index = (5 * index + 1) % 16
+            elseif index < 48 then
+                mix = b ~ c ~ d
+                word_index = (3 * index + 5) % 16
+            else
+                mix = c ~ (b | u32(~d))
+                word_index = (7 * index) % 16
+            end
+            local total = u32(mix + a + MD5_K[index + 1] + words[word_index])
+            local previous_d = d
+            d = c
+            c = b
+            b = u32(b + rol32(total, MD5_SHIFTS[index + 1]))
+            a = previous_d
+        end
+        a0 = u32(a0 + a)
+        b0 = u32(b0 + b)
+        c0 = u32(c0 + c)
+        d0 = u32(d0 + d)
+    end
+    return hex_u32_le(a0) .. hex_u32_le(b0) .. hex_u32_le(c0) .. hex_u32_le(d0)
+end
+
+local function pure_sha256_hex(message)
+    local padded = pad_hash_message(message, true)
+    local hash = {
+        0x6a09e667,
+        0xbb67ae85,
+        0x3c6ef372,
+        0xa54ff53a,
+        0x510e527f,
+        0x9b05688c,
+        0x1f83d9ab,
+        0x5be0cd19,
+    }
+    local words = {}
+    for offset = 1, #padded, 64 do
+        for index = 0, 15 do
+            words[index] = read_u32_be(padded, offset + index * 4)
+        end
+        for index = 16, 63 do
+            local previous_15 = words[index - 15]
+            local previous_2 = words[index - 2]
+            local s0 = rotr32(previous_15, 7) ~ rotr32(previous_15, 18) ~ (previous_15 >> 3)
+            local s1 = rotr32(previous_2, 17) ~ rotr32(previous_2, 19) ~ (previous_2 >> 10)
+            words[index] = u32(words[index - 16] + s0 + words[index - 7] + s1)
+        end
+
+        local a, b, c, d, e, f, g, h =
+            hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7], hash[8]
+        for index = 0, 63 do
+            local s1 = rotr32(e, 6) ~ rotr32(e, 11) ~ rotr32(e, 25)
+            local ch = (e & f) ~ (u32(~e) & g)
+            local temp1 = u32(h + s1 + ch + SHA256_K[index + 1] + words[index])
+            local s0 = rotr32(a, 2) ~ rotr32(a, 13) ~ rotr32(a, 22)
+            local maj = (a & b) ~ (a & c) ~ (b & c)
+            local temp2 = u32(s0 + maj)
+            h = g
+            g = f
+            f = e
+            e = u32(d + temp1)
+            d = c
+            c = b
+            b = a
+            a = u32(temp1 + temp2)
+        end
+        hash[1] = u32(hash[1] + a)
+        hash[2] = u32(hash[2] + b)
+        hash[3] = u32(hash[3] + c)
+        hash[4] = u32(hash[4] + d)
+        hash[5] = u32(hash[5] + e)
+        hash[6] = u32(hash[6] + f)
+        hash[7] = u32(hash[7] + g)
+        hash[8] = u32(hash[8] + h)
+    end
+    local output = {}
+    for index = 1, 8 do
+        output[index] = hex_u32_be(hash[index])
+    end
+    return host_table.concat(output)
+end
+
+local crypto = {
+    md5 = function(value)
+        if ok_md5 and md5_lib and md5_lib.sumhexa then
+            return md5_lib.sumhexa(tostring(value or ""))
+        end
+        return pure_md5_hex(tostring(value or ""))
+    end,
+    sha256 = function(value)
+        if ok_sha2 and sha2_lib and sha2_lib.digest256 then
+            return bytes_to_hex(sha2_lib.digest256(tostring(value or "")))
+        end
+        return pure_sha256_hex(tostring(value or ""))
+    end,
+    base64_encode = base64_encode,
+    base64_decode = base64_decode,
+    url_encode = url_encode,
+    url_decode = url_decode,
+}
+
+local ui = {}
+
+ui.input = function(options)
+    local input_options = {}
+    if type(options) == "table" then
+        for _, key in ipairs({ "title", "value", "placeholder", "max_len", "password" }) do
+            input_options[key] = options[key]
+        end
+    end
+    emit(object({
+        type = "ui_input",
+        options = object(input_options),
+    }))
+end
+
+local net = {
+    request = function()
+        return nil, "no_wifi"
+    end,
+    get = function()
+        return nil, "no_wifi"
+    end,
+    download = function()
+        return nil, "no_wifi"
+    end,
+    cancel = function() end,
+    busy = function()
+        return false
+    end,
+    active = function()
+        return false
+    end,
+    status = function(request_id)
+        if request_id ~= nil then
+            return nil
+        end
+        return {
+            wifi_on = false,
+            connected = false,
+            ssid = "",
+            level = 0,
+            active = 0,
+            max_slots = 4,
+        }
+    end,
+    wifi_ensure = function()
+        emit_log("info", "net.wifi_ensure requested (simulator network is offline)")
+    end,
+    open_wifi = function()
+        emit_log("info", "net.open_wifi requested (Wi-Fi settings are not simulated)")
+    end,
+}
+
+local alarm_items = {}
+local alarm_ring = 0
+local alarm_tone = 2200
+local ALARM_FILE = DATA_DIR .. "/.lumi_sim_alarm.json"
+
+local function load_alarm_store()
+    local raw = read_host_file(ALARM_FILE)
+    if not raw or raw == "" then
+        return
+    end
+    local ok, decoded = pcall(decode_json, raw)
+    if not ok or type(decoded) ~= "table" then
+        return
+    end
+    if type(decoded.items) == "table" then
+        alarm_items = decoded.items
+    end
+    alarm_ring = tonumber(decoded.ring) or 0
+    alarm_tone = tonumber(decoded.tone) or 2200
+end
+
+local function save_alarm_store()
+    local payload = object({
+        items = array(alarm_items),
+        ring = alarm_ring,
+        tone = alarm_tone,
+    })
+    pcall(write_host_file, ALARM_FILE, encode_json(payload, nil, true))
+end
+
+local function copy_alarm(item)
+    return {
+        id = item.id,
+        enabled = item.enabled == true,
+        hour = item.hour or 0,
+        min = item.min or 0,
+        repeat_mask = item.repeat_mask or 0,
+        label = item.label or "",
+    }
+end
+
+load_alarm_store()
+
+local alarm = {}
+
+alarm.list = function()
+    local result = array()
+    for _, item in ipairs(alarm_items) do
+        result[#result + 1] = copy_alarm(item)
+    end
+    return result
+end
+
+alarm.add = function(hour, minute, repeat_mask, label)
+    local next_id = 1
+    for _, item in ipairs(alarm_items) do
+        if (tonumber(item.id) or 0) >= next_id then
+            next_id = (tonumber(item.id) or 0) + 1
+        end
+    end
+    local item = {
+        id = next_id,
+        enabled = true,
+        hour = tonumber(hour) or 0,
+        min = tonumber(minute) or 0,
+        repeat_mask = tonumber(repeat_mask) or 0,
+        label = tostring(label or ""),
+    }
+    alarm_items[#alarm_items + 1] = item
+    save_alarm_store()
+    return next_id
+end
+
+alarm.update = function(id, enabled, hour, minute, repeat_mask, label)
+    for _, item in ipairs(alarm_items) do
+        if item.id == id then
+            item.enabled = enabled == true
+            item.hour = tonumber(hour) or item.hour
+            item.min = tonumber(minute) or item.min
+            item.repeat_mask = tonumber(repeat_mask) or 0
+            item.label = tostring(label or "")
+            save_alarm_store()
+            return true
+        end
+    end
+    return false
+end
+
+alarm.remove = function(id)
+    for index, item in ipairs(alarm_items) do
+        if item.id == id then
+            host_table.remove(alarm_items, index)
+            save_alarm_store()
+            return true
+        end
+    end
+    return false
+end
+
+alarm.next = function()
+    local now = sys.time()
+    local now_table = host_os.date("*t")
+    local now_seconds = now_table.hour * 3600 + now_table.min * 60 + now_table.sec
+    local best = nil
+    for _, item in ipairs(alarm_items) do
+        if item.enabled then
+            for day_offset = 0, 7 do
+                local target_table = host_os.date("*t", host_os.time(now_table) + day_offset * 86400)
+                local target_wday = (target_table.wday - 1) % 7
+                local bit = 2 ^ target_wday
+                local allowed = (item.repeat_mask or 0) == 0 or host_math.floor((item.repeat_mask or 0) / bit) % 2 == 1
+                if allowed then
+                    local target_seconds = day_offset * 86400 + item.hour * 3600 + item.min * 60
+                    local delta = target_seconds - now_seconds
+                    if delta <= 0 and day_offset == 0 then
+                        delta = delta + 86400
+                    end
+                    if delta > 0 and (best == nil or delta < best) then
+                        best = delta
+                    end
+                end
+            end
+        end
+    end
+    if best == nil then
+        return nil
+    end
+    return best
+end
+
+alarm.ring = function()
+    return alarm_ring
+end
+
+alarm.set_ring = function(value)
+    alarm_ring = tonumber(value) or 0
+    save_alarm_store()
+end
+
+alarm.tone_hz = function()
+    return alarm_tone
+end
+
+alarm.set_tone_hz = function(value)
+    alarm_tone = tonumber(value) or alarm_tone
+    save_alarm_store()
+end
+
+local library = {
+    count = function()
+        return 0
+    end,
+    current = function()
+        return nil
+    end,
+    get = function()
+        return nil
+    end,
+    list = function()
+        return array()
+    end,
+    find_by_file = function()
+        return nil
+    end,
+    hash = function()
+        return nil
+    end,
+    import_book = function()
+        return nil, "no_sd"
+    end,
+}
+
+local reader = {
+    get_progress = function()
+        return nil
+    end,
+    set_progress = function()
+        return false
+    end,
+    open = function()
+        return false
+    end,
+    bookmarks = function()
+        return array()
+    end,
+}
+
+local lock = {
+    status = function()
+        return nil
+    end,
+    set_image = function()
+        return nil, "unsupported"
+    end,
+    capture = function()
+        return nil, "unsupported"
+    end,
+    set_overlay = function()
+        return nil, "unsupported"
+    end,
+    clear = function()
+        return false
+    end,
+}
+
+local function install_environment()
+    env = {
+        _VERSION = _VERSION,
+        assert = assert,
+        error = error,
+        getmetatable = getmetatable,
+        ipairs = ipairs,
+        next = next,
+        pairs = pairs,
+        pcall = pcall,
+        rawequal = rawequal,
+        rawget = rawget,
+        rawlen = rawlen,
+        rawset = rawset,
+        select = select,
+        setmetatable = setmetatable,
+        tonumber = tonumber,
+        tostring = tostring,
+        type = type,
+        xpcall = xpcall,
+        coroutine = shallow_copy(coroutine),
+        math = shallow_copy(host_math),
+        string = shallow_copy(host_string),
+        table = shallow_copy(host_table),
+        utf8 = host_utf8 and shallow_copy(host_utf8) or nil,
+        gfx = gfx,
+        sys = sys,
+        fs = fs,
+        json = json,
+        kv = kv,
+        crypto = crypto,
+        ui = ui,
+        net = net,
+        alarm = alarm,
+        library = library,
+        reader = reader,
+        lock = lock,
+    }
+    env._G = env
+    env.print = function(...)
+        local parts = {}
+        for index = 1, select("#", ...) do
+            parts[#parts + 1] = tostring(select(index, ...))
+        end
+        emit_log("print", host_table.concat(parts, "\t"))
+    end
+    env.warn = function(...)
+        local parts = {}
+        for index = 1, select("#", ...) do
+            parts[#parts + 1] = tostring(select(index, ...))
+        end
+        emit_log("warn", host_table.concat(parts, "\t"))
+    end
+end
+
+local function call_callback(name, ...)
+    if exited then
+        return false
+    end
+    local callback = env[name]
+    if type(callback) ~= "function" then
+        return false
+    end
+    local arguments = host_table.pack(...)
+    local ok, err = xpcall(function()
+        return callback(host_table.unpack(arguments, 1, arguments.n))
+    end, function(message)
+        return host_debug.traceback(tostring(message), 2)
+    end)
+    if not ok then
+        emit_error(name, err)
+    end
+    return true
+end
+
+local function finish_exit()
+    if exiting or exited then
+        return
+    end
+    exiting = true
+    exit_requested = false
+    call_callback("on_exit")
+    exiting = false
+    exited = true
+    app_state.timer_ms = 0
+    emit_state()
+    emit(object({ type = "exit" }))
+end
+
+local function draw_and_present()
+    local before = flush_counter
+    call_callback("on_draw")
+    if exited or exiting then
+        return
+    end
+    if exit_requested then
+        finish_exit()
+        return
+    end
+    if flush_counter == before then
+        gfx_flush("page")
+    end
+end
+
+local function apply_orientation_if_pending()
+    if not pending_orientation or exited or exiting or exit_requested then
+        return false
+    end
+    local orientation = pending_orientation
+    pending_orientation = nil
+    W, H = dimensions_for_orientation(orientation)
+    app_state.orientation = orientation
+    emit(object({
+        type = "screen",
+        width = W,
+        height = H,
+        orientation = orientation,
+    }))
+    emit_state()
+    draw_and_present()
+    return true
+end
+
+local function after_callback()
+    if exit_requested then
+        finish_exit()
+        return
+    end
+    apply_orientation_if_pending()
+    if exit_requested then
+        finish_exit()
+    end
+end
+
+local function load_app()
+    install_environment()
+    local entry = APP_DIR .. "/main.lua"
+    local source = read_host_file(entry)
+    if not source then
+        emit_error("load", "cannot read " .. entry)
+        return false
+    end
+    local chunk, compile_error = load(source, "@" .. entry, "t", env)
+    if not chunk then
+        emit_error("load", compile_error)
+        return false
+    end
+    local ok, runtime_error = xpcall(chunk, function(message)
+        return host_debug.traceback(tostring(message), 2)
+    end)
+    if not ok then
+        emit_error("load", runtime_error)
+        return false
+    end
+    callbacks_ready = true
+    return true
+end
+
+local function draw_valid_flush_rect(x, y, width, height)
+    return (tonumber(width) or 0) >= W and (tonumber(height) or 0) >= H
+        and (tonumber(x) or 0) <= 0 and (tonumber(y) or 0) <= 0
+end
+
+local function resize_screen(width, height)
+    local next_w = host_math.floor(tonumber(width) or W)
+    local next_h = host_math.floor(tonumber(height) or H)
+    if next_w < 200 or next_h < 200 then
+        return
+    end
+    W, H = next_w, next_h
+    app_state.orientation = W > H and "landscape" or "portrait"
+    pending_orientation = nil
+    emit(object({
+        type = "screen",
+        width = W,
+        height = H,
+        orientation = app_state.orientation,
+    }))
+    emit_state()
+    if callbacks_ready and not exited then
+        draw_and_present()
+        after_callback()
+    end
+end
+
+local function dispatch_command(command)
+    local name = command.cmd
+    current_millis = tonumber(command.now_ms) or current_millis
+
+    if name == "ping" then
+        return
+    elseif name == "resize" then
+        resize_screen(command.width, command.height)
+        return
+    end
+
+    if exited then
+        return
+    end
+
+    if name == "touch" then
+        call_callback("on_touch", tostring(command.ev or "down"), tonumber(command.x) or 0, tonumber(command.y) or 0)
+    elseif name == "swipe" then
+        call_callback("on_swipe", tonumber(command.dir) or 0)
+    elseif name == "vswipe" then
+        call_callback("on_vswipe", tonumber(command.dir) or 0)
+    elseif name == "key" then
+        call_callback("on_key", tonumber(command.key) or 0)
+    elseif name == "timer" then
+        call_callback("on_timer")
+    elseif name == "wake" then
+        if not call_callback("on_wake") then
+            draw_and_present()
+        end
+    elseif name == "input" then
+        call_callback("on_input", command.ok == true, tostring(command.text or ""))
+    elseif name == "exit" then
+        exit_requested = true
+        finish_exit()
+        return
+    end
+    after_callback()
+end
+
+emit(object({
+    type = "screen",
+    width = W,
+    height = H,
+    orientation = app_state.orientation,
+}))
+
+if load_app() then
+    call_callback("on_init")
+    after_callback()
+    if not exited and not exit_requested then
+        emit_state()
+        local oriented = apply_orientation_if_pending()
+        if not oriented then
+            draw_and_present()
+            after_callback()
+        end
+    elseif exit_requested then
+        finish_exit()
+    end
+end
+
+emit_state()
+emit_done()
+
+for line in host_io.lines() do
+    if line ~= "" then
+        local ok, command = pcall(decode_json, line)
+        if ok and type(command) == "table" then
+            local dispatch_ok, dispatch_error = xpcall(function()
+                dispatch_command(command)
+            end, function(message)
+                return host_debug.traceback(tostring(message), 2)
+            end)
+            if not dispatch_ok then
+                emit_error("simulator", dispatch_error)
+            end
+        else
+            emit_error("simulator", "invalid command: " .. tostring(command))
+        end
+        emit_state()
+        emit_done()
+    end
+end
