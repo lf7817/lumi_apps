@@ -19,6 +19,8 @@
 - Each app should use `apps/<app-id>/main.lua` as its entry point, with optional `manifest.json` and `icon.png`.
 - Do not add a `version` field to `manifest.json`; on firmware 1.0.2 it conflicts with `entry` handling. Use the default `main.lua` entry.
 - Keep manifest values within firmware limits: app ID/name/author 31 bytes, description 95 bytes.
+- Use the full panel `684×1216` (landscape `1216×684`) as the real-device pixel design reference for every app. Do not introduce another design canvas or a global UI scale factor such as `540×960` with `ui_scale` / `ui_px()`; write positions, dimensions, font sizes, radii, spacing, and hit areas in real pixels.
+- Read the actual viewport from `gfx.size()` at runtime and support both system-key states: `684×1182` / `1182×684` with keys visible and `684×1216` / `1216×684` with keys hidden. Fixed-coordinate content must fit all four viewports; derive dynamic regions such as boards, columns, and bottom controls from the current `W, H`.
 - Read `docs/lumi-lua-apps.md` before changing platform APIs, layout conventions, gestures, or e-ink refresh behavior.
 - When app behavior, controls, layout, or documented APIs change, update both `README.md` and `docs/lumi-lua-apps.md` in the same change.
 - Do not commit firmware images, extracted built-in Lua sources, runtime `apps/*/data/` files, `.DS_Store`, or local editor/extension artifacts.
@@ -37,5 +39,5 @@
 
 - Check Lua syntax with `texluac -p apps/<app-id>/main.lua` when TeX Lua is available.
 - Validate `manifest.json` as UTF-8 JSON and verify referenced icons exist.
-- For gameplay or layout changes, test `684×1182` / `1182×684` (keys visible) and `684×1216` / `1216×684` (keys hidden) bounds and touch targets with a mock `gfx`/`sys`/`fs`/`json` environment.
+- For any new or modified layout, test `684×1182` / `1182×684` (keys visible) and `684×1216` / `1216×684` (keys hidden) bounds and touch targets with a mock `gfx`/`sys`/`fs`/`json` environment, and confirm the app uses direct real-pixel values with no design-canvas scaling.
 - Keep 2048 behavior intact unless the task explicitly changes it.

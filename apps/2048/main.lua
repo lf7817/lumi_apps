@@ -55,11 +55,6 @@ local hits = {}
 local ui = {}
 local W, H = 0, 0
 local board_x, board_y, board_size, cell, tile_gap = 0, 0, 0, 0, 0
-local ui_scale = 1
-
-local function ui_px(value)
-    return math.floor(value * ui_scale + 0.5)
-end
 
 local function ensure_record(size)
     local key = tostring(size)
@@ -602,32 +597,32 @@ end
 
 local function layout_home(landscape)
     if not landscape then
-        local margin = ui_px(36)
+        local margin = 46
         local content_w = W - margin * 2
-        local tile = ui_px(108)
-        local tile_gap = ui_px(12)
+        local tile = 137
+        local tile_gap = 15
         ui.hero = {
             x = math.floor((W - tile * 2 - tile_gap) / 2),
-            y = ui_px(184),
+            y = 233,
             tile = tile,
             gap = tile_gap,
             total = tile * 2 + tile_gap,
         }
-        ui.summary = {x = margin, y = ui_px(436), w = content_w, h = ui_px(64)}
-        ui.primary = {x = margin, y = ui_px(524), w = content_w, h = ui_px(74)}
+        ui.summary = {x = margin, y = 552, w = content_w, h = 81}
+        ui.primary = {x = margin, y = 664, w = content_w, h = 94}
         add_hit("primary", ui.primary.x, ui.primary.y, ui.primary.w, ui.primary.h)
 
-        local cards_y = ui_px(614)
+        local cards_y = 778
         if game_active then
-            ui.context_y = ui_px(604)
-            ui.new = {x = margin, y = ui_px(628), w = content_w, h = ui_px(50)}
+            ui.context_y = 765
+            ui.new = {x = margin, y = 795, w = content_w, h = 63}
             add_hit("new", ui.new.x, ui.new.y, ui.new.w, ui.new.h)
-            cards_y = ui_px(694)
+            cards_y = 879
         end
 
-        local gap = ui_px(12)
+        local gap = 15
         local card_w = math.floor((content_w - gap * 2) / 3)
-        local card_h = ui_px(76)
+        local card_h = 96
         ui.records = {x = margin, y = cards_y, w = card_w, h = card_h}
         ui.help = {x = margin + card_w + gap, y = cards_y, w = card_w, h = card_h}
         ui.settings = {x = margin + (card_w + gap) * 2, y = cards_y, w = card_w, h = card_h}
@@ -638,30 +633,30 @@ local function layout_home(landscape)
     end
 
     local right_x = math.floor(W * 0.52)
-    local right_w = W - ui_px(40) - ui_px(24) - right_x
-    local tile = ui_px(112)
-    local tile_gap = ui_px(14)
+    local right_w = W - 51 - 30 - right_x
+    local tile = 142
+    local tile_gap = 18
     ui.hero = {
-        x = ui_px(74),
-        y = ui_px(210),
+        x = 94,
+        y = 266,
         tile = tile,
         gap = tile_gap,
         total = tile * 2 + tile_gap,
     }
-    ui.summary = {x = right_x, y = ui_px(28), w = right_w, h = ui_px(64)}
-    ui.primary = {x = right_x, y = ui_px(108), w = right_w, h = ui_px(72)}
+    ui.summary = {x = right_x, y = 35, w = right_w, h = 81}
+    ui.primary = {x = right_x, y = 137, w = right_w, h = 91}
     add_hit("primary", ui.primary.x, ui.primary.y, ui.primary.w, ui.primary.h)
 
-    local list_y = ui_px(196)
-    local list_h = ui_px(54)
-    local list_gap = ui_px(10)
+    local list_y = 248
+    local list_h = 68
+    local list_gap = 13
     if game_active then
-        ui.context_y = ui_px(188)
-        ui.new = {x = right_x, y = ui_px(212), w = right_w, h = ui_px(50)}
+        ui.context_y = 238
+        ui.new = {x = right_x, y = 269, w = right_w, h = 63}
         add_hit("new", ui.new.x, ui.new.y, ui.new.w, ui.new.h)
-        list_y = ui_px(276)
-        list_h = ui_px(52)
-        list_gap = ui_px(8)
+        list_y = 350
+        list_h = 66
+        list_gap = 10
     end
 
     ui.records = {x = right_x, y = list_y, w = right_w, h = list_h}
@@ -673,29 +668,29 @@ local function layout_home(landscape)
 end
 
 local function layout_game_overlay()
-    local overlay_w = math.min(board_size - ui_px(52), ui_px(396))
-    if overlay_w < ui_px(260) then
-        overlay_w = board_size - ui_px(24)
+    local overlay_w = math.min(board_size - 66, 502)
+    if overlay_w < 329 then
+        overlay_w = board_size - 30
     end
-    local overlay_h = ui_px(268)
-    if overlay_h > board_size - ui_px(24) then
-        overlay_h = board_size - ui_px(24)
+    local overlay_h = 339
+    if overlay_h > board_size - 30 then
+        overlay_h = board_size - 30
     end
     local ox = board_x + math.floor((board_size - overlay_w) / 2)
     local oy = board_y + math.floor((board_size - overlay_h) / 2)
-    local button_x = ox + ui_px(22)
-    local button_w = overlay_w - ui_px(44)
+    local button_x = ox + 28
+    local button_w = overlay_w - 56
     local primary = {
         x = button_x,
-        y = oy + overlay_h - ui_px(150),
+        y = oy + overlay_h - 190,
         w = button_w,
-        h = ui_px(56),
+        h = 71,
     }
     local secondary = {
         x = button_x,
-        y = oy + overlay_h - ui_px(82),
+        y = oy + overlay_h - 104,
         w = button_w,
-        h = ui_px(50),
+        h = 63,
     }
     ui.overlay = {
         x = ox,
@@ -712,7 +707,7 @@ end
 
 local function layout_game(landscape)
     local function compute_board(limit)
-        local gap = math.max(ui_px(6), math.floor(limit * 0.018))
+        local gap = math.max(8, math.floor(limit * 0.018))
         local next_cell = math.floor((limit - gap * (N + 1)) / N)
         board_size = next_cell * N + gap * (N + 1)
         cell = next_cell
@@ -720,87 +715,87 @@ local function layout_game(landscape)
     end
 
     if not landscape then
-        local margin = ui_px(18)
-        ui.home = {x = margin, y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.settings = {x = W - margin - ui_px(56), y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(88)
-        ui.title_y = ui_px(8)
-        ui.subtitle_y = ui_px(46)
+        local margin = 23
+        ui.home = {x = margin, y = 18, w = 71, h = 71}
+        ui.settings = {x = W - margin - 71, y = 18, w = 71, h = 71}
+        ui.title_x = 111
+        ui.title_y = 10
+        ui.subtitle_y = 58
 
-        local gap = ui_px(8)
+        local gap = 10
         local stat_w = math.floor((W - margin * 2 - gap * 2) / 3)
-        local stats_y = ui_px(84)
-        local stats_h = ui_px(78)
+        local stats_y = 106
+        local stats_h = 99
         ui.score = {x = margin, y = stats_y, w = stat_w, h = stats_h}
         ui.best = {x = margin + stat_w + gap, y = stats_y, w = stat_w, h = stats_h}
         ui.time = {x = margin + (stat_w + gap) * 2, y = stats_y, w = stat_w, h = stats_h}
         ui.stats_region = {
-            x = margin - ui_px(4),
-            y = stats_y - ui_px(6),
-            w = W - (margin - ui_px(4)) * 2,
-            h = stats_h + ui_px(12),
+            x = margin - 5,
+            y = stats_y - 8,
+            w = W - (margin - 5) * 2,
+            h = stats_h + 16,
         }
 
-        compute_board(math.min(W - margin * 2, ui_px(504)))
+        compute_board(math.min(W - margin * 2, 638))
         board_x = math.floor((W - board_size) / 2)
-        board_y = ui_px(176)
+        board_y = 223
         ui.board_region = {
-            x = math.max(0, board_x - ui_px(4)),
-            y = board_y - ui_px(4),
-            w = board_size + ui_px(8),
-            h = board_size + ui_px(8),
+            x = math.max(0, board_x - 5),
+            y = board_y - 5,
+            w = board_size + 10,
+            h = board_size + 10,
         }
 
-        local action_y = board_y + board_size + ui_px(20)
-        local action_h = ui_px(72)
-        local action_gap = ui_px(12)
+        local action_y = board_y + board_size + 25
+        local action_h = 91
+        local action_gap = 15
         local action_w = math.floor((W - margin * 2 - action_gap) / 2)
         ui.undo = {x = margin, y = action_y, w = action_w, h = action_h}
         ui.new = {x = margin + action_w + action_gap, y = action_y, w = action_w, h = action_h}
         ui.hint = {
             x = margin,
-            y = action_y + action_h + ui_px(18),
+            y = action_y + action_h + 23,
             w = W - margin * 2,
-            h = ui_px(52),
+            h = 66,
         }
     else
-        local right_safe = ui_px(40)
-        local width_cap = math.max(ui_px(260), W - ui_px(420))
-        compute_board(math.min(H - ui_px(24), ui_px(500), width_cap))
-        board_x = W - right_safe - ui_px(12) - board_size
+        local right_safe = 51
+        local width_cap = math.max(329, W - 532)
+        compute_board(math.min(H - 30, 633, width_cap))
+        board_x = W - right_safe - 15 - board_size
         board_y = math.floor((H - board_size) / 2)
         ui.board_region = {
-            x = math.max(0, board_x - ui_px(4)),
-            y = math.max(0, board_y - ui_px(4)),
-            w = board_size + ui_px(8),
-            h = board_size + ui_px(8),
+            x = math.max(0, board_x - 5),
+            y = math.max(0, board_y - 5),
+            w = board_size + 10,
+            h = board_size + 10,
         }
 
-        local panel_x = ui_px(20)
-        local panel_w = board_x - panel_x - ui_px(24)
-        ui.home = {x = panel_x, y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.settings = {x = panel_x + panel_w - ui_px(56), y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(88)
-        ui.title_y = ui_px(8)
-        ui.subtitle_y = ui_px(46)
+        local panel_x = 25
+        local panel_w = board_x - panel_x - 30
+        ui.home = {x = panel_x, y = 18, w = 71, h = 71}
+        ui.settings = {x = panel_x + panel_w - 71, y = 18, w = 71, h = 71}
+        ui.title_x = 111
+        ui.title_y = 10
+        ui.subtitle_y = 58
 
-        local gap = ui_px(10)
+        local gap = 13
         local stat_w = math.floor((panel_w - gap) / 2)
-        ui.score = {x = panel_x, y = ui_px(82), w = stat_w, h = ui_px(74)}
-        ui.best = {x = panel_x + stat_w + gap, y = ui_px(82), w = stat_w, h = ui_px(74)}
-        ui.time = {x = panel_x, y = ui_px(166), w = panel_w, h = ui_px(68)}
+        ui.score = {x = panel_x, y = 104, w = stat_w, h = 94}
+        ui.best = {x = panel_x + stat_w + gap, y = 104, w = stat_w, h = 94}
+        ui.time = {x = panel_x, y = 210, w = panel_w, h = 86}
         ui.stats_region = {
-            x = panel_x - ui_px(6),
-            y = ui_px(76),
-            w = panel_w + ui_px(12),
-            h = ui_px(164),
+            x = panel_x - 8,
+            y = 96,
+            w = panel_w + 15,
+            h = 208,
         }
-        ui.hint = {x = panel_x, y = ui_px(250), w = panel_w, h = ui_px(100)}
+        ui.hint = {x = panel_x, y = 317, w = panel_w, h = 127}
 
-        local action_y = H - ui_px(20) - ui_px(64)
+        local action_y = H - 25 - 81
         local action_w = math.floor((panel_w - gap) / 2)
-        ui.undo = {x = panel_x, y = action_y, w = action_w, h = ui_px(64)}
-        ui.new = {x = panel_x + action_w + gap, y = action_y, w = action_w, h = ui_px(64)}
+        ui.undo = {x = panel_x, y = action_y, w = action_w, h = 81}
+        ui.new = {x = panel_x + action_w + gap, y = action_y, w = action_w, h = 81}
     end
 
     add_hit("home", ui.home.x, ui.home.y, ui.home.w, ui.home.h)
@@ -814,20 +809,20 @@ end
 
 local function layout_settings(landscape)
     if not landscape then
-        local margin = ui_px(18)
+        local margin = 23
         local content_w = W - margin * 2
-        ui.back = {x = margin, y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(88)
-        ui.title_y = ui_px(10)
-        ui.subtitle_y = ui_px(48)
+        ui.back = {x = margin, y = 18, w = 71, h = 71}
+        ui.title_x = 111
+        ui.title_y = 13
+        ui.subtitle_y = 61
 
-        ui.board_card = {x = margin, y = ui_px(88), w = content_w, h = ui_px(178)}
-        local inner_x = margin + ui_px(16)
-        local inner_w = content_w - ui_px(32)
-        local gap = ui_px(8)
+        ui.board_card = {x = margin, y = 111, w = content_w, h = 225}
+        local inner_x = margin + 20
+        local inner_w = content_w - 40
+        local gap = 10
         local button_w = math.floor((inner_w - gap * 2) / 3)
-        local button_y = ui_px(144)
-        local button_h = ui_px(58)
+        local button_y = 182
+        local button_h = 73
         ui.size_buttons = {}
         for index, size in ipairs(SIZES) do
             ui.size_buttons[index] = {
@@ -839,36 +834,36 @@ local function layout_settings(landscape)
             }
         end
 
-        ui.game_card = {x = margin, y = ui_px(284), w = content_w, h = ui_px(232)}
-        local row_y = ui_px(290)
-        local row_h = ui_px(72)
+        ui.game_card = {x = margin, y = 360, w = content_w, h = 294}
+        local row_y = 367
+        local row_h = 91
         ui.toggle_confirm = {x = margin, y = row_y, w = content_w, h = row_h}
         ui.toggle_hint = {x = margin, y = row_y + row_h, w = content_w, h = row_h}
         ui.toggle_autosave = {x = margin, y = row_y + row_h * 2, w = content_w, h = row_h}
 
-        ui.sound_card = {x = margin, y = ui_px(534), w = content_w, h = ui_px(108)}
-        ui.toggle_sound = {x = margin, y = ui_px(534), w = content_w, h = ui_px(108)}
-        ui.info_card = {x = margin, y = ui_px(660), w = content_w, h = ui_px(94)}
+        ui.sound_card = {x = margin, y = 676, w = content_w, h = 137}
+        ui.toggle_sound = {x = margin, y = 676, w = content_w, h = 137}
+        ui.info_card = {x = margin, y = 836, w = content_w, h = 119}
     else
-        local content_x = ui_px(24)
-        local content_w = W - ui_px(40) - content_x * 2
-        local gap = ui_px(16)
+        local content_x = 30
+        local content_w = W - 51 - content_x * 2
+        local gap = 20
         local col_w = math.floor((content_w - gap) / 2)
         local left_x = content_x
         local right_x = content_x + col_w + gap
 
-        ui.back = {x = content_x, y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = content_x + ui_px(70)
-        ui.title_y = ui_px(10)
-        ui.subtitle_y = ui_px(48)
+        ui.back = {x = content_x, y = 18, w = 71, h = 71}
+        ui.title_x = content_x + 89
+        ui.title_y = 13
+        ui.subtitle_y = 61
 
-        ui.board_card = {x = left_x, y = ui_px(88), w = col_w, h = ui_px(176)}
-        local inner_x = left_x + ui_px(16)
-        local inner_w = col_w - ui_px(32)
-        local button_gap = ui_px(8)
+        ui.board_card = {x = left_x, y = 111, w = col_w, h = 223}
+        local inner_x = left_x + 20
+        local inner_w = col_w - 40
+        local button_gap = 10
         local button_w = math.floor((inner_w - button_gap * 2) / 3)
-        local button_y = ui_px(144)
-        local button_h = ui_px(56)
+        local button_y = 182
+        local button_h = 71
         ui.size_buttons = {}
         for index, size in ipairs(SIZES) do
             ui.size_buttons[index] = {
@@ -880,17 +875,17 @@ local function layout_settings(landscape)
             }
         end
 
-        ui.game_card = {x = right_x, y = ui_px(88), w = col_w, h = ui_px(232)}
-        local row_y = ui_px(94)
-        local row_h = ui_px(72)
+        ui.game_card = {x = right_x, y = 111, w = col_w, h = 294}
+        local row_y = 119
+        local row_h = 91
         ui.toggle_confirm = {x = right_x, y = row_y, w = col_w, h = row_h}
         ui.toggle_hint = {x = right_x, y = row_y + row_h, w = col_w, h = row_h}
         ui.toggle_autosave = {x = right_x, y = row_y + row_h * 2, w = col_w, h = row_h}
 
-        ui.sound_card = {x = left_x, y = ui_px(282), w = col_w, h = ui_px(106)}
-        ui.toggle_sound = {x = left_x, y = ui_px(282), w = col_w, h = ui_px(106)}
-        ui.info_card = {x = left_x, y = ui_px(406), w = col_w, h = ui_px(108)}
-        ui.tips_card = {x = right_x, y = ui_px(338), w = col_w, h = ui_px(176)}
+        ui.sound_card = {x = left_x, y = 357, w = col_w, h = 134}
+        ui.toggle_sound = {x = left_x, y = 357, w = col_w, h = 134}
+        ui.info_card = {x = left_x, y = 514, w = col_w, h = 137}
+        ui.tips_card = {x = right_x, y = 428, w = col_w, h = 223}
     end
 
     add_hit("back", ui.back.x, ui.back.y, ui.back.w, ui.back.h)
@@ -906,36 +901,36 @@ end
 local function layout_records(landscape)
     ui.record_cards = {}
     if not landscape then
-        ui.back = {x = ui_px(18), y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(88)
-        ui.title_y = ui_px(10)
-        ui.subtitle_y = ui_px(48)
-        ui.summary = {x = ui_px(18), y = ui_px(88), w = W - ui_px(36), h = ui_px(92)}
-        local y = ui_px(198)
+        ui.back = {x = 23, y = 18, w = 71, h = 71}
+        ui.title_x = 111
+        ui.title_y = 13
+        ui.subtitle_y = 61
+        ui.summary = {x = 23, y = 111, w = W - 46, h = 117}
+        local y = 251
         for index, size in ipairs(SIZES) do
-            local card_h = ui_px(166)
-            ui.record_cards[index] = {x = ui_px(18), y = y, w = W - ui_px(36), h = card_h, size = size}
-            y = y + card_h + ui_px(16)
+            local card_h = 210
+            ui.record_cards[index] = {x = 23, y = y, w = W - 46, h = card_h, size = size}
+            y = y + card_h + 20
         end
     else
-        ui.back = {x = ui_px(24), y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(94)
-        ui.title_y = ui_px(10)
-        ui.subtitle_y = ui_px(48)
-        local content_x = ui_px(24)
-        local content_w = W - ui_px(40) - content_x * 2
-        local gap = ui_px(16)
+        ui.back = {x = 30, y = 18, w = 71, h = 71}
+        ui.title_x = 119
+        ui.title_y = 13
+        ui.subtitle_y = 61
+        local content_x = 30
+        local content_w = W - 51 - content_x * 2
+        local gap = 20
         local card_w = math.floor((content_w - gap * 2) / 3)
         for index, size in ipairs(SIZES) do
             ui.record_cards[index] = {
                 x = content_x + (card_w + gap) * (index - 1),
-                y = ui_px(88),
+                y = 111,
                 w = card_w,
-                h = ui_px(338),
+                h = 428,
                 size = size,
             }
         end
-        ui.summary = {x = content_x, y = ui_px(444), w = content_w, h = ui_px(70)}
+        ui.summary = {x = content_x, y = 562, w = content_w, h = 89}
     end
     add_hit("back", ui.back.x, ui.back.y, ui.back.w, ui.back.h)
 end
@@ -943,50 +938,50 @@ end
 local function layout_help(landscape)
     ui.step_cards = {}
     if not landscape then
-        ui.back = {x = ui_px(18), y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(88)
-        ui.title_y = ui_px(10)
-        ui.subtitle_y = ui_px(48)
-        local y = ui_px(88)
+        ui.back = {x = 23, y = 18, w = 71, h = 71}
+        ui.title_x = 111
+        ui.title_y = 13
+        ui.subtitle_y = 61
+        local y = 111
         for index = 1, 4 do
-            local card_h = ui_px(130)
-            ui.step_cards[index] = {x = ui_px(18), y = y, w = W - ui_px(36), h = card_h}
-            y = y + card_h + ui_px(12)
+            local card_h = 165
+            ui.step_cards[index] = {x = 23, y = y, w = W - 46, h = card_h}
+            y = y + card_h + 15
         end
-        ui.tip = {x = ui_px(18), y = ui_px(658), w = W - ui_px(36), h = ui_px(116)}
+        ui.tip = {x = 23, y = 833, w = W - 46, h = 147}
     else
-        ui.back = {x = ui_px(24), y = ui_px(14), w = ui_px(56), h = ui_px(56)}
-        ui.title_x = ui_px(94)
-        ui.title_y = ui_px(10)
-        ui.subtitle_y = ui_px(48)
-        local content_x = ui_px(24)
-        local content_w = W - ui_px(40) - content_x * 2
-        local gap = ui_px(16)
+        ui.back = {x = 30, y = 18, w = 71, h = 71}
+        ui.title_x = 119
+        ui.title_y = 13
+        ui.subtitle_y = 61
+        local content_x = 30
+        local content_w = W - 51 - content_x * 2
+        local gap = 20
         local card_w = math.floor((content_w - gap) / 2)
-        ui.step_cards[1] = {x = content_x, y = ui_px(88), w = card_w, h = ui_px(158)}
-        ui.step_cards[2] = {x = content_x + card_w + gap, y = ui_px(88), w = card_w, h = ui_px(158)}
-        ui.step_cards[3] = {x = content_x, y = ui_px(260), w = card_w, h = ui_px(158)}
-        ui.step_cards[4] = {x = content_x + card_w + gap, y = ui_px(260), w = card_w, h = ui_px(158)}
-        ui.tip = {x = content_x, y = ui_px(434), w = content_w, h = ui_px(80)}
+        ui.step_cards[1] = {x = content_x, y = 111, w = card_w, h = 200}
+        ui.step_cards[2] = {x = content_x + card_w + gap, y = 111, w = card_w, h = 200}
+        ui.step_cards[3] = {x = content_x, y = 329, w = card_w, h = 200}
+        ui.step_cards[4] = {x = content_x + card_w + gap, y = 329, w = card_w, h = 200}
+        ui.tip = {x = content_x, y = 550, w = content_w, h = 101}
     end
     add_hit("back", ui.back.x, ui.back.y, ui.back.w, ui.back.h)
 end
 
 local function layout_modal(landscape)
-    local modal_w = math.min(W - ui_px(56), landscape and ui_px(480) or ui_px(420))
-    local modal_h = ui_px(252)
+    local modal_w = math.min(W - 71, landscape and 608 or 532)
+    local modal_h = 319
     local mx = math.floor((W - modal_w) / 2)
     local my = math.floor((H - modal_h) / 2)
-    local gap = ui_px(12)
-    local button_w = math.floor((modal_w - ui_px(44) - gap) / 2)
-    local button_y = my + modal_h - ui_px(82)
+    local gap = 15
+    local button_w = math.floor((modal_w - 56 - gap) / 2)
+    local button_y = my + modal_h - 104
     ui.modal = {
         x = mx,
         y = my,
         w = modal_w,
         h = modal_h,
-        cancel = {x = mx + ui_px(22), y = button_y, w = button_w, h = ui_px(56)},
-        confirm = {x = mx + ui_px(22) + button_w + gap, y = button_y, w = button_w, h = ui_px(56)},
+        cancel = {x = mx + 28, y = button_y, w = button_w, h = 71},
+        confirm = {x = mx + 28 + button_w + gap, y = button_y, w = button_w, h = 71},
     }
     hits = {}
     add_hit("modal_block", 0, 0, W, H)
@@ -997,11 +992,6 @@ end
 local function layout()
     W, H = gfx.size()
     local landscape = W > H
-    if landscape then
-        ui_scale = math.min(W / 960, H / 540)
-    else
-        ui_scale = math.min(W / 540, H / 960)
-    end
     hits = {}
     ui = {}
     if screen == "home" then
@@ -1043,16 +1033,16 @@ end
 
 local function draw_card(box, radius, fill, border)
     fill = fill or G.SURFACE
-    radius = ui_px(radius or 20)
+    radius = radius or 25
     gfx.rrect(box.x, box.y, box.w, box.h, radius, fill)
     if border then
-        gfx.ring(box.x, box.y, box.w, box.h, radius, ui_px(1.2), border)
+        gfx.ring(box.x, box.y, box.w, box.h, radius, 2, border)
     end
 end
 
 local function draw_glyph(kind, cx, cy, size, color)
     local half = size * 0.5
-    local stroke = math.max(ui_px(1.8), size * 0.085)
+    local stroke = math.max(2, size * 0.085)
     if kind == "back" then
         gfx.line(cx + half * 0.24, cy - half * 0.54, cx - half * 0.34, cy, stroke, color)
         gfx.line(cx - half * 0.34, cy, cx + half * 0.24, cy + half * 0.54, stroke, color)
@@ -1108,7 +1098,7 @@ local function draw_glyph(kind, cx, cy, size, color)
     elseif kind == "help" then
         local radius = half * 0.78
         gfx.ring(cx - radius, cy - radius, radius * 2, radius * 2, radius, stroke, color)
-        local font_size = math.max(ui_px(12), math.floor(size * 0.68))
+        local font_size = math.max(15, math.floor(size * 0.68))
         gfx.text(cx, cy - font_size * 0.6, "?", font_size, true, color, 1, size)
     elseif kind == "play" then
         gfx.line(cx - half * 0.34, cy - half * 0.54, cx + half * 0.46, cy, stroke, color)
@@ -1123,9 +1113,9 @@ local function draw_glyph(kind, cx, cy, size, color)
 end
 
 local function draw_icon_button(box, kind, glyph_kind)
-    gfx.rrect(box.x, box.y, box.w, box.h, ui_px(18), G.SURFACE)
-    gfx.ring(box.x, box.y, box.w, box.h, ui_px(18), ui_px(1.2), G.LINE)
-    draw_glyph(glyph_kind or kind, box.x + box.w * 0.5, box.y + box.h * 0.5, ui_px(24), G.INK)
+    gfx.rrect(box.x, box.y, box.w, box.h, 23, G.SURFACE)
+    gfx.ring(box.x, box.y, box.w, box.h, 23, 2, G.LINE)
+    draw_glyph(glyph_kind or kind, box.x + box.w * 0.5, box.y + box.h * 0.5, 30, G.INK)
 end
 
 local function draw_button(box, label, style, disabled, glyph_kind, font_size)
@@ -1148,18 +1138,18 @@ local function draw_button(box, label, style, disabled, glyph_kind, font_size)
         border = G.RULE
     end
 
-    local radius = math.min(ui_px(20), math.floor(box.h * 0.32))
+    local radius = math.min(25, math.floor(box.h * 0.32))
     gfx.rrect(box.x, box.y, box.w, box.h, radius, fill)
     if border then
-        gfx.ring(box.x, box.y, box.w, box.h, radius, ui_px(1.3), border)
+        gfx.ring(box.x, box.y, box.w, box.h, radius, 2, border)
     end
 
-    local base_size = font_size or (box.h >= ui_px(70) and 24 or box.h >= ui_px(56) and 22 or 20)
-    local size = ui_px(base_size)
+    local base_size = font_size or (box.h >= 89 and 30 or box.h >= 71 and 28 or 25)
+    local size = base_size
     if glyph_kind then
-        local icon_size = math.min(ui_px(24), box.h - ui_px(24))
+        local icon_size = math.min(30, box.h - 30)
         local label_w = text_width(label, size, true)
-        local gap = ui_px(8)
+        local gap = 10
         local group_w = icon_size + gap + label_w
         local start_x = box.x + math.floor((box.w - group_w) / 2)
         draw_glyph(
@@ -1177,7 +1167,7 @@ local function draw_button(box, label, style, disabled, glyph_kind, font_size)
             true,
             foreground,
             0,
-            label_w + ui_px(4)
+            label_w + 5
         )
     else
         gfx.text(
@@ -1188,49 +1178,49 @@ local function draw_button(box, label, style, disabled, glyph_kind, font_size)
             true,
             foreground,
             1,
-            box.w - ui_px(24)
+            box.w - 30
         )
     end
 end
 
 local function draw_stat_card(box, label, value)
-    draw_card(box, 18, G.SURFACE, G.LINE)
+    draw_card(box, 23, G.SURFACE, G.LINE)
     value = tostring(value)
-    local value_size = #value >= 7 and ui_px(23) or ui_px(28)
-    gfx.text(box.x + ui_px(12), box.y + ui_px(8), label, ui_px(16), true, G.MUTED, 0, box.w - ui_px(24))
+    local value_size = #value >= 7 and 29 or 35
+    gfx.text(box.x + 15, box.y + 10, label, 20, true, G.MUTED, 0, box.w - 30)
     gfx.text(
         box.x + box.w * 0.5,
-        box.y + box.h - value_size * 1.16 - ui_px(6),
+        box.y + box.h - value_size * 1.16 - 8,
         value,
         value_size,
         true,
         G.INK,
         1,
-        box.w - ui_px(20)
+        box.w - 25
     )
 end
 
 local function draw_metric_strip(box, items, value_size)
-    draw_card(box, 20, G.SURFACE, G.LINE)
-    value_size = ui_px(value_size or 25)
+    draw_card(box, 25, G.SURFACE, G.LINE)
+    value_size = value_size or 32
     local count = #items
     local column_w = box.w / count
     for index, item in ipairs(items) do
         local center_x = box.x + column_w * (index - 0.5)
         if index > 1 then
             local divider_x = box.x + column_w * (index - 1)
-            gfx.line(divider_x, box.y + ui_px(12), divider_x, box.y + box.h - ui_px(12), 1, G.LINE)
+            gfx.line(divider_x, box.y + 15, divider_x, box.y + box.h - 15, 1, G.LINE)
         end
-        gfx.text(center_x, box.y + ui_px(8), item.label, ui_px(15), true, G.MUTED, 1, column_w - ui_px(16))
+        gfx.text(center_x, box.y + 10, item.label, 19, true, G.MUTED, 1, column_w - 20)
         gfx.text(
             center_x,
-            box.y + box.h - value_size * 1.16 - ui_px(6),
+            box.y + box.h - value_size * 1.16 - 8,
             tostring(item.value),
             value_size,
             true,
             G.INK,
             1,
-            column_w - ui_px(12)
+            column_w - 15
         )
     end
 end
@@ -1238,27 +1228,27 @@ end
 local function draw_toggle(box, enabled)
     local fill = enabled and G.INK or G.SURFACE
     gfx.rrect(box.x, box.y, box.w, box.h, box.h * 0.5, fill)
-    gfx.ring(box.x, box.y, box.w, box.h, box.h * 0.5, ui_px(1.4), G.LINE)
-    local knob_radius = box.h * 0.5 - ui_px(6)
+    gfx.ring(box.x, box.y, box.w, box.h, box.h * 0.5, 2, G.LINE)
+    local knob_radius = box.h * 0.5 - 8
     local knob_x = enabled and (box.x + box.w - box.h * 0.5) or (box.x + box.h * 0.5)
     gfx.circle(knob_x, box.y + box.h * 0.5, knob_radius, enabled and G.PAPER or G.INK)
 end
 
 local function toggle_box_for(row)
     return {
-        x = row.x + row.w - ui_px(20) - ui_px(70),
-        y = row.y + math.floor((row.h - ui_px(38)) / 2),
-        w = ui_px(70),
-        h = ui_px(38),
+        x = row.x + row.w - 25 - 89,
+        y = row.y + math.floor((row.h - 48) / 2),
+        w = 89,
+        h = 48,
     }
 end
 
 local function draw_setting_row(row, title, helper, enabled)
-    local tall = row.h > ui_px(80)
-    local title_y = row.y + (tall and ui_px(22) or ui_px(11))
-    local helper_y = title_y + ui_px(32)
-    gfx.text(row.x + ui_px(18), title_y, title, ui_px(22), true, G.INK, 0, row.w - ui_px(112))
-    gfx.text(row.x + ui_px(18), helper_y, helper, ui_px(16), false, G.MUTED, 0, row.w - ui_px(112))
+    local tall = row.h > 101
+    local title_y = row.y + (tall and 28 or 14)
+    local helper_y = title_y + 41
+    gfx.text(row.x + 23, title_y, title, 28, true, G.INK, 0, row.w - 142)
+    gfx.text(row.x + 23, helper_y, helper, 20, false, G.MUTED, 0, row.w - 142)
     draw_toggle(toggle_box_for(row), enabled)
 end
 
@@ -1274,43 +1264,43 @@ local function tile_style(value)
     elseif value == 32 then
         return G.MUTED, G.PAPER, nil, nil, nil
     elseif value == 64 then
-        return G.MUTED, G.PAPER, nil, G.PAPER, ui_px(1.5)
+        return G.MUTED, G.PAPER, nil, G.PAPER, 2
     elseif value == 128 then
         return G.INK, G.PAPER, nil, nil, nil
     elseif value == 256 then
-        return G.INK, G.PAPER, nil, G.PAPER, ui_px(1.6)
+        return G.INK, G.PAPER, nil, G.PAPER, 2
     elseif value == 512 then
-        return G.PAPER, G.INK, G.INK, G.INK, ui_px(1.2)
+        return G.PAPER, G.INK, G.INK, G.INK, 2
     elseif value == 1024 then
-        return G.RULE, G.INK, G.INK, G.INK, ui_px(1.2)
+        return G.RULE, G.INK, G.INK, G.INK, 2
     end
-    return G.INK, G.PAPER, G.PAPER, G.PAPER, ui_px(2.2)
+    return G.INK, G.PAPER, G.PAPER, G.PAPER, 3
 end
 
 local function draw_tile(x, y, value)
-    local radius = math.max(ui_px(8), math.floor(cell * 0.14))
+    local radius = math.max(10, math.floor(cell * 0.14))
     if value == 0 then
-        gfx.rrect(x, y, cell, cell, math.max(ui_px(7), radius - ui_px(3)), G.SURFACE)
+        gfx.rrect(x, y, cell, cell, math.max(9, radius - 4), G.SURFACE)
         return
     end
 
     local fill, foreground, border, inner, inner_stroke = tile_style(value)
     gfx.rrect(x, y, cell, cell, radius, fill)
     if border then
-        local border_stroke = (value >= 512) and ui_px(2.4) or ui_px(1.4)
+        local border_stroke = (value >= 512) and 3 or 2
         gfx.ring(x, y, cell, cell, radius, border_stroke, border)
     end
     if inner then
-        local inset = (value >= 2048) and ui_px(6)
-            or (value >= 512 and ui_px(4) or math.max(ui_px(4), math.floor(cell * 0.055)))
-        local inner_radius = math.max(ui_px(4), radius - inset)
+        local inset = (value >= 2048) and 8
+            or (value >= 512 and 5 or math.max(5, math.floor(cell * 0.055)))
+        local inner_radius = math.max(5, radius - inset)
         gfx.ring(
             x + inset,
             y + inset,
             cell - inset * 2,
             cell - inset * 2,
             inner_radius,
-            inner_stroke or ui_px(1.5),
+            inner_stroke or 2,
             inner
         )
     end
@@ -1327,7 +1317,7 @@ local function draw_tile(x, y, value)
     elseif digits >= 6 then
         scale = 0.18
     end
-    local font_size = math.max(ui_px(15), math.min(ui_px(64), math.floor(cell * scale)))
+    local font_size = math.max(19, math.min(81, math.floor(cell * scale)))
     gfx.text(
         x + cell * 0.5,
         y + (cell - font_size * 1.16) * 0.5,
@@ -1336,12 +1326,12 @@ local function draw_tile(x, y, value)
         true,
         foreground,
         1,
-        cell - ui_px(8)
+        cell - 10
     )
 end
 
 local function draw_board()
-    gfx.rrect(board_x, board_y, board_size, board_size, ui_px(24), G.LINE)
+    gfx.rrect(board_x, board_y, board_size, board_size, 30, G.LINE)
     for row = 0, N - 1 do
         for col = 0, N - 1 do
             local x = board_x + tile_gap + col * (cell + tile_gap)
@@ -1352,41 +1342,41 @@ local function draw_board()
 end
 
 local function draw_mosaic_tile(x, y, size, value, fill, foreground, border, inner)
-    local radius = ui_px(20)
+    local radius = 25
     gfx.rrect(x, y, size, size, radius, fill)
     if border then
-        gfx.ring(x, y, size, size, radius, ui_px(1.6), border)
+        gfx.ring(x, y, size, size, radius, 2, border)
     end
     if inner then
         gfx.ring(
-            x + ui_px(5),
-            y + ui_px(5),
-            size - ui_px(10),
-            size - ui_px(10),
-            radius - ui_px(5),
-            ui_px(1.6),
+            x + 6,
+            y + 6,
+            size - 13,
+            size - 13,
+            radius - 6,
+            2,
             inner
         )
     end
     gfx.text(
         x + size * 0.5,
-        y + (size - ui_px(48) * 1.16) * 0.5,
+        y + (size - 61 * 1.16) * 0.5,
         value,
-        ui_px(48),
+        61,
         true,
         foreground,
         1,
-        size - ui_px(8)
+        size - 10
     )
 end
 
 local function draw_hero(hero)
     gfx.rrect(
-        hero.x - ui_px(10),
-        hero.y - ui_px(10),
-        hero.total + ui_px(20),
-        hero.total + ui_px(20),
-        ui_px(28),
+        hero.x - 13,
+        hero.y - 13,
+        hero.total + 25,
+        hero.total + 25,
+        35,
         G.SURFACE
     )
     local step = hero.tile + hero.gap
@@ -1397,10 +1387,10 @@ local function draw_hero(hero)
 end
 
 local function draw_action_tile(box, label, glyph_kind)
-    draw_card(box, 20, G.SURFACE, G.LINE)
-    local font_size = ui_px(21)
-    local icon_size = ui_px(24)
-    local gap = ui_px(8)
+    draw_card(box, 25, G.SURFACE, G.LINE)
+    local font_size = 27
+    local icon_size = 30
+    local gap = 10
     local label_w = text_width(label, font_size, true)
     local group_w = icon_size + gap + label_w
     local start_x = box.x + math.floor((box.w - group_w) / 2)
@@ -1413,25 +1403,25 @@ local function draw_action_tile(box, label, glyph_kind)
         true,
         G.INK,
         0,
-        label_w + ui_px(4)
+        label_w + 5
     )
 end
 
 local function draw_list_button(box, label, glyph_kind)
-    draw_card(box, 18, G.SURFACE, G.LINE)
-    local icon_size = ui_px(22)
-    draw_glyph(glyph_kind, box.x + ui_px(28), box.y + box.h * 0.5, icon_size, G.INK)
+    draw_card(box, 23, G.SURFACE, G.LINE)
+    local icon_size = 28
+    draw_glyph(glyph_kind, box.x + 35, box.y + box.h * 0.5, icon_size, G.INK)
     gfx.text(
-        box.x + ui_px(58),
-        box.y + (box.h - ui_px(22) * 1.16) * 0.5,
+        box.x + 73,
+        box.y + (box.h - 28 * 1.16) * 0.5,
         label,
-        ui_px(22),
+        28,
         true,
         G.INK,
         0,
-        box.w - ui_px(96)
+        box.w - 122
     )
-    draw_glyph("chevron", box.x + box.w - ui_px(26), box.y + box.h * 0.5, ui_px(18), G.MUTED)
+    draw_glyph("chevron", box.x + box.w - 33, box.y + box.h * 0.5, 23, G.MUTED)
 end
 
 local function size_tag(size)
@@ -1470,7 +1460,7 @@ end
 
 local function draw_footer()
     local landscape = W > H
-    local y = landscape and (H - ui_px(48)) or (H - ui_px(94))
+    local y = landscape and (H - 61) or (H - 119)
     local autosave = settings.autosave and L("开启", "on") or L("关闭", "off")
     local text = L(
         "当前棋盘 " .. N .. " × " .. N .. " · 滑动操作 · 自动保存" .. autosave,
@@ -1480,39 +1470,39 @@ local function draw_footer()
         W * 0.5,
         y,
         text,
-        ui_px(17),
+        22,
         false,
         G.MUTED,
         1,
-        W - ui_px(60)
+        W - 76
     )
 end
 
 local function draw_home()
     local landscape = W > H
     if not landscape then
-        gfx.text(W * 0.5, ui_px(38), "2048", ui_px(78), true, G.INK, 1, W - ui_px(80))
+        gfx.text(W * 0.5, 48, "2048", 99, true, G.INK, 1, W - 101)
         gfx.text(
             W * 0.5,
-            ui_px(136),
+            172,
             L("滑动合并，创造更大的数字", "Swipe and merge to go bigger"),
-            ui_px(22),
+            28,
             false,
             G.MUTED,
             1,
-            W - ui_px(80)
+            W - 101
         )
     else
-        gfx.text(ui_px(64), ui_px(52), "2048", ui_px(84), true, G.INK, 0, ui_px(420))
+        gfx.text(81, 66, "2048", 106, true, G.INK, 0, 532)
         gfx.text(
-            ui_px(64),
-            ui_px(156),
+            81,
+            198,
             L("滑动合并，创造更大的数字", "Swipe and merge to go bigger"),
-            ui_px(22),
+            28,
             false,
             G.MUTED,
             0,
-            ui_px(420)
+            532
         )
     end
 
@@ -1521,12 +1511,12 @@ local function draw_home()
     draw_metric_strip(ui.summary, {
         {label = L("最高分", "BEST"), value = best_value},
         {label = L("最大方块", "LARGEST"), value = tile_value > 0 and tile_value or "—"},
-    }, 25)
+    }, 32)
 
     local primary_label = game_active
         and L("继续游戏", "CONTINUE GAME")
         or L("开始游戏", "START GAME")
-    draw_button(ui.primary, primary_label, "primary", false, "play", 26)
+    draw_button(ui.primary, primary_label, "primary", false, "play", 33)
 
     if game_active then
         local context = L(
@@ -1534,11 +1524,11 @@ local function draw_home()
             "In progress · Score " .. score .. " · Time " .. format_duration(live_elapsed())
         )
         if not landscape then
-            gfx.text(W * 0.5, ui.context_y, context, ui_px(17), false, G.MUTED, 1, W - ui_px(80))
-            draw_button(ui.new, L("开始新局", "NEW GAME"), "ghost", false, "plus", 20)
+            gfx.text(W * 0.5, ui.context_y, context, 22, false, G.MUTED, 1, W - 101)
+            draw_button(ui.new, L("开始新局", "NEW GAME"), "ghost", false, "plus", 25)
         else
-            gfx.text(ui.summary.x, ui.context_y, context, ui_px(17), false, G.MUTED, 0, ui.summary.w)
-            draw_button(ui.new, L("开始新局", "NEW GAME"), "ghost", false, "plus", 20)
+            gfx.text(ui.summary.x, ui.context_y, context, 22, false, G.MUTED, 0, ui.summary.w)
+            draw_button(ui.new, L("开始新局", "NEW GAME"), "ghost", false, "plus", 25)
         end
     end
 
@@ -1559,72 +1549,72 @@ local function draw_game_hint()
         return
     end
     local box = ui.hint
-    draw_card(box, 18, G.SURFACE, G.LINE)
+    draw_card(box, 23, G.SURFACE, G.LINE)
     if W <= H then
         local badge = {
-            x = box.x + ui_px(12),
-            y = box.y + ui_px(11),
-            w = ui_px(94),
-            h = ui_px(30),
+            x = box.x + 15,
+            y = box.y + 14,
+            w = 119,
+            h = 38,
         }
-        gfx.rrect(badge.x, badge.y, badge.w, badge.h, ui_px(15), G.INK)
+        gfx.rrect(badge.x, badge.y, badge.w, badge.h, 19, G.INK)
         gfx.text(
             badge.x + badge.w * 0.5,
-            badge.y + (badge.h - ui_px(15) * 1.16) * 0.5,
+            badge.y + (badge.h - 19 * 1.16) * 0.5,
             L("目标 2048", "TARGET 2048"),
-            ui_px(15),
+            19,
             true,
             G.PAPER,
             1,
-            badge.w - ui_px(8)
+            badge.w - 10
         )
         gfx.text(
-            box.x + ui_px(120),
-            box.y + ui_px(15),
+            box.x + 152,
+            box.y + 19,
             L("在棋盘上滑动，合并相同数字", "Swipe to move and merge matching tiles"),
-            ui_px(18),
+            23,
             false,
             G.MUTED,
             0,
-            box.w - ui_px(132)
+            box.w - 167
         )
     else
         local badge = {
-            x = box.x + ui_px(16),
-            y = box.y + ui_px(12),
-            w = ui_px(94),
-            h = ui_px(28),
+            x = box.x + 20,
+            y = box.y + 15,
+            w = 119,
+            h = 35,
         }
-        gfx.rrect(badge.x, badge.y, badge.w, badge.h, ui_px(14), G.INK)
+        gfx.rrect(badge.x, badge.y, badge.w, badge.h, 18, G.INK)
         gfx.text(
             badge.x + badge.w * 0.5,
-            badge.y + (badge.h - ui_px(14) * 1.16) * 0.5,
+            badge.y + (badge.h - 18 * 1.16) * 0.5,
             L("目标 2048", "TARGET 2048"),
-            ui_px(14),
+            18,
             true,
             G.PAPER,
             1,
-            badge.w - ui_px(8)
+            badge.w - 10
         )
         gfx.text(
-            box.x + ui_px(16),
-            box.y + ui_px(48),
+            box.x + 20,
+            box.y + 61,
             L("在棋盘上滑动", "Swipe the board"),
-            ui_px(19),
+            24,
             true,
             G.INK,
             0,
-            box.w - ui_px(32)
+            box.w - 41
         )
         gfx.text(
-            box.x + ui_px(16),
-            box.y + ui_px(74),
+            box.x + 20,
+            box.y + 94,
             L("相同数字相遇时会合并", "Equal tiles merge when they meet"),
-            ui_px(17),
+            22,
             false,
             G.MUTED,
             0,
-            box.w - ui_px(32)
+            box.w - 41
         )
     end
 end
@@ -1635,27 +1625,27 @@ local function draw_game_overlay()
         return
     end
     local is_win = won and not won_ack
-    gfx.rrect(item.x, item.y, item.w, item.h, ui_px(24), G.PAPER)
-    gfx.ring(item.x, item.y, item.w, item.h, ui_px(24), ui_px(2.4), G.INK)
+    gfx.rrect(item.x, item.y, item.w, item.h, 30, G.PAPER)
+    gfx.ring(item.x, item.y, item.w, item.h, 30, 3, G.INK)
     gfx.rrect(
-        item.x + item.w * 0.5 - ui_px(21),
-        item.y + ui_px(18),
-        ui_px(42),
-        ui_px(5),
-        ui_px(2.5),
+        item.x + item.w * 0.5 - 27,
+        item.y + 23,
+        53,
+        6,
+        3,
         G.INK
     )
 
     local title = is_win and L("2048 达成", "2048 REACHED") or L("本局结束", "GAME OVER")
     gfx.text(
         item.x + item.w * 0.5,
-        item.y + ui_px(34),
+        item.y + 43,
         title,
-        ui_px(34),
+        43,
         true,
         G.INK,
         1,
-        item.w - ui_px(36)
+        item.w - 46
     )
     local elapsed_text = format_duration(live_elapsed())
     local subtitle = L(
@@ -1664,13 +1654,13 @@ local function draw_game_overlay()
     )
     gfx.text(
         item.x + item.w * 0.5,
-        item.y + ui_px(86),
+        item.y + 109,
         subtitle,
-        ui_px(19),
+        24,
         false,
         G.MUTED,
         1,
-        item.w - ui_px(36)
+        item.w - 46
     )
 
     local primary_label = is_win and L("继续挑战", "KEEP GOING") or L("再来一局", "PLAY AGAIN")
@@ -1682,23 +1672,23 @@ local function draw_game_overlay()
     else
         secondary_label = L("返回首页", "HOME")
     end
-    draw_button(item.primary, primary_label, "primary", false, nil, 23)
-    draw_button(item.secondary, secondary_label, "secondary", false, nil, 21)
+    draw_button(item.primary, primary_label, "primary", false, nil, 29)
+    draw_button(item.secondary, secondary_label, "secondary", false, nil, 27)
 end
 
 local function draw_game()
     draw_icon_button(ui.home, "home")
     draw_icon_button(ui.settings, "settings")
-    gfx.text(ui.title_x, ui.title_y, "2048", ui_px(32), true, G.INK, 0, ui.settings.x - ui.title_x - ui_px(8))
+    gfx.text(ui.title_x, ui.title_y, "2048", 41, true, G.INK, 0, ui.settings.x - ui.title_x - 10)
     gfx.text(
         ui.title_x,
         ui.subtitle_y,
         N .. " × " .. N .. " · " .. size_tag(N),
-        ui_px(18),
+        23,
         false,
         G.MUTED,
         0,
-        ui.settings.x - ui.title_x - ui_px(8)
+        ui.settings.x - ui.title_x - 10
     )
 
     draw_stat_card(ui.score, L("分数", "SCORE"), score)
@@ -1710,8 +1700,8 @@ local function draw_game()
 
     local actions_disabled = overlay_active()
     local undo_disabled = actions_disabled or #undo_stack == 0
-    draw_button(ui.undo, L("撤销", "UNDO"), "secondary", undo_disabled, "undo", 22)
-    draw_button(ui.new, L("新局", "NEW"), "secondary", actions_disabled, "new", 22)
+    draw_button(ui.undo, L("撤销", "UNDO"), "secondary", undo_disabled, "undo", 28)
+    draw_button(ui.new, L("新局", "NEW"), "secondary", actions_disabled, "new", 28)
 
     if overlay_active() then
         draw_game_overlay()
@@ -1724,75 +1714,75 @@ local function draw_settings()
         ui.title_x,
         ui.title_y,
         L("设置", "SETTINGS"),
-        ui_px(32),
+        41,
         true,
         G.INK,
         0,
-        W - ui.title_x - ui_px(30)
+        W - ui.title_x - 38
     )
     gfx.text(
         ui.title_x,
         ui.subtitle_y,
         L("按你的习惯调整棋盘与操作", "Tune the board and game flow"),
-        ui_px(18),
+        23,
         false,
         G.MUTED,
         0,
-        W - ui.title_x - ui_px(30)
+        W - ui.title_x - 38
     )
 
-    draw_card(ui.board_card, 20, G.SURFACE, G.LINE)
+    draw_card(ui.board_card, 25, G.SURFACE, G.LINE)
     gfx.text(
-        ui.board_card.x + ui_px(18),
-        ui.board_card.y + ui_px(14),
+        ui.board_card.x + 23,
+        ui.board_card.y + 18,
         L("棋盘尺寸", "BOARD SIZE"),
-        ui_px(22),
+        28,
         true,
         G.INK,
         0,
-        ui.board_card.w - ui_px(216)
+        ui.board_card.w - 274
     )
     gfx.text(
-        ui.board_card.x + ui.board_card.w - ui_px(18),
-        ui.board_card.y + ui_px(18),
+        ui.board_card.x + ui.board_card.w - 23,
+        ui.board_card.y + 23,
         L("当前 ", "Current ") .. N .. " × " .. N,
-        ui_px(16),
+        20,
         false,
         G.MUTED,
         2,
-        ui_px(170)
+        215
     )
     for _, button in ipairs(ui.size_buttons) do
         local selected = button.size == settings.board_size
         local fill = selected and G.INK or G.PAPER
         local foreground = selected and G.PAPER or G.INK
-        gfx.rrect(button.x, button.y, button.w, button.h, ui_px(16), fill)
+        gfx.rrect(button.x, button.y, button.w, button.h, 20, fill)
         if not selected then
-            gfx.ring(button.x, button.y, button.w, button.h, ui_px(16), ui_px(1.2), G.LINE)
+            gfx.ring(button.x, button.y, button.w, button.h, 20, 2, G.LINE)
         end
         gfx.text(
             button.x + button.w * 0.5,
-            button.y + (button.h - ui_px(22) * 1.16) * 0.5,
+            button.y + (button.h - 28 * 1.16) * 0.5,
             button.size .. " × " .. button.size,
-            ui_px(22),
+            28,
             true,
             foreground,
             1,
-            button.w - ui_px(12)
+            button.w - 15
         )
     end
     gfx.text(
-        ui.board_card.x + ui_px(18),
-        ui.board_card.y + ui_px(132),
+        ui.board_card.x + 23,
+        ui.board_card.y + 167,
         size_description(settings.board_size),
-        ui_px(17),
+        22,
         false,
         G.MUTED,
         0,
-        ui.board_card.w - ui_px(36)
+        ui.board_card.w - 46
     )
 
-    draw_card(ui.game_card, 20, G.SURFACE, G.LINE)
+    draw_card(ui.game_card, 25, G.SURFACE, G.LINE)
     local game_rows = {
         {
             box = ui.toggle_confirm,
@@ -1817,9 +1807,9 @@ local function draw_settings()
         draw_setting_row(row.box, row.title, row.helper, row.enabled)
         if index < #game_rows then
             gfx.line(
-                ui.game_card.x + ui_px(18),
+                ui.game_card.x + 23,
                 row.box.y + row.box.h,
-                ui.game_card.x + ui.game_card.w - ui_px(18),
+                ui.game_card.x + ui.game_card.w - 23,
                 row.box.y + row.box.h,
                 1,
                 G.LINE
@@ -1827,7 +1817,7 @@ local function draw_settings()
         end
     end
 
-    draw_card(ui.sound_card, 20, G.SURFACE, G.LINE)
+    draw_card(ui.sound_card, 25, G.SURFACE, G.LINE)
     draw_setting_row(
         ui.toggle_sound,
         L("应用提示音", "App sounds"),
@@ -1835,39 +1825,39 @@ local function draw_settings()
         settings.sound
     )
 
-    draw_card(ui.info_card, 20, G.SURFACE, G.LINE)
+    draw_card(ui.info_card, 25, G.SURFACE, G.LINE)
     gfx.text(
-        ui.info_card.x + ui_px(18),
-        ui.info_card.y + (W > H and ui_px(16) or ui_px(14)),
+        ui.info_card.x + 23,
+        ui.info_card.y + (W > H and 20 or 18),
         L("目标 · 合成 2048 方块", "Goal · Reach the 2048 tile"),
-        ui_px(20),
+        25,
         true,
         G.INK,
         0,
-        ui.info_card.w - ui_px(36)
+        ui.info_card.w - 46
     )
     gfx.text(
-        ui.info_card.x + ui_px(18),
-        ui.info_card.y + (W > H and ui_px(50) or ui_px(46)),
+        ui.info_card.x + 23,
+        ui.info_card.y + (W > H and 63 or 58),
         L("切换尺寸会结束当前棋局，各尺寸记录分别保存。", "Switching ends the game; records stay per size."),
-        ui_px(16),
+        20,
         false,
         G.MUTED,
         0,
-        ui.info_card.w - ui_px(36)
+        ui.info_card.w - 46
     )
 
     if ui.tips_card then
-        draw_card(ui.tips_card, 20, G.SURFACE, G.LINE)
+        draw_card(ui.tips_card, 25, G.SURFACE, G.LINE)
         gfx.text(
-            ui.tips_card.x + ui_px(18),
-            ui.tips_card.y + ui_px(16),
+            ui.tips_card.x + 23,
+            ui.tips_card.y + 20,
             L("棋盘尺寸", "Board sizes"),
-            ui_px(20),
+            25,
             true,
             G.INK,
             0,
-            ui.tips_card.w - ui_px(36)
+            ui.tips_card.w - 46
         )
         local tips = {
             "3 × 3 · " .. L("更快、更烧脑", "Faster and tougher"),
@@ -1876,14 +1866,14 @@ local function draw_settings()
         }
         for index, line in ipairs(tips) do
             gfx.text(
-                ui.tips_card.x + ui_px(18),
-                ui.tips_card.y + ui_px(50) + (index - 1) * ui_px(32),
+                ui.tips_card.x + 23,
+                ui.tips_card.y + 63 + (index - 1) * 41,
                 line,
-                ui_px(18),
+                23,
                 false,
                 G.MUTED,
                 0,
-                ui.tips_card.w - ui_px(36)
+                ui.tips_card.w - 46
             )
         end
     end
@@ -1910,54 +1900,54 @@ end
 
 local function draw_record_card_portrait(box, size)
     local rec = ensure_record(size)
-    draw_card(box, 20, G.SURFACE, G.LINE)
+    draw_card(box, 25, G.SURFACE, G.LINE)
     gfx.text(
-        box.x + ui_px(20),
-        box.y + ui_px(14),
+        box.x + 25,
+        box.y + 18,
         size .. " × " .. size,
-        ui_px(38),
+        48,
         true,
         G.INK,
         0,
-        box.w - ui_px(140)
+        box.w - 177
     )
-    local tag_w = ui_px(86)
+    local tag_w = 109
     local tag = {
-        x = box.x + box.w - ui_px(20) - tag_w,
-        y = box.y + ui_px(20),
+        x = box.x + box.w - 25 - tag_w,
+        y = box.y + 25,
         w = tag_w,
-        h = ui_px(30),
+        h = 38,
     }
-    gfx.rrect(tag.x, tag.y, tag.w, tag.h, ui_px(15), G.RULE)
+    gfx.rrect(tag.x, tag.y, tag.w, tag.h, 19, G.RULE)
     gfx.text(
         tag.x + tag.w * 0.5,
-        tag.y + (tag.h - ui_px(16) * 1.16) * 0.5,
+        tag.y + (tag.h - 20 * 1.16) * 0.5,
         size_tag(size),
-        ui_px(16),
+        20,
         true,
         G.INK,
         1,
-        tag.w - ui_px(8)
+        tag.w - 10
     )
     gfx.text(
-        box.x + ui_px(20),
-        box.y + ui_px(64),
+        box.x + 25,
+        box.y + 81,
         size_description(size),
-        ui_px(18),
+        23,
         false,
         G.MUTED,
         0,
-        box.w - ui_px(40)
+        box.w - 51
     )
     gfx.line(
-        box.x + ui_px(20),
-        box.y + ui_px(98),
-        box.x + box.w - ui_px(20),
-        box.y + ui_px(98),
+        box.x + 25,
+        box.y + 124,
+        box.x + box.w - 25,
+        box.y + 124,
         1,
         G.LINE
     )
-    local column_w = (box.w - ui_px(40)) / 4
+    local column_w = (box.w - 51) / 4
     local values = {
         {label = L("最高分", "BEST"), value = rec.best},
         {label = L("最大方块", "TILE"), value = rec.tile > 0 and rec.tile or "—"},
@@ -1965,76 +1955,76 @@ local function draw_record_card_portrait(box, size)
         {label = L("达成 2048", "WINS"), value = rec.wins},
     }
     for index, item in ipairs(values) do
-        local center_x = box.x + ui_px(20) + column_w * (index - 0.5)
+        local center_x = box.x + 25 + column_w * (index - 0.5)
         gfx.text(
             center_x,
-            box.y + ui_px(108),
+            box.y + 137,
             item.label,
-            ui_px(14),
+            18,
             true,
             G.MUTED,
             1,
-            column_w - ui_px(8)
+            column_w - 10
         )
         gfx.text(
             center_x,
-            box.y + ui_px(130),
+            box.y + 165,
             tostring(item.value),
-            ui_px(23),
+            29,
             true,
             G.INK,
             1,
-            column_w - ui_px(8)
+            column_w - 10
         )
     end
 end
 
 local function draw_record_card_landscape(box, size)
     local rec = ensure_record(size)
-    draw_card(box, 20, G.SURFACE, G.LINE)
+    draw_card(box, 25, G.SURFACE, G.LINE)
     gfx.text(
-        box.x + ui_px(20),
-        box.y + ui_px(18),
+        box.x + 25,
+        box.y + 23,
         size .. " × " .. size,
-        ui_px(44),
+        56,
         true,
         G.INK,
         0,
-        box.w - ui_px(140)
+        box.w - 177
     )
-    local tag_w = ui_px(88)
+    local tag_w = 111
     local tag = {
-        x = box.x + box.w - ui_px(20) - tag_w,
-        y = box.y + ui_px(28),
+        x = box.x + box.w - 25 - tag_w,
+        y = box.y + 35,
         w = tag_w,
-        h = ui_px(30),
+        h = 38,
     }
-    gfx.rrect(tag.x, tag.y, tag.w, tag.h, ui_px(15), G.RULE)
+    gfx.rrect(tag.x, tag.y, tag.w, tag.h, 19, G.RULE)
     gfx.text(
         tag.x + tag.w * 0.5,
-        tag.y + (tag.h - ui_px(16) * 1.16) * 0.5,
+        tag.y + (tag.h - 20 * 1.16) * 0.5,
         size_tag(size),
-        ui_px(16),
+        20,
         true,
         G.INK,
         1,
-        tag.w - ui_px(8)
+        tag.w - 10
     )
     gfx.text(
-        box.x + ui_px(20),
-        box.y + ui_px(82),
+        box.x + 25,
+        box.y + 104,
         size_description(size),
-        ui_px(18),
+        23,
         false,
         G.MUTED,
         0,
-        box.w - ui_px(40)
+        box.w - 51
     )
     gfx.line(
-        box.x + ui_px(20),
-        box.y + ui_px(116),
-        box.x + box.w - ui_px(20),
-        box.y + ui_px(116),
+        box.x + 25,
+        box.y + 147,
+        box.x + box.w - 25,
+        box.y + 147,
         1,
         G.LINE
     )
@@ -2045,26 +2035,26 @@ local function draw_record_card_landscape(box, size)
         {label = L("达成 2048", "2048 reached"), value = rec.wins},
     }
     for index, item in ipairs(rows) do
-        local row_y = box.y + ui_px(130) + (index - 1) * ui_px(49)
+        local row_y = box.y + 165 + (index - 1) * 62
         gfx.text(
-            box.x + ui_px(20),
+            box.x + 25,
             row_y,
             item.label,
-            ui_px(18),
+            23,
             false,
             G.MUTED,
             0,
-            box.w - ui_px(120)
+            box.w - 152
         )
         gfx.text(
-            box.x + box.w - ui_px(20),
-            row_y - ui_px(2),
+            box.x + box.w - 25,
+            row_y - 3,
             tostring(item.value),
-            ui_px(24),
+            30,
             true,
             G.INK,
             2,
-            ui_px(100)
+            127
         )
     end
 end
@@ -2076,21 +2066,21 @@ local function draw_records()
         ui.title_x,
         ui.title_y,
         L("最高记录", "BEST RECORDS"),
-        ui_px(32),
+        41,
         true,
         G.INK,
         0,
-        W - ui.title_x - ui_px(30)
+        W - ui.title_x - 38
     )
     gfx.text(
         ui.title_x,
         ui.subtitle_y,
         L("每个棋盘尺寸独立统计", "Saved separately for each board size"),
-        ui_px(18),
+        23,
         false,
         G.MUTED,
         0,
-        W - ui.title_x - ui_px(30)
+        W - ui.title_x - 38
     )
 
     local best, tile, games, wins = aggregate_records()
@@ -2098,19 +2088,19 @@ local function draw_records()
         draw_metric_strip(ui.summary, {
             {label = L("累计最高分", "ALL-TIME BEST"), value = best},
             {label = L("最大方块", "LARGEST TILE"), value = tile > 0 and tile or "—"},
-        }, 30)
+        }, 38)
         for _, card in ipairs(ui.record_cards) do
             draw_record_card_portrait(card, card.size)
         end
         gfx.text(
             W * 0.5,
-            ui_px(758),
+            960,
             L("切换尺寸后记录会分别保留", "Records are kept separately per size"),
-            ui_px(17),
+            22,
             false,
             G.MUTED,
             1,
-            W - ui_px(60)
+            W - 76
         )
     else
         for _, card in ipairs(ui.record_cards) do
@@ -2121,7 +2111,7 @@ local function draw_records()
             {label = L("最大方块", "LARGEST TILE"), value = tile > 0 and tile or "—"},
             {label = L("总局数", "TOTAL GAMES"), value = games},
             {label = L("达成 2048", "2048 REACHED"), value = wins},
-        }, 23)
+        }, 29)
     end
 end
 
@@ -2159,40 +2149,40 @@ local function help_steps()
 end
 
 local function draw_help_card(box, index, step)
-    draw_card(box, 20, G.SURFACE, G.LINE)
-    local badge_x = box.x + ui_px(38)
-    local badge_y = box.y + ui_px(38)
-    gfx.circle(badge_x, badge_y, ui_px(18), G.INK)
+    draw_card(box, 25, G.SURFACE, G.LINE)
+    local badge_x = box.x + 48
+    local badge_y = box.y + 48
+    gfx.circle(badge_x, badge_y, 23, G.INK)
     gfx.text(
         badge_x,
-        badge_y - ui_px(20) * 1.16 * 0.5,
+        badge_y - 25 * 1.16 * 0.5,
         tostring(index),
-        ui_px(20),
+        25,
         true,
         G.PAPER,
         1,
-        ui_px(32)
+        41
     )
     gfx.text(
-        box.x + ui_px(68),
-        box.y + ui_px(18),
+        box.x + 86,
+        box.y + 23,
         step.title,
-        ui_px(25),
+        32,
         true,
         G.INK,
         0,
-        box.w - ui_px(88)
+        box.w - 111
     )
     for line_index, line in ipairs(step.lines) do
         gfx.text(
-            box.x + ui_px(68),
-            box.y + ui_px(56) + (line_index - 1) * ui_px(28),
+            box.x + 86,
+            box.y + 71 + (line_index - 1) * 35,
             line,
-            ui_px(18),
+            23,
             false,
             G.INK,
             0,
-            box.w - ui_px(88)
+            box.w - 111
         )
     end
 end
@@ -2204,21 +2194,21 @@ local function draw_help()
         ui.title_x,
         ui.title_y,
         L("玩法说明", "HOW TO PLAY"),
-        ui_px(32),
+        41,
         true,
         G.INK,
         0,
-        W - ui.title_x - ui_px(30)
+        W - ui.title_x - 38
     )
     gfx.text(
         ui.title_x,
         ui.subtitle_y,
         L("滑动、合并、创造 2048", "Swipe, merge and reach 2048"),
-        ui_px(18),
+        23,
         false,
         G.MUTED,
         0,
-        W - ui.title_x - ui_px(30)
+        W - ui.title_x - 38
     )
 
     local steps = help_steps()
@@ -2226,59 +2216,59 @@ local function draw_help()
         draw_help_card(card, index, steps[index])
     end
 
-    draw_card(ui.tip, 20, G.SURFACE, G.LINE)
+    draw_card(ui.tip, 25, G.SURFACE, G.LINE)
     gfx.rrect(
-        ui.tip.x + ui_px(16),
-        ui.tip.y + ui_px(16),
-        ui_px(6),
-        ui.tip.h - ui_px(32),
-        ui_px(3),
+        ui.tip.x + 20,
+        ui.tip.y + 20,
+        8,
+        ui.tip.h - 41,
+        4,
         G.INK
     )
     gfx.text(
-        ui.tip.x + ui_px(34),
-        ui.tip.y + ui_px(14),
+        ui.tip.x + 43,
+        ui.tip.y + 18,
         L("小贴士", "TIP"),
-        ui_px(21),
+        27,
         true,
         G.INK,
         0,
-        ui.tip.w - ui_px(52)
+        ui.tip.w - 66
     )
     if not landscape then
         gfx.text(
-            ui.tip.x + ui_px(34),
-            ui.tip.y + ui_px(48),
+            ui.tip.x + 43,
+            ui.tip.y + 61,
             L("把大数字留在角落，保持行列有序。", "Keep large tiles in a corner and rows ordered."),
-            ui_px(18),
+            23,
             false,
             G.MUTED,
             0,
-            ui.tip.w - ui_px(52)
+            ui.tip.w - 66
         )
         gfx.text(
-            ui.tip.x + ui_px(34),
-            ui.tip.y + ui_px(78),
+            ui.tip.x + 43,
+            ui.tip.y + 99,
             L("每局最多可撤销 20 步。", "You can undo up to 20 moves per game."),
-            ui_px(18),
+            23,
             false,
             G.MUTED,
             0,
-            ui.tip.w - ui_px(52)
+            ui.tip.w - 66
         )
     else
         gfx.text(
-            ui.tip.x + ui_px(34),
-            ui.tip.y + ui_px(44),
+            ui.tip.x + 43,
+            ui.tip.y + 56,
             L(
                 "把大数字留在角落，保持行列有序；每局最多可撤销 20 步。",
                 "Keep large tiles in a corner and rows ordered; undo up to 20 moves per game."
             ),
-            ui_px(18),
+            23,
             false,
             G.MUTED,
             0,
-            ui.tip.w - ui_px(52)
+            ui.tip.w - 66
         )
     end
 end
@@ -2288,14 +2278,14 @@ local function draw_modal()
     if not item then
         return
     end
-    gfx.rrect(item.x, item.y, item.w, item.h, ui_px(24), G.PAPER)
-    gfx.ring(item.x, item.y, item.w, item.h, ui_px(24), ui_px(2.4), G.INK)
+    gfx.rrect(item.x, item.y, item.w, item.h, 30, G.PAPER)
+    gfx.ring(item.x, item.y, item.w, item.h, 30, 3, G.INK)
     gfx.rrect(
-        item.x + item.w * 0.5 - ui_px(20),
-        item.y + ui_px(18),
-        ui_px(40),
-        ui_px(5),
-        ui_px(2.5),
+        item.x + item.w * 0.5 - 25,
+        item.y + 23,
+        51,
+        6,
+        3,
         G.INK
     )
 
@@ -2325,28 +2315,28 @@ local function draw_modal()
 
     gfx.text(
         item.x + item.w * 0.5,
-        item.y + ui_px(34),
+        item.y + 43,
         title,
-        ui_px(30),
+        38,
         true,
         G.INK,
         1,
-        item.w - ui_px(36)
+        item.w - 46
     )
     for index, line in ipairs(lines) do
         gfx.text(
             item.x + item.w * 0.5,
-            item.y + ui_px(88) + (index - 1) * ui_px(30),
+            item.y + 111 + (index - 1) * 38,
             line,
-            ui_px(19),
+            24,
             false,
             G.MUTED,
             1,
-            item.w - ui_px(36)
+            item.w - 46
         )
     end
-    draw_button(item.cancel, L("取消", "CANCEL"), "secondary", false, nil, 22)
-    draw_button(item.confirm, L("确定", "CONFIRM"), "primary", false, nil, 22)
+    draw_button(item.cancel, L("取消", "CANCEL"), "secondary", false, nil, 28)
+    draw_button(item.confirm, L("确定", "CONFIRM"), "primary", false, nil, 28)
 end
 
 local function draw_all()
