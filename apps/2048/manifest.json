@@ -1,6 +1,6 @@
 {
   "name": "2048",
-  "author": "Lumi",
+  "author": "lf7817",
   "description": "支持 3×3/4×4/5×5 棋盘，滑动合并、计时、撤销、记录与自动存档。",
   "icon": "icon.png"
 }
