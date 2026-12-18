@@ -39,6 +39,10 @@ lumi_apps/
       manifest.json
       icon.png
   docs/
+    design/
+      README.md           # 预览图与导出约定
+      2048/               # 2048 界面预览图
+      sokoban/            # 推箱子界面预览图
     lumi-lua-apps.md      # Lumi Lua 应用开发指引
   tools/
     simulator.py          # 本地预览服务器
@@ -59,6 +63,8 @@ lumi_apps/
 ## 应用说明：2048
 
 <img src="apps/2048/icon.png" width="144" alt="2048 应用图标">
+
+界面预览：[2048 首页、游戏页、设置页与竖屏布局](docs/design/2048/README.md)。
 
 ### 特性
 
@@ -112,6 +118,8 @@ lumi_apps/
 ## 应用说明：推箱子
 
 <img src="apps/sokoban/icon.png" width="144" alt="推箱子应用图标">
+
+界面预览：[系列选择页、仓库选关页、工厂关卡、过关层与竖屏布局](docs/design/sokoban/README.md)。
 
 ### 特性
 
@@ -215,6 +223,8 @@ python3 tools/simulator.py --app 2048
 - 修改 `main.lua` 或 `manifest.json` 后自动重载；应用数据保存在 `.simulator-data/<应用ID>/`，界面中可一键清空
 - 应用面板可下载当前应用的 ZIP（本地接口 `/api/download/<应用ID>`），内容与网页版静态下载包一致
 - 网络模拟为离线状态：`net.request` 返回 `nil, "no_wifi"`，不会访问外网
+
+已提交的界面预览图、系统软键栏样式与文字基线导出约定见 [`docs/design/`](docs/design/README.md)。
 
 常用参数：`--no-open` 不自动开浏览器，`--port 8765` 改端口，`--lua /path/to/lua5.4` 指定解释器，`--apps-dir` / `--data-dir` 改目录。中文字体使用系统字体近似真机的寒蝉端黑体，图标细节、刷新耗时、残影和 Wi-Fi 行为仍以真机为准；发布前仍需在设备上做最终验证。
 

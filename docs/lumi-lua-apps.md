@@ -146,6 +146,8 @@ python3 tools/simulator.py --app 2048
 
 模拟器不是固件替代品：`net` 固定返回离线状态（`nil, "no_wifi"`），中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟。TeX Lua 为 Lua 5.3，生产语义仍以设备上的 Lua 5.4.7 为准；布局、交互和发布前检查仍应在真机上复核。
 
+已提交的界面预览图、系统软键栏样式与文字基线导出约定见 [`docs/design/`](design/README.md)。
+
 ### 浏览器版模拟器
 
 需要把模拟器放到公开网页或在不安装 Lua 的电脑上运行时，可使用 `tools/simulator_web/`：
@@ -1152,6 +1154,8 @@ apps/2048/manifest.json
 apps/2048/icon.png
 ```
 
+界面预览见 [`docs/design/2048/`](design/2048/README.md)。
+
 #### 当前设计与交互
 
 1. **页面结构**：首页、游戏页，以及最高记录、玩法说明、设置三个二级页；新局和棋盘尺寸切换使用确认弹窗。
@@ -1205,6 +1209,8 @@ apps/sokoban/main.lua
 apps/sokoban/manifest.json
 apps/sokoban/icon.png
 ```
+
+界面预览见 [`docs/design/sokoban/`](design/sokoban/README.md)。
 
 #### 当前设计与交互
 
