@@ -983,6 +983,8 @@ function handleAudio(item) {
   }
   if (item.action === "stop") {
     stopAudio();
+  } else if (item.action === "tick") {
+    scheduleTone(3600, 0, 0.08);
   } else if (item.action === "chime") {
     scheduleTone(880, 0, 0.13);
     scheduleTone(1320, 0.13, 0.18);

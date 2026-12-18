@@ -1831,7 +1831,7 @@ local function draw_settings()
     draw_setting_row(
         ui.toggle_sound,
         L("应用提示音", "App sounds"),
-        L("仅控制本应用提示音", "Controls this app's beeps only"),
+        L("仅控制胜负提示音", "Win/lose beeps only"),
         settings.sound
     )
 
@@ -2388,9 +2388,6 @@ end
 
 local function after_draw()
     update_keys()
-    if sys.tick then
-        pcall(sys.tick)
-    end
 end
 
 local function redraw_page()

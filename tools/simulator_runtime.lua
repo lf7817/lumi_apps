@@ -833,6 +833,10 @@ sys.doze = function()
 end
 
 sys.tick = function()
+    emit(object({
+        type = "audio",
+        action = "tick",
+    }))
     return true
 end
 
