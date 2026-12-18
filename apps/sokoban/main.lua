@@ -16,7 +16,7 @@ local function L(zh, en)
     return en
 end
 
-local LEVELS = {
+local WAREHOUSE_LEVELS = {
     {
         name_zh = "仓库入口",
         name_en = "Entrance",
@@ -187,9 +187,220 @@ local LEVELS = {
     },
 }
 
+local FACTORY_LEVELS = {
+    {
+        name_zh = "试机台",
+        name_en = "Test Bench",
+        tier = 1,
+        map = {
+            "#########",
+            "# . . . #",
+            "#   ^   #",
+            "# $ $ $ #",
+            "#   @   #",
+            "#       #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "横向传送",
+        name_en = "Side Belt",
+        tier = 1,
+        map = {
+            "#########",
+            "#.  $.< #",
+            "# < > $ #",
+            "#      .#",
+            "#@$     #",
+            "#       #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "四向校准",
+        name_en = "Four-Way",
+        tier = 1,
+        map = {
+            "#########",
+            "#.    <^#",
+            "#$ #  # #",
+            "#  $@   #",
+            "#   $v  #",
+            "#.  v.  #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "狭窄皮带",
+        name_en = "Narrow Belt",
+        tier = 1,
+        map = {
+            "#########",
+            "# . $@  #",
+            "#  #  #$#",
+            "#    ^ .#",
+            "#    $  #",
+            "# .<   v#",
+            "#########",
+        },
+    },
+    {
+        name_zh = "分拣口",
+        name_en = "Sorter",
+        tier = 2,
+        map = {
+            "#########",
+            "## >. .##",
+            "# $     #",
+            "#    $ .#",
+            "#< @$   #",
+            "##     ##",
+            "#########",
+        },
+    },
+    {
+        name_zh = "中央回转",
+        name_en = "Central Turn",
+        tier = 2,
+        map = {
+            "#########",
+            "#   #   #",
+            "#.  # > #",
+            "#>  . $ #",
+            "#$ $#^+ #",
+            "#   #   #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "四格料架",
+        name_en = "Four Bins",
+        tier = 2,
+        map = {
+            "#########",
+            "# *  <  #",
+            "#  v@$^ #",
+            "#* # <# #",
+            "#.$    .#",
+            "#       #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "交汇线",
+        name_en = "Crossing",
+        tier = 2,
+        map = {
+            "#########",
+            "#   #   #",
+            "#@$.# <>#",
+            "#*  .^v #",
+            "# $ #$  #",
+            "#.  #   #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "夹层传送",
+        name_en = "Split Level",
+        tier = 3,
+        map = {
+            "#########",
+            "##   @ ##",
+            "#.*  $$ #",
+            "# $>    #",
+            "#.$   < #",
+            "##>. .v##",
+            "#########",
+        },
+    },
+    {
+        name_zh = "交错分拣",
+        name_en = "Shuffle Line",
+        tier = 3,
+        map = {
+            "#########",
+            "#   .. .#",
+            "#.<#$ # #",
+            "#$  $>.$#",
+            "#@   $  #",
+            "#>    ^ #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "回流线",
+        name_en = "Return Loop",
+        tier = 3,
+        map = {
+            "#########",
+            "#   $+ <#",
+            "#.#.# # #",
+            "# $     #",
+            "#$   $  #",
+            "#     >.#",
+            "#########",
+        },
+    },
+    {
+        name_zh = "总装线",
+        name_en = "Final Assembly",
+        tier = 3,
+        map = {
+            "#########",
+            "#   #.$ #",
+            "#   #** #",
+            "# .^  v #",
+            "#   #$$.#",
+            "#   #@  #",
+            "#########",
+        },
+    },
+}
+
+local SERIES = {
+    warehouse = {
+        id = "warehouse",
+        name_zh = "仓库系列",
+        name_en = "WAREHOUSE PACK",
+        short_zh = "仓库",
+        short_en = "WAREHOUSE",
+        subtitle = "SOKOBAN  /  12 LEVELS",
+        tier_labels = {
+            {name_zh = "入门", name_en = "BEGINNER"},
+            {name_zh = "进阶", name_en = "ADVANCED"},
+            {name_zh = "挑战", name_en = "EXPERT"},
+        },
+        hint_zh = "把箱子推到标记点，完成即可过关",
+        hint_en = "Push every crate onto a target",
+        levels = WAREHOUSE_LEVELS,
+    },
+    factory = {
+        id = "factory",
+        name_zh = "工厂系列",
+        name_en = "FACTORY PACK",
+        short_zh = "工厂",
+        short_en = "FACTORY",
+        subtitle = "SOKOBAN  /  FACTORY",
+        tier_labels = {
+            {name_zh = "试机", name_en = "TEST"},
+            {name_zh = "流水线", name_en = "LINE"},
+            {name_zh = "高负荷", name_en = "OVERDRIVE"},
+        },
+        hint_zh = "箱子落到传送带会再送一格，被挡住则停下",
+        hint_en = "Conveyors move a crate one extra tile",
+        levels = FACTORY_LEVELS,
+    },
+}
+
+local SERIES_ORDER = {"warehouse", "factory"}
+local active_series_id = "warehouse"
+local active_series = SERIES[active_series_id]
+local LEVELS = active_series.levels
 local LEVEL_COUNT = #LEVELS
-local SAVE_VERSION = 2
+local SAVE_VERSION = 3
 local parsed_levels = {}
+local series_states = {}
 local records = {}
 local last_level = 1
 local screen = "select"
@@ -198,6 +409,7 @@ local level_definition = LEVELS[current_level]
 local grid_width = 0
 local grid_height = 0
 local terrain = {}
+local conveyors = {}
 local initial_player = 0
 local initial_crates = {}
 local player = 0
@@ -268,10 +480,24 @@ local function position_of(index)
     return row, column
 end
 
+local function direction_delta(direction)
+    if direction == "up" then
+        return -1, 0
+    elseif direction == "down" then
+        return 1, 0
+    elseif direction == "left" then
+        return 0, -1
+    elseif direction == "right" then
+        return 0, 1
+    end
+    return 0, 0
+end
+
 local function parse_level(definition)
     local rows = definition.map
     local width = #rows[1]
     local cells = {}
+    local level_conveyors = {}
     local start_crates = {}
     local start_player = nil
     local targets = 0
@@ -291,6 +517,14 @@ local function parse_level(definition)
             elseif symbol == "." or symbol == "*" or symbol == "+" then
                 value = 2
                 targets = targets + 1
+            elseif symbol == "^" then
+                level_conveyors[index] = "up"
+            elseif symbol == "v" then
+                level_conveyors[index] = "down"
+            elseif symbol == "<" then
+                level_conveyors[index] = "left"
+            elseif symbol == ">" then
+                level_conveyors[index] = "right"
             end
             cells[index] = value
 
@@ -321,35 +555,48 @@ local function parse_level(definition)
         crates = start_crates,
         targets = targets,
         boxes = boxes,
+        conveyors = level_conveyors,
     }
 end
 
-local function valid_level_index(value)
+local function valid_level_index(value, count)
+    count = count or LEVEL_COUNT
     local number = tonumber(value)
     if number
         and number == math.floor(number)
         and number >= 1
-        and number <= LEVEL_COUNT then
+        and number <= count then
         return number
     end
     return nil
 end
 
-local function get_level(index)
-    local parsed = parsed_levels[index]
+local function get_level(series_id, index)
+    local cache = parsed_levels[series_id]
+    if not cache then
+        cache = {}
+        parsed_levels[series_id] = cache
+    end
+    local parsed = cache[index]
     if parsed then
         return parsed
     end
-    parsed = parse_level(LEVELS[index])
-    parsed_levels[index] = parsed
+    local series = SERIES[series_id]
+    parsed = parse_level(series.levels[index])
+    cache[index] = parsed
     return parsed
 end
 
+local function get_active_level(index)
+    return get_level(active_series_id, index)
+end
+
 local function reset_state()
-    local parsed = get_level(current_level)
+    local parsed = get_active_level(current_level)
     grid_width = parsed.width
     grid_height = parsed.height
     terrain = clone_map(parsed.cells)
+    conveyors = clone_map(parsed.conveyors)
     initial_player = parsed.player
     initial_crates = clone_map(parsed.crates)
     player = initial_player
@@ -463,19 +710,20 @@ local function new_record()
     }
 end
 
-local function reset_records()
-    records = {}
-    for index = 1, LEVEL_COUNT do
-        records[index] = new_record()
+local function new_series_state(series_id)
+    local state = {last_level = 1, records = {}}
+    local series = SERIES[series_id]
+    for index = 1, #series.levels do
+        state.records[index] = new_record()
     end
-    last_level = 1
+    return state
 end
 
-local function ensure_record(index)
-    local record = records[index]
+local function ensure_record_in(record_table, index)
+    local record = record_table[index]
     if type(record) ~= "table" then
         record = new_record()
-        records[index] = record
+        record_table[index] = record
     end
     if type(record.best) ~= "table" then
         record.best = {moves = 0, pushes = 0}
@@ -489,6 +737,54 @@ local function ensure_record(index)
     return record
 end
 
+local function ensure_record(index)
+    return ensure_record_in(records, index)
+end
+
+local function ensure_series_state(series_id)
+    local state = series_states[series_id]
+    if type(state) ~= "table" then
+        state = new_series_state(series_id)
+        series_states[series_id] = state
+    end
+    if type(state.records) ~= "table" then
+        state.records = {}
+    end
+    local series = SERIES[series_id]
+    for index = 1, #series.levels do
+        ensure_record_in(state.records, index)
+    end
+    state.last_level = valid_level_index(state.last_level, #series.levels) or 1
+    return state
+end
+
+local function stash_active_series()
+    local state = ensure_series_state(active_series_id)
+    state.records = records
+    state.last_level = last_level
+end
+
+local function bind_active_series(series_id)
+    if not SERIES[series_id] then
+        series_id = "warehouse"
+    end
+    active_series_id = series_id
+    active_series = SERIES[series_id]
+    LEVELS = active_series.levels
+    LEVEL_COUNT = #LEVELS
+    local state = ensure_series_state(series_id)
+    records = state.records
+    last_level = state.last_level
+end
+
+local function reset_records()
+    series_states = {}
+    for _, series_id in ipairs(SERIES_ORDER) do
+        series_states[series_id] = new_series_state(series_id)
+    end
+    bind_active_series("warehouse")
+end
+
 local function update_record_best(record, move_count, push_count)
     if record.best.moves == 0
         or move_count < record.best.moves
@@ -499,6 +795,25 @@ local function update_record_best(record, move_count, push_count)
         record.best.moves = move_count
         record.best.pushes = push_count
     end
+end
+
+local function serialize_record(record)
+    local saved = {
+        completed = record.completed,
+        best = {
+            moves = record.best.moves,
+            pushes = record.best.pushes,
+        },
+    }
+    if record.state then
+        saved.state = {
+            player = record.state.player,
+            crates = crate_list_from(record.state.crates),
+            moves = record.state.moves,
+            pushes = record.state.pushes,
+        }
+    end
+    return saved
 end
 
 local function sync_current_record()
@@ -517,30 +832,26 @@ end
 
 local function save_state()
     sync_current_record()
-    local saved_records = {}
-    for index = 1, LEVEL_COUNT do
-        local record = ensure_record(index)
-        local saved = {
-            completed = record.completed,
-            best = {
-                moves = record.best.moves,
-                pushes = record.best.pushes,
-            },
-        }
-        if record.state then
-            saved.state = {
-                player = record.state.player,
-                crates = crate_list_from(record.state.crates),
-                moves = record.state.moves,
-                pushes = record.state.pushes,
-            }
+    stash_active_series()
+    local saved_series = {}
+    for _, series_id in ipairs(SERIES_ORDER) do
+        local state = ensure_series_state(series_id)
+        local saved_records = {}
+        local count = #SERIES[series_id].levels
+        for index = 1, count do
+            saved_records[tostring(index)] = serialize_record(
+                ensure_record_in(state.records, index)
+            )
         end
-        saved_records[tostring(index)] = saved
+        saved_series[series_id] = {
+            last_level = state.last_level,
+            records = saved_records,
+        }
     end
     local data = {
         version = SAVE_VERSION,
-        last_level = last_level,
-        records = saved_records,
+        active_series = active_series_id,
+        series = saved_series,
     }
     local ok, raw = pcall(json.encode, data)
     if ok and raw then
@@ -555,6 +866,25 @@ local function complete_current_level()
     update_record_best(record, moves, pushes)
 end
 
+local function apply_saved_record(record, parsed, source)
+    record.completed = source.completed == true
+    if type(source.best) == "table" then
+        record.best.moves = safe_nonneg(source.best.moves)
+        record.best.pushes = safe_nonneg(source.best.pushes)
+    end
+    local state = validate_state(parsed, source.state)
+    if state and state.solved == parsed.boxes then
+        record.completed = true
+        update_record_best(record, state.moves, state.pushes)
+        record.state = nil
+    elseif state and not record.completed
+        and (state.moves > 0 or state.pushes > 0) then
+        record.state = state
+    elseif record.completed then
+        record.state = nil
+    end
+end
+
 local function load_state()
     reset_records()
 
@@ -567,29 +897,50 @@ local function load_state()
         return
     end
 
+    if type(data.series) == "table" then
+        local chosen = "warehouse"
+        if type(data.active_series) == "string" and SERIES[data.active_series] then
+            chosen = data.active_series
+        end
+        for _, series_id in ipairs(SERIES_ORDER) do
+            local state = ensure_series_state(series_id)
+            local source = data.series[series_id]
+            if type(source) == "table" then
+                local count = #SERIES[series_id].levels
+                state.last_level = valid_level_index(source.last_level, count) or 1
+                local source_records = type(source.records) == "table"
+                    and source.records or {}
+                for index = 1, count do
+                    local record_source = source_records[tostring(index)]
+                        or source_records[index]
+                    if type(record_source) == "table" then
+                        apply_saved_record(
+                            ensure_record_in(state.records, index),
+                            get_level(series_id, index),
+                            record_source
+                        )
+                    end
+                end
+            end
+        end
+        bind_active_series(chosen)
+        return
+    end
+
+    bind_active_series("warehouse")
     if type(data.records) == "table" then
         last_level = valid_level_index(data.last_level) or 1
         for index = 1, LEVEL_COUNT do
             local source = data.records[tostring(index)] or data.records[index]
             if type(source) == "table" then
-                local record = ensure_record(index)
-                record.completed = source.completed == true
-                if type(source.best) == "table" then
-                    record.best.moves = safe_nonneg(source.best.moves)
-                    record.best.pushes = safe_nonneg(source.best.pushes)
-                end
-                local parsed = get_level(index)
-                local state = validate_state(parsed, source.state)
-                if state and state.solved == parsed.boxes then
-                    record.completed = true
-                    update_record_best(record, state.moves, state.pushes)
-                    record.state = nil
-                elseif state and not record.completed
-                    and (state.moves > 0 or state.pushes > 0) then
-                    record.state = state
-                end
+                apply_saved_record(
+                    ensure_record(index),
+                    get_level("warehouse", index),
+                    source
+                )
             end
         end
+        stash_active_series()
         return
     end
 
@@ -600,7 +951,7 @@ local function load_state()
         record.best.moves = safe_nonneg(data.best.moves)
         record.best.pushes = safe_nonneg(data.best.pushes)
     end
-    local parsed = get_level(legacy_level)
+    local parsed = get_level("warehouse", legacy_level)
     local state = validate_state(parsed, data.state)
     if state and state.solved == parsed.boxes then
         record.completed = true
@@ -610,6 +961,7 @@ local function load_state()
     elseif state and (state.moves > 0 or state.pushes > 0) then
         record.state = state
     end
+    stash_active_series()
 end
 
 local function completed_count()
@@ -647,6 +999,86 @@ local function continue_target()
         end
     end
     return last_level, "replay"
+end
+
+local function series_title(series)
+    if is_zh then
+        return series.name_zh .. " · " .. tostring(#series.levels) .. " 关"
+    end
+    return series.name_en
+end
+
+local function series_tier_label(series, tier)
+    local label = series.tier_labels and series.tier_labels[tier]
+    if type(label) == "table" then
+        return L(label.name_zh, label.name_en)
+    end
+    return tostring(tier)
+end
+
+local function series_tier_summary(series)
+    local labels = {}
+    local source = series.tier_labels or {}
+    for index = 1, #source do
+        labels[#labels + 1] = L(source[index].name_zh, source[index].name_en)
+    end
+    return table.concat(labels, " / ")
+end
+
+local function series_completed_count(series_id)
+    if series_id == active_series_id then
+        stash_active_series()
+    end
+    local state = ensure_series_state(series_id)
+    local count = 0
+    for index = 1, #SERIES[series_id].levels do
+        if ensure_record_in(state.records, index).completed then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+local function series_best_total(series_id)
+    if series_id == active_series_id then
+        stash_active_series()
+    end
+    local state = ensure_series_state(series_id)
+    local total = 0
+    for index = 1, #SERIES[series_id].levels do
+        total = total + ensure_record_in(state.records, index).best.moves
+    end
+    return total
+end
+
+local function series_has_progress(series_id)
+    if series_id == active_series_id then
+        stash_active_series()
+    end
+    local state = ensure_series_state(series_id)
+    for index = 1, #SERIES[series_id].levels do
+        local record = ensure_record_in(state.records, index)
+        if record.completed or record.state or record.best.moves > 0 then
+            return true
+        end
+    end
+    return false
+end
+
+local function total_completed()
+    local total = 0
+    for _, series_id in ipairs(SERIES_ORDER) do
+        total = total + series_completed_count(series_id)
+    end
+    return total
+end
+
+local function total_levels()
+    local total = 0
+    for _, series_id in ipairs(SERIES_ORDER) do
+        total = total + #SERIES[series_id].levels
+    end
+    return total
 end
 
 local function add_hit(id, x, y, width, height)
@@ -1110,10 +1542,117 @@ local function layout_select_portrait()
     ui.footer_size = 16
 end
 
+local function layout_series_landscape()
+    ui.back_button = {x = 32, y = 18, w = 66, h = 66}
+    ui.title_x = 120
+    ui.title_y = 8
+    ui.subtitle_x = 122
+    ui.subtitle_y = 52
+    ui.header_title_size = 36
+    ui.badge = {x = 310, y = 20, w = 400, h = 64}
+
+    local stat_gap = 8
+    local stat_width = 140
+    local stats_width = stat_width * 3 + stat_gap * 2
+    local stats_left = W - 30 - stats_width
+    ui.stats = {}
+    for index = 1, 3 do
+        ui.stats[index] = {
+            x = stats_left + (index - 1) * (stat_width + stat_gap),
+            y = 18,
+            w = stat_width,
+            h = 66,
+        }
+    end
+
+    ui.divider_y = 103
+    ui.divider_left = 32
+    ui.divider_right = W - 32
+    local gap = 20
+    local content_top = 118
+    local content_bottom = H - 40
+    local card_width = math.floor((W - 32 - 30 - gap) / 2)
+    local card_height = content_bottom - content_top
+    ui.series_cards = {}
+    for index, series_id in ipairs(SERIES_ORDER) do
+        ui.series_cards[index] = {
+            id = series_id,
+            x = 32 + (index - 1) * (card_width + gap),
+            y = content_top,
+            w = card_width,
+            h = card_height,
+        }
+    end
+
+    ui.footer_y = H - 30
+    ui.footer_x = 40
+    ui.footer_right = W - 32
+    ui.footer_size = 16
+end
+
+local function layout_series_portrait()
+    local margin = 24
+    ui.back_button = {x = W - margin - 64, y = 16, w = 64, h = 64}
+    ui.title_x = 28
+    ui.title_y = 12
+    ui.subtitle_x = 30
+    ui.subtitle_y = 50
+    ui.header_title_size = 34
+    ui.badge = {x = 220, y = 16, w = 360, h = 62}
+
+    local stat_gap = 10
+    local stat_width = math.floor((W - margin * 2 - stat_gap * 2) / 3)
+    ui.stats = {}
+    for index = 1, 3 do
+        ui.stats[index] = {
+            x = margin + (index - 1) * (stat_width + stat_gap),
+            y = 106,
+            w = stat_width,
+            h = 82,
+        }
+    end
+
+    ui.divider_y = 92
+    ui.divider_left = 24
+    ui.divider_right = W - 24
+    local gap = 16
+    local content_top = 204
+    local content_bottom = H - 48
+    local card_height = math.floor((content_bottom - content_top - gap) / 2)
+    ui.series_cards = {}
+    for index, series_id in ipairs(SERIES_ORDER) do
+        ui.series_cards[index] = {
+            id = series_id,
+            x = 20,
+            y = content_top + (index - 1) * (card_height + gap),
+            w = W - 40,
+            h = card_height,
+        }
+    end
+
+    ui.footer_y = H - 30
+    ui.footer_x = 24
+    ui.footer_right = W - 24
+    ui.footer_size = 16
+end
+
 local function layout()
     W, H = gfx.size()
     hits = {}
     ui = {}
+    if screen == "series" then
+        if W > H then
+            layout_series_landscape()
+        else
+            layout_series_portrait()
+        end
+        add_hit_box("series_back", ui.back_button)
+        for _, card in ipairs(ui.series_cards) do
+            add_hit_box("series_" .. tostring(card.id), card)
+        end
+        return
+    end
+
     if screen == "select" then
         if W > H then
             layout_select_landscape()
@@ -1122,6 +1661,7 @@ local function layout()
         end
         add_hit_box("select_exit", ui.exit_button)
         add_hit_box("select_continue", ui.hero)
+        add_hit_box("open_series", ui.badge)
         for index = 1, LEVEL_COUNT do
             add_hit_box("level_" .. tostring(index), ui.level_cards[index])
         end
@@ -1312,7 +1852,7 @@ local function draw_header()
     gfx.text(
         ui.subtitle_x,
         ui.subtitle_y,
-        "SOKOBAN  /  12 LEVELS",
+        active_series.subtitle,
         13,
         true,
         G.MUTED,
@@ -1383,6 +1923,9 @@ local function draw_stat_card(box, label, value)
     local compact = box.h < 76
     local label_size = compact and 15 or 16
     local value_size = compact and 28 or 30
+    while value_size > 18 and text_width(value, value_size, true) > box.w - 28 do
+        value_size = value_size - 2
+    end
     local label_top = box.y + (compact and 5 or 8)
     local value_top = box.y + (compact and 24 or 33)
     gfx.text(
@@ -1436,6 +1979,42 @@ local function draw_floor_tile(x, y, size)
         dot,
         G.SURFACE
     )
+end
+
+local function draw_chevron(center_x, center_y, arm, direction, color, stroke)
+    if direction == "right" then
+        gfx.line(center_x - arm, center_y - arm, center_x, center_y, stroke, color)
+        gfx.line(center_x, center_y, center_x - arm, center_y + arm, stroke, color)
+    elseif direction == "left" then
+        gfx.line(center_x + arm, center_y - arm, center_x, center_y, stroke, color)
+        gfx.line(center_x, center_y, center_x + arm, center_y + arm, stroke, color)
+    elseif direction == "down" then
+        gfx.line(center_x - arm, center_y - arm, center_x, center_y, stroke, color)
+        gfx.line(center_x, center_y, center_x + arm, center_y - arm, stroke, color)
+    elseif direction == "up" then
+        gfx.line(center_x - arm, center_y + arm, center_x, center_y, stroke, color)
+        gfx.line(center_x, center_y, center_x + arm, center_y + arm, stroke, color)
+    end
+end
+
+local function draw_conveyor_tile(x, y, size, direction)
+    gfx.rrect(x, y, size, size, 2, G.SURFACE)
+    gfx.ring(x, y, size, size, 2, 2, G.LINE)
+    local arm = math.max(5, math.floor(size * 0.17))
+    local stroke = math.max(4, math.floor(size * 0.09))
+    if direction == "left" or direction == "right" then
+        local center_y = y + math.floor(size / 2)
+        local first_x = x + math.floor(size * 0.34)
+        local second_x = x + math.floor(size * 0.68)
+        draw_chevron(first_x, center_y, arm, direction, G.MUTED, stroke)
+        draw_chevron(second_x, center_y, arm, direction, G.MUTED, stroke)
+    else
+        local center_x = x + math.floor(size / 2)
+        local first_y = y + math.floor(size * 0.34)
+        local second_y = y + math.floor(size * 0.68)
+        draw_chevron(center_x, first_y, arm, direction, G.MUTED, stroke)
+        draw_chevron(center_x, second_y, arm, direction, G.MUTED, stroke)
+    end
 end
 
 local function draw_wall_tile(x, y, size)
@@ -1594,6 +2173,10 @@ local function draw_board()
                 draw_wall_tile(x, y, cell)
             else
                 draw_floor_tile(x, y, cell)
+                local conveyor_direction = conveyors[index]
+                if conveyor_direction then
+                    draw_conveyor_tile(x, y, cell, conveyor_direction)
+                end
                 if tile == 2 then
                     draw_target(x, y, cell)
                 end
@@ -1666,7 +2249,7 @@ local function draw_mission()
         gfx.text(
             ui.mission.x + 24,
             ui.mission.y + 126,
-            L("把箱子推到标记点，完成即可过关", "Push every crate onto a target"),
+            L(active_series.hint_zh, active_series.hint_en),
             19,
             false,
             G.MUTED,
@@ -1677,7 +2260,7 @@ local function draw_mission()
         gfx.text(
             ui.mission.x + 24,
             ui.mission.y + 82,
-            L("把箱子推到标记点，完成即可过关", "Push every crate onto a target"),
+            L(active_series.hint_zh, active_series.hint_en),
             17,
             false,
             G.MUTED,
@@ -1980,25 +2563,41 @@ local function draw_select_header()
     )
 
     draw_card(ui.badge, 12, G.PAPER, G.INK, 4)
+    gfx.line(
+        ui.badge.x + ui.badge.w - 30,
+        ui.badge.y + 25,
+        ui.badge.x + ui.badge.w - 23,
+        ui.badge.y + 32,
+        4,
+        G.MUTED
+    )
+    gfx.line(
+        ui.badge.x + ui.badge.w - 23,
+        ui.badge.y + 32,
+        ui.badge.x + ui.badge.w - 30,
+        ui.badge.y + 39,
+        4,
+        G.MUTED
+    )
     gfx.text(
         ui.badge.x + 18,
         ui.badge.y + 8,
-        L("仓库系列 · 12 关", "WAREHOUSE PACK"),
+        series_title(active_series),
         21,
         true,
         G.INK,
         0,
-        ui.badge.w - 36
+        ui.badge.w - 56
     )
     gfx.text(
         ui.badge.x + 18,
         ui.badge.y + 36,
-        L("入门 / 进阶 / 挑战", "BEGINNER / ADVANCED / EXPERT"),
-        15,
+        series_tier_summary(active_series),
+        is_zh and 15 or 14,
         false,
         G.MUTED,
         0,
-        ui.badge.w - 36
+        ui.badge.w - 56
     )
 
     draw_exit_button(ui.exit_button)
@@ -2024,7 +2623,7 @@ end
 local function draw_select_hero()
     local target_index, action = continue_target()
     local record = ensure_record(target_index)
-    local parsed = get_level(target_index)
+    local parsed = get_active_level(target_index)
     local landscape = W > H
     local hero = ui.hero
     draw_card(hero, 14, G.SURFACE, G.INK, 4)
@@ -2143,17 +2742,10 @@ end
 
 local function draw_level_card(box, index, compact)
     local record = ensure_record(index)
-    local parsed = get_level(index)
+    local parsed = get_active_level(index)
     local palette = level_palette(index, index == last_level)
     local tier = LEVELS[index].tier
-    local tier_label
-    if tier == 3 then
-        tier_label = L("挑战", "EXPERT")
-    elseif tier == 2 then
-        tier_label = L("进阶", "ADVANCED")
-    else
-        tier_label = L("入门", "BEGINNER")
-    end
+    local tier_label = series_tier_label(active_series, tier)
 
     draw_card(box, 12, palette.fill, palette.border, 3)
     gfx.text(
@@ -2290,6 +2882,296 @@ local function draw_select()
     draw_select_footer()
 end
 
+local function draw_back_button(box)
+    draw_card(box, 16, G.SURFACE, G.INK, 3)
+    local center_x = box.x + math.floor(box.w / 2)
+    local center_y = box.y + math.floor(box.h / 2)
+    gfx.line(center_x + 10, center_y - 14, center_x - 6, center_y, 5, G.INK)
+    gfx.line(center_x - 6, center_y, center_x + 10, center_y + 14, 5, G.INK)
+end
+
+local function draw_series_header()
+    gfx.text(
+        ui.title_x,
+        ui.title_y,
+        L("推箱子", "SOKOBAN"),
+        ui.header_title_size,
+        true,
+        G.INK,
+        0,
+        ui.badge.x - ui.title_x - 14
+    )
+    gfx.text(
+        ui.subtitle_x,
+        ui.subtitle_y,
+        "SOKOBAN  /  SERIES",
+        13,
+        true,
+        G.MUTED,
+        0,
+        ui.badge.x - ui.subtitle_x - 14
+    )
+    draw_card(ui.badge, 12, G.PAPER, G.INK, 4)
+    gfx.text(
+        ui.badge.x + 18,
+        ui.badge.y + 8,
+        L("选择系列", "SERIES"),
+        21,
+        true,
+        G.INK,
+        0,
+        ui.badge.w - 36
+    )
+    gfx.text(
+        ui.badge.x + 18,
+        ui.badge.y + 36,
+        L("进度按系列独立保存", "Progress is saved per series"),
+        15,
+        false,
+        G.MUTED,
+        0,
+        ui.badge.w - 36
+    )
+    draw_back_button(ui.back_button)
+    draw_stat_card(
+        ui.stats[1],
+        L("已完成", "DONE"),
+        tostring(total_completed()) .. " / " .. tostring(total_levels())
+    )
+    draw_stat_card(
+        ui.stats[2],
+        L("当前系列", "CURRENT"),
+        L(active_series.short_zh, active_series.short_en)
+    )
+    draw_stat_card(
+        ui.stats[3],
+        L("系列数", "SERIES"),
+        tostring(#SERIES_ORDER)
+    )
+    gfx.line(ui.divider_left, ui.divider_y, ui.divider_right, ui.divider_y, 4, G.INK)
+end
+
+local function draw_series_card(box, series_id, highlighted)
+    local series = SERIES[series_id]
+    local count = #series.levels
+    local completed = series_completed_count(series_id)
+    local best = series_best_total(series_id)
+    local has_progress = series_has_progress(series_id)
+    local compact = box.h < 500
+    local fill = highlighted and G.SURFACE or G.PAPER
+    draw_card(box, 16, fill, G.INK, 4)
+
+    if highlighted then
+        gfx.text(
+            box.x + 28,
+            box.y + 18,
+            L("当前系列", "CURRENT SERIES"),
+            16,
+            true,
+            G.MUTED,
+            0,
+            box.w - 56
+        )
+    elseif has_progress then
+        gfx.text(
+            box.x + 28,
+            box.y + 18,
+            L("已有进度", "IN PROGRESS"),
+            16,
+            true,
+            G.MUTED,
+            0,
+            box.w - 56
+        )
+    else
+        gfx.rrect(box.x + 28, box.y + 14, 86, 26, 13, G.INK)
+        gfx.ring(box.x + 28, box.y + 14, 86, 26, 13, 2, G.INK)
+        gfx.text(
+            box.x + 71,
+            box.y + 18,
+            L("新系列", "NEW"),
+            15,
+            true,
+            G.PAPER,
+            1,
+            76
+        )
+    end
+
+    gfx.text(
+        box.x + 28,
+        box.y + 44,
+        L(series.name_zh, series.name_en),
+        42,
+        true,
+        G.INK,
+        0,
+        box.w - 56
+    )
+    local subtitle = is_zh
+        and (series.name_en .. "  ·  " .. tostring(count) .. " 关")
+        or (series.name_en .. "  ·  " .. tostring(count) .. " LEVELS")
+    gfx.text(
+        box.x + 28,
+        box.y + 98,
+        subtitle,
+        17,
+        true,
+        G.MUTED,
+        0,
+        box.w - 56
+    )
+    gfx.text(
+        box.x + 28,
+        box.y + 126,
+        series_tier_summary(series),
+        18,
+        true,
+        G.INK,
+        0,
+        box.w - 56
+    )
+    local progress_text
+    if completed == 0 and not has_progress then
+        progress_text = L("尚未开始", "NOT STARTED")
+    elseif completed == 0 then
+        progress_text = L(
+            "进行中  0 / " .. tostring(count),
+            "IN PROGRESS  0 / " .. tostring(count)
+        )
+    else
+        progress_text = L(
+            "已完成  " .. tostring(completed) .. " / " .. tostring(count),
+            "COMPLETED  " .. tostring(completed) .. " / " .. tostring(count)
+        )
+    end
+    gfx.text(
+        box.x + 28,
+        box.y + 168,
+        progress_text,
+        22,
+        true,
+        G.INK,
+        0,
+        box.w - 56
+    )
+
+    local pip_size = 26
+    local pip_gap = 10
+    for index = 1, count do
+        local pip_x = box.x + 28 + (index - 1) * (pip_size + pip_gap)
+        if index <= completed then
+            draw_check_badge(pip_x, box.y + 204, pip_size, G.PAPER, G.INK, G.INK)
+        else
+            gfx.rrect(pip_x, box.y + 204, pip_size, pip_size, 6, G.PAPER)
+            gfx.ring(pip_x, box.y + 204, pip_size, pip_size, 6, 3, G.INK)
+        end
+    end
+    gfx.text(
+        box.x + 28,
+        box.y + 248,
+        best > 0
+            and L(
+                "最佳合计  " .. tostring(best) .. " 步",
+                "BEST TOTAL  " .. tostring(best) .. " moves"
+            )
+            or L("最佳合计  --", "BEST TOTAL  --"),
+        19,
+        true,
+        G.MUTED,
+        0,
+        box.w - 56
+    )
+
+    local tile_size = compact and 84 or 104
+    local tile_top = box.y + (compact and 278 or 306)
+    local tile_left = box.x + 28
+    if series_id == "warehouse" then
+        draw_floor_tile(tile_left, tile_top, tile_size)
+        draw_target(tile_left, tile_top, tile_size)
+        draw_crate(tile_left, tile_top, tile_size, true)
+    else
+        draw_conveyor_tile(tile_left, tile_top, tile_size, "right")
+        draw_crate(tile_left + tile_size + 12, tile_top, tile_size, false)
+    end
+
+    local percent = math.floor(completed * 100 / count + 0.5)
+    gfx.text(
+        box.x + 330,
+        tile_top + (compact and 4 or 14),
+        tostring(percent) .. "%",
+        compact and 50 or 58,
+        true,
+        G.INK,
+        0,
+        box.w - 358
+    )
+    gfx.text(
+        box.x + 332,
+        tile_top + (compact and 66 or 86),
+        L("完成度", "COMPLETE"),
+        compact and 17 or 18,
+        true,
+        G.MUTED,
+        0,
+        box.w - 360
+    )
+
+    local action
+    if highlighted then
+        action = L("进入 " .. series.name_zh, "Enter " .. series.name_en)
+    elseif has_progress then
+        action = L("进入 " .. series.name_zh, "Open " .. series.name_en)
+    else
+        action = L("开始 " .. series.name_zh, "Start " .. series.name_en)
+    end
+    local button = {
+        x = box.x + 28,
+        y = box.y + box.h - 78,
+        w = box.w - 56,
+        h = 60,
+    }
+    draw_pill_button(button, action, not highlighted, false, 24)
+end
+
+local function draw_series_footer()
+    gfx.text(
+        ui.footer_x,
+        ui.footer_y,
+        L(
+            "点击系列卡片切换  ·  进度与最佳记录按系列独立保存",
+            "Tap a series  ·  progress and bests are saved separately"
+        ),
+        ui.footer_size,
+        false,
+        G.MUTED,
+        0,
+        ui.footer_right - ui.footer_x - 120
+    )
+    gfx.text(
+        ui.footer_right,
+        ui.footer_y,
+        L(
+            tostring(#SERIES_ORDER) .. " 个系列",
+            tostring(#SERIES_ORDER) .. " SERIES"
+        ),
+        ui.footer_size - 1,
+        false,
+        G.MUTED,
+        2,
+        110
+    )
+end
+
+local function draw_series()
+    stash_active_series()
+    draw_series_header()
+    for _, card in ipairs(ui.series_cards) do
+        draw_series_card(card, card.id, card.id == active_series_id)
+    end
+    draw_series_footer()
+end
+
 local function is_landscape()
     return W > H
 end
@@ -2314,6 +3196,10 @@ local function set_soft_keys(left_label, right_label)
 end
 
 local function update_keys()
+    if screen == "series" then
+        set_soft_keys(L("返回", "Back"), L("进入", "Enter"))
+        return
+    end
     if screen == "select" then
         local _, action = continue_target()
         local action_label = L("开始", "Start")
@@ -2337,7 +3223,9 @@ end
 local function draw_all()
     layout()
     gfx.clear(G.PAPER)
-    if screen == "select" then
+    if screen == "series" then
+        draw_series()
+    elseif screen == "select" then
         draw_select()
     else
         draw_header()
@@ -2429,17 +3317,8 @@ end
 
 local function move_player(direction)
     local row, column = position_of(player)
-    local row_delta = 0
-    local column_delta = 0
-    if direction == "up" then
-        row_delta = -1
-    elseif direction == "down" then
-        row_delta = 1
-    elseif direction == "left" then
-        column_delta = -1
-    elseif direction == "right" then
-        column_delta = 1
-    else
+    local row_delta, column_delta = direction_delta(direction)
+    if row_delta == 0 and column_delta == 0 then
         return false
     end
 
@@ -2467,6 +3346,22 @@ local function move_player(direction)
             return false
         end
         crate_destination = beyond_index
+        local conveyor_direction = conveyors[beyond_index]
+        if conveyor_direction then
+            local slide_row_delta, slide_column_delta =
+                direction_delta(conveyor_direction)
+            local slide_row = beyond_row + slide_row_delta
+            local slide_column = beyond_column + slide_column_delta
+            if slide_row >= 1 and slide_row <= grid_height
+                and slide_column >= 1 and slide_column <= grid_width then
+                local slide_index = index_of(slide_row, slide_column)
+                if terrain[slide_index] ~= 1
+                    and not crates[slide_index]
+                    and slide_index ~= next_index then
+                    crate_destination = slide_index
+                end
+            end
+        end
     end
 
     undo_stack[#undo_stack + 1] = {
@@ -2632,6 +3527,42 @@ local function open_select()
     gfx.flush("page")
 end
 
+local function open_series()
+    stop_sound()
+    if screen == "game" then
+        save_state()
+    end
+    stash_active_series()
+    screen = "series"
+    press_id = nil
+    swipe_from = nil
+    draw_all()
+    gfx.flush("page")
+end
+
+local function select_series(series_id)
+    if not SERIES[series_id] then
+        return
+    end
+    stop_sound()
+    if screen == "game" then
+        save_state()
+    end
+    stash_active_series()
+    bind_active_series(series_id)
+    current_level = last_level
+    level_definition = LEVELS[current_level]
+    reset_state()
+    undo_stack = {}
+    actions_since_full = 0
+    screen = "select"
+    press_id = nil
+    swipe_from = nil
+    save_state()
+    draw_all()
+    gfx.flush("page")
+end
+
 local function next_level()
     if current_level < LEVEL_COUNT then
         select_level(current_level + 1)
@@ -2643,13 +3574,19 @@ end
 local leave_app
 
 local function activate(id)
-    if id == "select_exit" then
+    if id == "series_back" then
+        open_select()
+    elseif type(id) == "string" and id:sub(1, 7) == "series_" then
+        select_series(id:sub(8))
+    elseif id == "select_exit" then
         leave_app()
     elseif id == "select_continue" then
         local target = continue_target()
         select_level(target)
     elseif type(id) == "string" and id:sub(1, 6) == "level_" then
         select_level(tonumber(id:sub(7)))
+    elseif id == "open_series" then
+        open_series()
     elseif id == "open_select" then
         open_select()
     elseif id == "win_restart" then
@@ -2719,6 +3656,15 @@ end
 
 function on_key(key)
     layout()
+    if screen == "series" then
+        if key == left_soft_key() then
+            open_select()
+        elseif key == right_soft_key() then
+            select_series(active_series_id)
+        end
+        return
+    end
+
     if screen == "select" then
         if key == left_soft_key() then
             leave_app()
