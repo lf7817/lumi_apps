@@ -1849,7 +1849,7 @@ local function draw_settings()
     gfx.text(
         ui.info_card.x + ui_px(18),
         ui.info_card.y + (W > H and ui_px(50) or ui_px(46)),
-        L("切换尺寸会开始新局，各尺寸记录分别保存。", "Size changes start a new game; records stay per size."),
+        L("切换尺寸会结束当前棋局，各尺寸记录分别保存。", "Switching ends the game; records stay per size."),
         ui_px(16),
         false,
         G.MUTED,
@@ -2304,10 +2304,17 @@ local function draw_modal()
     if modal and modal.kind == "resize" then
         local target = modal.size or settings.board_size
         title = L("切换为 " .. target .. " × " .. target .. "？", "Switch to " .. target .. " × " .. target .. "?")
-        lines = {
-            L("当前棋局会结束并开始新局。", "The current game will end and a new one will start."),
-            L("各尺寸记录会分别保留。", "Records are kept separately for every size."),
-        }
+        if settings_back == "game" then
+            lines = {
+                L("当前棋局会结束并开始新局。", "The current game will end and a new one will start."),
+                L("各尺寸记录会分别保留。", "Records are kept separately for every size."),
+            }
+        else
+            lines = {
+                L("当前棋局会结束，不会自动开始新局。", "Current game ends; no auto-start."),
+                L("返回首页后可开始新一局，记录分别保留。", "Records stay per size."),
+            }
+        end
     else
         title = L("开始新局？", "Start a new game?")
         lines = {
@@ -2361,12 +2368,35 @@ local function draw_all()
     end
 end
 
+local function is_landscape()
+    return W > H
+end
+
+local function left_soft_key()
+    return is_landscape() and 2 or 0
+end
+
+local function right_soft_key()
+    return is_landscape() and 0 or 2
+end
+
+local function set_soft_keys(left_label, right_label)
+    if not sys.keys then
+        return
+    end
+    if is_landscape() then
+        pcall(sys.keys, right_label, left_label)
+    else
+        pcall(sys.keys, left_label, right_label)
+    end
+end
+
 local function update_keys()
     if not sys.keys then
         return
     end
     if modal_active() then
-        pcall(sys.keys, L("取消", "Cancel"), L("确定", "OK"))
+        set_soft_keys(L("取消", "Cancel"), L("确定", "OK"))
     elseif screen == "home" then
         if game_active then
             pcall(sys.keys, L("继续", "Continue"), L("退出", "Exit"))
@@ -2374,15 +2404,17 @@ local function update_keys()
             pcall(sys.keys, L("开始", "Start"), L("退出", "Exit"))
         end
     elseif screen == "game" then
+        local primary_label
         if over then
-            pcall(sys.keys, L("新局", "New"), L("菜单", "Menu"))
+            primary_label = L("新局", "New")
         elseif won and not won_ack then
-            pcall(sys.keys, L("继续", "Continue"), L("菜单", "Menu"))
+            primary_label = L("继续", "Continue")
         else
-            pcall(sys.keys, L("撤销", "Undo"), L("菜单", "Menu"))
+            primary_label = L("撤销", "Undo")
         end
+        set_soft_keys(L("返回", "Back"), primary_label)
     else
-        pcall(sys.keys, L("返回", "Back"), L("菜单", "Menu"))
+        set_soft_keys(L("返回", "Back"), L("菜单", "Menu"))
     end
 end
 
@@ -2572,6 +2604,13 @@ local function start_new_game(size_override)
     redraw_page()
 end
 
+local function select_board_size(size_override)
+    reset_game(size_override)
+    game_active = false
+    save_state()
+    redraw_page()
+end
+
 local function request_new_game()
     if has_progress() and settings.confirm_new then
         open_modal("new_game")
@@ -2586,8 +2625,10 @@ local function request_size_change(size)
     end
     if has_progress() and settings.confirm_new then
         open_modal("resize", {size = size})
-    else
+    elseif settings_back == "game" then
         start_new_game(size)
+    else
+        select_board_size(size)
     end
 end
 
@@ -2695,7 +2736,11 @@ local function activate(id)
             press_id = nil
             swipe_from = nil
             if action.kind == "resize" then
-                start_new_game(action.size)
+                if settings_back == "game" then
+                    start_new_game(action.size)
+                else
+                    select_board_size(action.size)
+                end
             else
                 start_new_game(nil)
             end
@@ -2815,10 +2860,13 @@ function on_timer()
 end
 
 function on_key(key)
+    layout()
+    local left_key = left_soft_key()
+    local right_key = right_soft_key()
     if modal_active() then
-        if key == 0 then
+        if key == left_key then
             close_modal()
-        elseif key == 2 then
+        elseif key == right_key then
             activate("confirm_ok")
         end
     elseif screen == "home" then
@@ -2828,19 +2876,19 @@ function on_key(key)
             leave_app()
         end
     elseif screen == "game" then
-        if key == 0 then
+        if key == left_key then
+            go_home()
+        elseif key == right_key then
             if overlay_active() then
                 activate("overlay_primary")
             else
                 perform_undo()
             end
-        elseif key == 2 then
-            go_home()
         end
     else
-        if key == 0 then
+        if key == left_key then
             go_back()
-        elseif key == 2 then
+        elseif key == right_key then
             go_home()
         end
     end
