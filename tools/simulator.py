@@ -27,10 +27,19 @@ DEFAULT_DATA_DIR = REPO_ROOT / ".simulator-data"
 DEFAULT_UI_DIR = TOOLS_DIR / "simulator_ui"
 RUNTIME_PATH = TOOLS_DIR / "simulator_runtime.lua"
 
-DEFAULT_WIDTH = 540
-DEFAULT_HEIGHT = 960
+DEFAULT_WIDTH = 684
+DEFAULT_HEIGHT = 1216
+SYSTEM_BAR_SIZE = 34
 DEFAULT_TIMER_CLAMP = 0.02
 MAX_REQUEST_BYTES = 1024 * 1024
+
+
+def viewport_size(panel_width, panel_height, keys_visible=True):
+    if not keys_visible:
+        return panel_width, panel_height
+    if panel_width > panel_height:
+        return panel_width - SYSTEM_BAR_SIZE, panel_height
+    return panel_width, panel_height - SYSTEM_BAR_SIZE
 
 EXTERNAL_EVENTS = {
     "touch",
@@ -199,6 +208,9 @@ class LuaSession:
         self.crashed = False
         self.stopping = False
 
+        viewport_width, viewport_height = viewport_size(
+            self.width, self.height, True
+        )
         self.state = {
             "keys": [None, None],
             "keys_visible": True,
@@ -207,8 +219,12 @@ class LuaSession:
             "keep_awake": False,
             "dark": False,
             "orientation": "landscape" if self.width > self.height else "portrait",
-            "width": self.width,
-            "height": self.height,
+            "width": viewport_width,
+            "height": viewport_height,
+            "panel_width": self.width,
+            "panel_height": self.height,
+            "bar": "right" if self.width > self.height else "bottom",
+            "bar_size": SYSTEM_BAR_SIZE,
         }
 
         self.proc = None
@@ -352,9 +368,16 @@ class LuaSession:
                         "keep_awake",
                         "dark",
                         "orientation",
+                        "bar",
                     ):
                         if key in item:
                             self.state[key] = item[key]
+                    if "bar_size" in item:
+                        self.state["bar_size"] = int(item["bar_size"] or 0)
+                    if "panel_width" in item:
+                        self.state["panel_width"] = int(item["panel_width"])
+                    if "panel_height" in item:
+                        self.state["panel_height"] = int(item["panel_height"])
                     if "width" in item:
                         self.state["width"] = item["width"]
                     if "height" in item:
@@ -365,10 +388,18 @@ class LuaSession:
                     self.state["timer_ms"] = int(item.get("ms", 0))
                     self._set_timer_locked(item.get("ms", 0))
                 elif item_type == "screen":
-                    self.width = int(item.get("width", self.width))
-                    self.height = int(item.get("height", self.height))
-                    self.state["width"] = self.width
-                    self.state["height"] = self.height
+                    panel_width = int(item.get("panel_width", self.width))
+                    panel_height = int(item.get("panel_height", self.height))
+                    self.width = panel_width
+                    self.height = panel_height
+                    self.state["panel_width"] = panel_width
+                    self.state["panel_height"] = panel_height
+                    self.state["width"] = int(item.get("width", panel_width))
+                    self.state["height"] = int(item.get("height", panel_height))
+                    if "bar" in item:
+                        self.state["bar"] = item["bar"]
+                    if "bar_size" in item:
+                        self.state["bar_size"] = int(item["bar_size"] or 0)
                     if item.get("orientation"):
                         self.state["orientation"] = item["orientation"]
                 elif item_type == "exit":
@@ -383,8 +414,8 @@ class LuaSession:
             if draw_items and draw_items[0].get("op") == "clear":
                 for item in clean_items:
                     if item.get("op") == "flush" and (
-                        float(item.get("w", 0)) >= self.width
-                        and float(item.get("h", 0)) >= self.height
+                        float(item.get("w", 0)) >= float(self.state["width"])
+                        and float(item.get("h", 0)) >= float(self.state["height"])
                         and float(item.get("x", 0)) <= 0
                         and float(item.get("y", 0)) <= 0
                     ):
@@ -497,8 +528,10 @@ class LuaSession:
                 "revision": self.revision,
                 "reset": reset,
                 "app": public_app(self.app),
-                "width": self.width,
-                "height": self.height,
+                "width": int(self.state["width"]),
+                "height": int(self.state["height"]),
+                "panel_width": self.width,
+                "panel_height": self.height,
                 "state": dict(self.state),
                 "exited": self.exited,
                 "last_error": self.last_error,

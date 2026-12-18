@@ -1,12 +1,15 @@
-const PALETTE = {
-  0: "#f2f0e8",
-  1: "#dad7ce",
-  2: "#c6c3ba",
-  3: "#97948c",
-  4: "#69675f",
-  5: "#1c1c19",
-  6: "#cbc7bc",
-};
+const PAPER_COLOR = 255;
+const INK_COLOR = 13;
+const GRAY_RESPONSE = [
+  [0, 0],
+  [13, 38],
+  [87, 102],
+  [153, 166],
+  [170, 185],
+  [187, 216],
+  [204, 232],
+  [255, 255],
+];
 
 const FLUSH_COLORS = {
   fast: "#20a294",
@@ -15,7 +18,7 @@ const FLUSH_COLORS = {
 };
 
 const FONT_FAMILY =
-  '"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif';
+  '"Hiragino Sans GB","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif';
 
 const DEFAULT_STATE = {
   keys: [null, null],
@@ -35,8 +38,12 @@ let currentApp = null;
 let generation = -1;
 let revision = -1;
 let stateEpoch = 0;
-let width = 540;
-let height = 960;
+let width = 684;
+let height = 1216;
+let panelWidth = 684;
+let panelHeight = 1216;
+let barSide = "bottom";
+let barSize = 34;
 let scale = 0.75;
 let uiState = structuredClone(DEFAULT_STATE);
 let currentError = null;
@@ -206,7 +213,24 @@ function showToast(text) {
 }
 
 function colorFor(value) {
-  return PALETTE[Number(value)] || PALETTE[5];
+  const number = Number(value);
+  const raw = Number.isFinite(number)
+    ? Math.max(0, Math.min(255, Math.round(number)))
+    : INK_COLOR;
+  let gray = raw;
+  for (let index = 1; index < GRAY_RESPONSE.length; index += 1) {
+    const [leftValue, leftGray] = GRAY_RESPONSE[index - 1];
+    const [rightValue, rightGray] = GRAY_RESPONSE[index];
+    if (raw <= rightValue) {
+      const ratio =
+        rightValue === leftValue
+          ? 0
+          : (raw - leftValue) / (rightValue - leftValue);
+      gray = leftGray + (rightGray - leftGray) * ratio;
+      break;
+    }
+  }
+  return `rgb(${gray}, ${gray}, ${gray})`;
 }
 
 function normalizeRect(x, y, widthValue, heightValue) {
@@ -252,12 +276,34 @@ function roundRectPath(ctx, x, y, w, h, radius) {
   ctx.closePath();
 }
 
-function configureCanvas(nextWidth, nextHeight) {
-  const w = Math.max(1, Math.round(Number(nextWidth) || 540));
-  const h = Math.max(1, Math.round(Number(nextHeight) || 960));
-  const changed = w !== width || h !== height;
+function configureCanvas(
+  nextWidth,
+  nextHeight,
+  nextPanelWidth,
+  nextPanelHeight,
+  nextBarSide,
+  nextBarSize,
+) {
+  const w = Math.max(1, Math.round(Number(nextWidth) || 684));
+  const h = Math.max(1, Math.round(Number(nextHeight) || 1216));
+  const pw = Math.max(w, Math.round(Number(nextPanelWidth) || w));
+  const ph = Math.max(h, Math.round(Number(nextPanelHeight) || h));
+  const changed =
+    w !== width ||
+    h !== height ||
+    pw !== panelWidth ||
+    ph !== panelHeight;
   width = w;
   height = h;
+  panelWidth = pw;
+  panelHeight = ph;
+  barSide =
+    nextBarSide === "right" || nextBarSide === "bottom" || nextBarSide === "none"
+      ? nextBarSide
+      : panelWidth > panelHeight
+        ? "right"
+        : "bottom";
+  barSize = Math.max(0, Math.min(80, Math.round(Number(nextBarSize) || 34)));
 
   for (const canvas of [dom.displayCanvas, dom.refreshCanvas]) {
     canvas.width = width;
@@ -272,14 +318,14 @@ function configureCanvas(nextWidth, nextHeight) {
   fbCtx.imageSmoothingEnabled = true;
   displayCtx.imageSmoothingEnabled = true;
 
-  fbCtx.fillStyle = PALETTE[0];
+  fbCtx.fillStyle = colorFor(PAPER_COLOR);
   fbCtx.fillRect(0, 0, width, height);
-  displayCtx.fillStyle = PALETTE[0];
+  displayCtx.fillStyle = colorFor(PAPER_COLOR);
   displayCtx.fillRect(0, 0, width, height);
   refreshCtx.clearRect(0, 0, width, height);
   refreshRects = [];
   lastRefresh = null;
-  dom.deviceScreen.classList.toggle("landscape", width > height);
+  dom.deviceScreen.classList.toggle("landscape", panelWidth > panelHeight);
 
   updateScale();
   if (changed) {
@@ -294,11 +340,21 @@ function updateScale() {
   const rect = dom.deviceWrap.getBoundingClientRect();
   const availableWidth = Math.max(180, rect.width - 48);
   const availableHeight = Math.max(240, rect.height - 30);
-  scale = Math.min(availableWidth / width, availableHeight / height, 1.5);
+  scale = Math.min(
+    availableWidth / panelWidth,
+    availableHeight / panelHeight,
+    1.5,
+  );
   scale = Math.max(0.12, scale);
-  dom.deviceScreen.style.width = `${width * scale}px`;
-  dom.deviceScreen.style.height = `${height * scale}px`;
+  dom.deviceScreen.style.width = `${panelWidth * scale}px`;
+  dom.deviceScreen.style.height = `${panelHeight * scale}px`;
   dom.deviceScreen.style.setProperty("--scale", String(scale));
+  dom.deviceScreen.style.setProperty("--panel-width", `${panelWidth}px`);
+  dom.deviceScreen.style.setProperty("--panel-height", `${panelHeight}px`);
+  dom.deviceScreen.style.setProperty("--viewport-width", `${width}px`);
+  dom.deviceScreen.style.setProperty("--viewport-height", `${height}px`);
+  dom.deviceScreen.style.setProperty("--bar-size", `${barSize}px`);
+  dom.deviceScreen.style.setProperty("--bar-px", `${barSize * scale}px`);
 }
 
 function drawIcon(ctx, item) {
@@ -547,21 +603,22 @@ function drawIcon(ctx, item) {
 function drawText(ctx, item) {
   const x = Number(item.x) || 0;
   const y = Number(item.y) || 0;
-  const size = Math.max(1, Number(item.size) || 24);
+  const size = Math.max(10, Math.min(260, Number(item.size) || 28));
   const bold = item.bold === true;
   const align = Number(item.align) || 0;
   const maxWidth =
     item.max_width === undefined || item.max_width === null
       ? null
       : Number(item.max_width);
-  const text = String(item.text ?? "");
+  let text = String(item.text ?? "");
   if (!text) {
     return;
   }
 
   ctx.save();
-  ctx.font = `${bold ? 700 : 500} ${size}px ${FONT_FAMILY}`;
-  ctx.textBaseline = "top";
+  ctx.font = `400 ${size}px ${FONT_FAMILY}`;
+  ctx.textBaseline = "middle";
+  const drawY = y + size * 0.575;
   ctx.fillStyle = colorFor(item.color);
   if (align === 1) {
     ctx.textAlign = "center";
@@ -572,13 +629,29 @@ function drawText(ctx, item) {
   }
 
   if (maxWidth !== null && Number.isFinite(maxWidth) && maxWidth > 0) {
-    const left =
-      align === 1 ? x - maxWidth / 2 : align === 2 ? x - maxWidth : x;
-    ctx.beginPath();
-    ctx.rect(left, y - 2, maxWidth, size * 1.45 + 4);
-    ctx.clip();
+    let fitted = "";
+    let used = 0;
+    for (const character of Array.from(text)) {
+      const advance = ctx.measureText(character).width;
+      if (used + advance > maxWidth) {
+        break;
+      }
+      fitted += character;
+      used += advance;
+    }
+    text = fitted;
+    if (!text) {
+      ctx.restore();
+      return;
+    }
   }
-  ctx.fillText(text, x, y);
+  ctx.lineJoin = "round";
+  ctx.lineWidth = bold
+    ? Math.max(0.8, size * 0.045)
+    : Math.max(0.25, size * 0.01);
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.strokeText(text, x, drawY);
+  ctx.fillText(text, x, drawY);
   ctx.restore();
 }
 
@@ -592,7 +665,10 @@ function invertRegion(item) {
   for (let index = 0; index < data.length; index += 4) {
     const luminance =
       data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114;
-    const replacement = luminance < 128 ? [242, 240, 232] : [28, 28, 25];
+    const replacement =
+      luminance < 128
+        ? [PAPER_COLOR, PAPER_COLOR, PAPER_COLOR]
+        : [INK_COLOR, INK_COLOR, INK_COLOR];
     data[index] = replacement[0];
     data[index + 1] = replacement[1];
     data[index + 2] = replacement[2];
@@ -928,7 +1004,14 @@ async function processItems(items, replaying) {
     }
     switch (item.type) {
       case "screen":
-        configureCanvas(item.width, item.height);
+        configureCanvas(
+          item.width,
+          item.height,
+          item.panel_width,
+          item.panel_height,
+          item.bar,
+          item.bar_size,
+        );
         scheduleChromeUpdate();
         break;
       case "state":
@@ -985,12 +1068,20 @@ function scheduleChromeUpdate() {
 }
 
 function updateChrome() {
-  const landscape = width > height;
-  dom.screenMeta.textContent = `${width} × ${height} · ${landscape ? "横屏" : "竖屏"}`;
+  const landscape = panelWidth > panelHeight;
+  const viewportSuffix =
+    width === panelWidth && height === panelHeight
+      ? ""
+      : ` · UI ${width}×${height}`;
+  dom.screenMeta.textContent = `${panelWidth} × ${panelHeight}${viewportSuffix} · ${landscape ? "横屏" : "竖屏"}`;
   dom.deviceScreen.classList.toggle("landscape", landscape);
   dom.systemBar.classList.toggle("landscape", landscape);
-  dom.systemBar.classList.toggle("hidden", uiState.keys_visible === false);
-
+  dom.systemBar.classList.toggle("right", barSide === "right");
+  dom.systemBar.classList.toggle("bottom", barSide === "bottom");
+  dom.systemBar.classList.toggle(
+    "hidden",
+    uiState.keys_visible === false || barSide === "none",
+  );
   const keys = Array.isArray(uiState.keys) ? uiState.keys : [null, null];
   const left = keys[0] == null || keys[0] === "" ? "左键" : String(keys[0]);
   const right = keys[1] == null || keys[1] === "" ? "右键" : String(keys[1]);
@@ -1179,7 +1270,16 @@ async function applySnapshot(data, options = {}) {
   setErrorOverlay(null);
   setExitOverlay(false);
   clearLog();
-  configureCanvas(data.width || 540, data.height || 960);
+  const panelW = Number(data.panel_width) || 684;
+  const panelH = Number(data.panel_height) || 1216;
+  configureCanvas(
+    data.width || panelW,
+    data.height || panelH,
+    panelW,
+    panelH,
+    data.state?.bar,
+    data.state?.bar_size,
+  );
   updateAppChrome(data.app || currentApp);
   if (data.app) {
     const index = apps.findIndex((app) => app.id === data.app.id);
@@ -1216,10 +1316,10 @@ async function applySnapshot(data, options = {}) {
 function currentOrientationSize(explicitOrientation = null) {
   const orientation =
     explicitOrientation ||
-    (width > height ? "landscape" : "portrait");
+    (panelWidth > panelHeight ? "landscape" : "portrait");
   return orientation === "landscape"
-    ? { width: 960, height: 540 }
-    : { width: 540, height: 960 };
+    ? { width: 1216, height: 684 }
+    : { width: 684, height: 1216 };
 }
 
 async function launchApp(appId, orientation = null) {
@@ -1300,7 +1400,11 @@ async function sendResize(orientation) {
     return;
   }
   const size = currentOrientationSize(orientation);
-  if (size.width === width && size.height === height && !appExited) {
+  if (
+    size.width === panelWidth &&
+    size.height === panelHeight &&
+    !appExited
+  ) {
     return;
   }
   saveString("lumi-sim-orientation", orientation);
@@ -1362,7 +1466,10 @@ async function pollLoop() {
       }
       if (snapshot.active === false) {
         if (currentApp && apps.some((app) => app.id === currentApp.id)) {
-          await launchApp(currentApp.id, width > height ? "landscape" : "portrait");
+          await launchApp(
+            currentApp.id,
+            panelWidth > panelHeight ? "landscape" : "portrait",
+          );
         } else {
           await sleep(800);
         }
@@ -1542,12 +1649,12 @@ function sendKeyboardGesture(key) {
 }
 
 function toggleOrientation() {
-  sendResize(width > height ? "portrait" : "landscape");
+  sendResize(panelWidth > panelHeight ? "portrait" : "landscape");
 }
 
 function bindEvents() {
   dom.appSelect.addEventListener("change", () => {
-    const orientation = width > height ? "landscape" : "portrait";
+    const orientation = panelWidth > panelHeight ? "landscape" : "portrait";
     launchApp(dom.appSelect.value, orientation);
   });
   dom.refreshAppsBtn.addEventListener("click", async () => {
@@ -1689,7 +1796,7 @@ async function initialize() {
   showRefresh = loadBoolean("lumi-sim-refresh", true);
   dom.soundToggle.checked = soundEnabled;
   dom.refreshToggle.checked = showRefresh;
-  configureCanvas(540, 960);
+  configureCanvas(684, 1216, 684, 1216, "bottom", 34);
   bindEvents();
   updateChrome();
 

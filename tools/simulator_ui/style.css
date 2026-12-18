@@ -11,8 +11,8 @@
   --accent-ink: #172111;
   --warn: #e7b75f;
   --danger: #e48a7e;
-  --paper: #f2f0e8;
-  --ink: #1c1c19;
+  --paper: #ffffff;
+  --ink: #0d0d0d;
   --shadow: rgba(0, 0, 0, 0.45);
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
@@ -576,21 +576,26 @@ kbd {
 
 .device-screen {
   --scale: 1;
+  --panel-width: 684px;
+  --panel-height: 1216px;
+  --viewport-width: 684px;
+  --viewport-height: 1216px;
+  --bar-size: 34px;
+  --bar-px: 25.5px;
   position: relative;
   overflow: hidden;
-  border-radius: 15px;
+  border-radius: calc(18px * var(--scale));
   background: var(--paper);
-  box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.22),
-    inset 0 0 24px rgba(40, 40, 32, 0.11);
+  box-shadow: inset 0 0 0 calc(1.5px * var(--scale)) rgba(56, 56, 52, 0.55);
 }
 
 .screen-canvas {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: calc(var(--viewport-width) * var(--scale));
+  height: calc(var(--viewport-height) * var(--scale));
 }
 
 .display-canvas {
@@ -629,7 +634,7 @@ kbd {
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgba(242, 240, 232, 0.88);
+  background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(2px);
 }
 
@@ -676,43 +681,71 @@ kbd {
   position: absolute;
   z-index: 6;
   display: flex;
-  background: rgba(218, 215, 206, 0.97);
+  background: transparent;
   color: var(--ink);
-  box-shadow: 0 0 0 1px rgba(60, 59, 54, 0.25);
   user-select: none;
 }
 
-.system-bar:not(.landscape) {
+.system-bar.bottom {
   right: 0;
   bottom: 0;
   left: 0;
-  height: calc(36px * var(--scale));
-  border-top: 1px solid rgba(86, 84, 77, 0.34);
+  align-items: flex-start;
+  justify-content: center;
+  gap: calc(95px * var(--scale));
+  height: var(--bar-px);
 }
 
-.system-bar.landscape {
+.system-bar.right {
   top: 0;
   right: 0;
   bottom: 0;
+  align-items: flex-start;
+  justify-content: center;
   flex-direction: column;
-  width: calc(40px * var(--scale));
-  border-left: 1px solid rgba(86, 84, 77, 0.34);
+  gap: calc(95px * var(--scale));
+  width: var(--bar-px);
 }
 
 .softkey {
-  flex: 1;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: center;
   min-width: 0;
-  padding: 0 calc(6px * var(--scale));
-  overflow: hidden;
-  border: 0;
+  padding: calc(5px * var(--scale)) 0 0;
+  border: calc(1.5px * var(--scale)) solid rgba(28, 28, 25, 0.82);
+  border-radius: calc(16px * var(--scale));
   background: transparent;
   color: #2a2a26;
-  font-family: var(--sans);
-  font-size: calc(15px * var(--scale));
-  font-weight: 600;
+  font-family: "Hiragino Sans GB", "PingFang SC", "Noto Sans CJK SC",
+    "Microsoft YaHei", sans-serif;
+  font-size: calc(17px * var(--scale));
+  font-weight: 500;
+  line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.system-bar.bottom .softkey {
+  width: calc(120px * var(--scale));
+  height: calc(56px * var(--scale));
+  padding-top: calc(16px * var(--scale));
+}
+
+.system-bar.right .softkey {
+  display: block;
+  width: calc(34px * var(--scale));
+  height: calc(120px * var(--scale));
+  padding: 0 0 0 calc(8px * var(--scale));
+  border-right: 0;
+  border-radius: calc(16px * var(--scale)) 0 0
+    calc(16px * var(--scale));
+  text-align: center;
+  letter-spacing: calc(2px * var(--scale));
+  text-orientation: upright;
+  writing-mode: vertical-rl;
 }
 
 .softkey:hover {
@@ -724,25 +757,8 @@ kbd {
 }
 
 .softkey.home {
-  flex: 0 0 auto;
-  width: 28%;
-  border-right: 1px solid rgba(86, 84, 77, 0.28);
-  border-left: 1px solid rgba(86, 84, 77, 0.28);
-  font-size: calc(12px * var(--scale));
-  letter-spacing: 0.08em;
-}
-
-.system-bar.landscape .softkey.home {
-  width: auto;
-  height: 24%;
-  border: 0;
-  border-top: 1px solid rgba(86, 84, 77, 0.28);
-  border-bottom: 1px solid rgba(86, 84, 77, 0.28);
-}
-
-.system-bar.landscape .softkey {
-  padding: 0 calc(2px * var(--scale));
-  font-size: calc(12px * var(--scale));
+  font-size: calc(17px * var(--scale));
+  letter-spacing: 0;
 }
 
 .softkey.empty {

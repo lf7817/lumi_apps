@@ -8,8 +8,10 @@ local host_utf8 = utf8
 
 local APP_DIR = assert(arg[1], "missing app directory")
 local DATA_DIR = assert(arg[2], "missing data directory")
-local W = tonumber(arg[3]) or 540
-local H = tonumber(arg[4]) or 960
+local PANEL_W = tonumber(arg[3]) or 684
+local PANEL_H = tonumber(arg[4]) or 1216
+local SYSTEM_BAR_SIZE = 34
+local W, H = PANEL_W, PANEL_H
 local APP_ID = arg[5] or "app"
 local APP_NAME = arg[6] or APP_ID
 local LANG = arg[7] or "zh"
@@ -439,7 +441,7 @@ local app_state = {
     timer_ms = 0,
     keep_awake = false,
     dark = false,
-    orientation = W > H and "landscape" or "portrait",
+    orientation = PANEL_W > PANEL_H and "landscape" or "portrait",
 }
 
 local current_millis = 0
@@ -449,7 +451,31 @@ local exit_requested = false
 local exiting = false
 local exited = false
 local callbacks_ready = false
+local drawn_once = false
+local viewport_redraw_pending = false
 local env = {}
+
+local function viewport_size(panel_w, panel_h, keys_visible)
+    if keys_visible then
+        if panel_w > panel_h then
+            return panel_w - SYSTEM_BAR_SIZE, panel_h
+        end
+        return panel_w, panel_h - SYSTEM_BAR_SIZE
+    end
+    return panel_w, panel_h
+end
+
+W, H = viewport_size(PANEL_W, PANEL_H, app_state.keys_visible)
+
+local function system_bar_side()
+    if not app_state.keys_visible then
+        return "none"
+    end
+    if PANEL_W > PANEL_H then
+        return "right"
+    end
+    return "bottom"
+end
 
 local function make_state_item()
     local keys = array({
@@ -467,6 +493,10 @@ local function make_state_item()
         orientation = app_state.orientation,
         width = W,
         height = H,
+        panel_width = PANEL_W,
+        panel_height = PANEL_H,
+        bar = system_bar_side(),
+        bar_size = SYSTEM_BAR_SIZE,
     })
 end
 
@@ -474,15 +504,48 @@ local function emit_state()
     emit(make_state_item())
 end
 
+local function make_screen_item()
+    return object({
+        type = "screen",
+        width = W,
+        height = H,
+        panel_width = PANEL_W,
+        panel_height = PANEL_H,
+        orientation = app_state.orientation,
+        bar = system_bar_side(),
+        bar_size = SYSTEM_BAR_SIZE,
+    })
+end
+
+local function emit_screen()
+    emit(make_screen_item())
+end
+
 local G = {
-    PAPER = 0,
-    SURFACE = 1,
-    RULE = 2,
-    LINE = 3,
-    MUTED = 4,
-    INK = 5,
-    PRESS = 6,
+    PAPER = 255,
+    SURFACE = 204,
+    RULE = 187,
+    LINE = 153,
+    MUTED = 87,
+    INK = 13,
+    PRESS = 170,
 }
+
+local function normalize_color(value, fallback)
+    local number = tonumber(value)
+    if number == nil or number ~= number then
+        return fallback
+    end
+    return host_math.max(0, host_math.min(255, host_math.floor(number + 0.5)))
+end
+
+local function normalize_font_size(value)
+    local size = tonumber(value) or 28
+    if size ~= size then
+        return 28
+    end
+    return host_math.max(10, host_math.min(260, size))
+end
 
 local function emit_draw(op, fields)
     fields.op = op
@@ -508,7 +571,7 @@ end
 
 local function text_width(text, size, bold)
     local value = tostring(text or "")
-    local font_size = tonumber(size) or 24
+    local font_size = normalize_font_size(size)
     local total = 0
     local index = 1
     while index <= #value do
@@ -528,23 +591,20 @@ local function text_width(text, size, bold)
             index = index + 4
         end
         if codepoint == 32 then
-            total = total + 0.30
+            total = total + 0.32
         elseif codepoint >= 48 and codepoint <= 57 then
-            total = total + 0.57
+            total = total + 0.66
         elseif codepoint >= 65 and codepoint <= 90 then
-            total = total + 0.64
+            total = total + 0.68
         elseif codepoint >= 97 and codepoint <= 122 then
-            total = total + 0.54
+            total = total + 0.58
         elseif codepoint < 128 then
-            total = total + 0.50
+            total = total + 0.52
         else
             total = total + 1.0
         end
     end
-    if bold then
-        total = total * 1.04
-    end
-    return host_math.floor(total * font_size + 0.5)
+    return total * font_size
 end
 
 local gfx = {
@@ -553,7 +613,7 @@ local gfx = {
         return W, H
     end,
     clear = function(color)
-        emit_draw("clear", { color = tonumber(color) or G.PAPER })
+        emit_draw("clear", { color = normalize_color(color, G.PAPER) })
     end,
     fill = function(x, y, width, height, color)
         emit_draw("fill", {
@@ -561,7 +621,7 @@ local gfx = {
             y = tonumber(y) or 0,
             w = tonumber(width) or 0,
             h = tonumber(height) or 0,
-            color = tonumber(color) or G.INK,
+            color = normalize_color(color, G.INK),
         })
     end,
     rrect = function(x, y, width, height, radius, color)
@@ -571,7 +631,7 @@ local gfx = {
             w = tonumber(width) or 0,
             h = tonumber(height) or 0,
             r = tonumber(radius) or 0,
-            color = tonumber(color) or G.INK,
+            color = normalize_color(color, G.SURFACE),
         })
     end,
     ring = function(x, y, width, height, radius, stroke, color)
@@ -582,7 +642,7 @@ local gfx = {
             h = tonumber(height) or 0,
             r = tonumber(radius) or 0,
             stroke = tonumber(stroke) or 1,
-            color = tonumber(color) or G.INK,
+            color = normalize_color(color, G.INK),
         })
     end,
     circle = function(cx, cy, radius, color)
@@ -590,7 +650,7 @@ local gfx = {
             cx = tonumber(cx) or 0,
             cy = tonumber(cy) or 0,
             r = tonumber(radius) or 0,
-            color = tonumber(color) or G.INK,
+            color = normalize_color(color, G.INK),
         })
     end,
     line = function(x1, y1, x2, y2, stroke, color)
@@ -600,7 +660,7 @@ local gfx = {
             x2 = tonumber(x2) or 0,
             y2 = tonumber(y2) or 0,
             stroke = tonumber(stroke) or 1,
-            color = tonumber(color) or G.INK,
+            color = normalize_color(color, G.INK),
         })
     end,
     icon = function(name, x, y, size, stroke, color)
@@ -610,18 +670,22 @@ local gfx = {
             y = tonumber(y) or 0,
             size = tonumber(size) or 24,
             stroke = tonumber(stroke) or 2,
-            color = tonumber(color) or G.INK,
+            color = normalize_color(color, G.INK),
         })
     end,
     text = function(x, y, text, size, bold, color, align, max_width)
+        local value = tostring(text or "")
+        local font_size = normalize_font_size(size)
+        local is_bold = bold == true
         local item = {
             x = tonumber(x) or 0,
             y = tonumber(y) or 0,
-            text = tostring(text or ""),
-            size = tonumber(size) or 24,
-            bold = bold == true,
-            color = tonumber(color) or G.INK,
+            text = value,
+            size = font_size,
+            bold = is_bold,
+            color = normalize_color(color, G.INK),
             align = tonumber(align) or 0,
+            measured_width = text_width(value, font_size, is_bold),
         }
         if max_width ~= nil then
             item.max_width = tonumber(max_width)
@@ -678,9 +742,9 @@ end
 
 local function dimensions_for_orientation(orientation)
     if orientation == "landscape" then
-        return 960, 540
+        return 1216, 684
     end
-    return 540, 960
+    return 684, 1216
 end
 
 sys.time = function()
@@ -733,6 +797,15 @@ sys.keys_visible = function(visible)
         return app_state.keys_visible
     end
     app_state.keys_visible = visible ~= false
+    local next_w, next_h = viewport_size(PANEL_W, PANEL_H, app_state.keys_visible)
+    local changed = next_w ~= W or next_h ~= H
+    W, H = next_w, next_h
+    if changed then
+        emit_screen()
+        if callbacks_ready and drawn_once and not exited then
+            viewport_redraw_pending = true
+        end
+    end
     emit_state()
     return app_state.keys_visible
 end
@@ -1730,6 +1803,7 @@ local function draw_and_present()
     if flush_counter == before then
         gfx_flush("page")
     end
+    drawn_once = true
 end
 
 local function apply_orientation_if_pending()
@@ -1738,14 +1812,10 @@ local function apply_orientation_if_pending()
     end
     local orientation = pending_orientation
     pending_orientation = nil
-    W, H = dimensions_for_orientation(orientation)
-    app_state.orientation = orientation
-    emit(object({
-        type = "screen",
-        width = W,
-        height = H,
-        orientation = orientation,
-    }))
+    PANEL_W, PANEL_H = dimensions_for_orientation(orientation)
+    W, H = viewport_size(PANEL_W, PANEL_H, app_state.keys_visible)
+    app_state.orientation = PANEL_W > PANEL_H and "landscape" or "portrait"
+    emit_screen()
     emit_state()
     draw_and_present()
     return true
@@ -1759,6 +1829,11 @@ local function after_callback()
     apply_orientation_if_pending()
     if exit_requested then
         finish_exit()
+        return
+    end
+    if viewport_redraw_pending and drawn_once and not exited and not exiting then
+        viewport_redraw_pending = false
+        draw_and_present()
     end
 end
 
@@ -1792,20 +1867,16 @@ local function draw_valid_flush_rect(x, y, width, height)
 end
 
 local function resize_screen(width, height)
-    local next_w = host_math.floor(tonumber(width) or W)
-    local next_h = host_math.floor(tonumber(height) or H)
+    local next_w = host_math.floor(tonumber(width) or PANEL_W)
+    local next_h = host_math.floor(tonumber(height) or PANEL_H)
     if next_w < 200 or next_h < 200 then
         return
     end
-    W, H = next_w, next_h
-    app_state.orientation = W > H and "landscape" or "portrait"
+    PANEL_W, PANEL_H = next_w, next_h
+    W, H = viewport_size(PANEL_W, PANEL_H, app_state.keys_visible)
+    app_state.orientation = PANEL_W > PANEL_H and "landscape" or "portrait"
     pending_orientation = nil
-    emit(object({
-        type = "screen",
-        width = W,
-        height = H,
-        orientation = app_state.orientation,
-    }))
+    emit_screen()
     emit_state()
     if callbacks_ready and not exited then
         draw_and_present()
@@ -1852,12 +1923,7 @@ local function dispatch_command(command)
     after_callback()
 end
 
-emit(object({
-    type = "screen",
-    width = W,
-    height = H,
-    orientation = app_state.orientation,
-}))
+emit_screen()
 
 if load_app() then
     call_callback("on_init")

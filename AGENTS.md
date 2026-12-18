@@ -25,7 +25,7 @@
 
 ## Platform Constraints
 
-- Target firmware: 1.0.2, Lua 5.4.7, 540×960 portrait / 960×540 landscape.
+- Target firmware: 1.0.2, Lua 5.4.7, 684×1216 panel (landscape 1216×684); with system keys visible, `gfx.size()` is 684×1182 portrait / 1182×684 landscape, and 684×1216 / 1216×684 when keys are hidden.
 - Use `gfx.size()` for every layout calculation; never hard-code orientation.
 - Prefer `gfx`, `sys`, `fs`, and `json`. Do not assume standard `io`/`os` or native extensions are available.
 - E-ink UI should redraw into the framebuffer and flush only changed rectangles where possible. Use `"page"` for large changes and periodic `"full"` refresh to clear ghosting.
@@ -37,5 +37,5 @@
 
 - Check Lua syntax with `texluac -p apps/<app-id>/main.lua` when TeX Lua is available.
 - Validate `manifest.json` as UTF-8 JSON and verify referenced icons exist.
-- For gameplay or layout changes, test both `540×960` and `960×540` bounds and touch targets with a mock `gfx`/`sys`/`fs`/`json` environment.
+- For gameplay or layout changes, test `684×1182` / `1182×684` (keys visible) and `684×1216` / `1216×684` (keys hidden) bounds and touch targets with a mock `gfx`/`sys`/`fs`/`json` environment.
 - Keep 2048 behavior intact unless the task explicitly changes it.
