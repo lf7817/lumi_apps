@@ -358,6 +358,348 @@ local FACTORY_LEVELS = {
     },
 }
 
+local GATE_LEVELS = {
+    {
+        name_zh = "单闸入门",
+        name_en = "First Gate",
+        tier = 1,
+        map = {
+            "#########",
+            "#   #.  #",
+            "#.$ #a$ #",
+            "#   A *.#",
+            "# # #$# #",
+            "#   #@ a#",
+            "#########",
+        },
+    },
+    {
+        name_zh = "双板单门",
+        name_en = "Twin Plates",
+        tier = 1,
+        map = {
+            "#########",
+            "#   #   #",
+            "#   #.* #",
+            "# $a# $ #",
+            "# @.A   #",
+            "#a  # * #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "横向闸口",
+        name_en = "Side Gate",
+        tier = 1,
+        map = {
+            "#########",
+            "# .$ $ .#",
+            "#       #",
+            "####A####",
+            "#   .a$@#",
+            "#       #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "门后通道",
+        name_en = "Behind Gate",
+        tier = 1,
+        map = {
+            "#########",
+            "# #a#   #",
+            "# @ # * #",
+            "# $ A * #",
+            "# a # $ #",
+            "# . # #.#",
+            "#########",
+        },
+    },
+    {
+        name_zh = "双闸联动",
+        name_en = "Linked Gates",
+        tier = 2,
+        map = {
+            "#########",
+            "#   #   #",
+            "#.$ A   #",
+            "# a*# $.#",
+            "#.$@A   #",
+            "#   #   #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "同标双门",
+        name_en = "Same Mark",
+        tier = 2,
+        map = {
+            "#########",
+            "#   #   #",
+            "# $ A   #",
+            "# . # $ #",
+            "#   Aa@ #",
+            "# $.#  .#",
+            "#########",
+        },
+    },
+    {
+        name_zh = "上下联锁",
+        name_en = "Up-Down Lock",
+        tier = 2,
+        map = {
+            "#########",
+            "#. a$@  #",
+            "# * $ . #",
+            "##A###A##",
+            "#   a   #",
+            "#  $ .  #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "双线互锁",
+        name_en = "Dual Interlock",
+        tier = 2,
+        map = {
+            "#########",
+            "#.  # @ #",
+            "#$$ Aa$ #",
+            "# . #  a#",
+            "#.$ A.  #",
+            "#   #   #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "多板回路",
+        name_en = "Plate Loop",
+        tier = 3,
+        map = {
+            "#########",
+            "#*#.# @ #",
+            "# $ # $ #",
+            "#.  A a #",
+            "# $ # $ #",
+            "#   #.#.#",
+            "#########",
+        },
+    },
+    {
+        name_zh = "窄门高载",
+        name_en = "Narrow Haul",
+        tier = 3,
+        map = {
+            "#########",
+            "#   #   #",
+            "# $ A   #",
+            "#.  # $ #",
+            "# $.Aa@.#",
+            "#   #   #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "长线总闸",
+        name_en = "Long Haul",
+        tier = 3,
+        map = {
+            "#########",
+            "# $. .$ #",
+            "#       #",
+            "####A####",
+            "#   $@. #",
+            "# .$  a #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "总控室",
+        name_en = "Control Room",
+        tier = 3,
+        map = {
+            "#########",
+            "#.  #   #",
+            "# $aA $ #",
+            "# * # @b#",
+            "# $ B * #",
+            "#  .#  .#",
+            "#########",
+        },
+    },
+}
+
+local SORTING_LEVELS = {
+    {
+        name_zh = "圆点试拣",
+        name_en = "Dot Trial",
+        tier = 1,
+        map = {
+            "#########",
+            "#    X  #",
+            "#       #",
+            "#     x #",
+            "#Xx @oO #",
+            "#       #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "横纹入列",
+        name_en = "Banded Row",
+        tier = 1,
+        map = {
+            "#########",
+            "#       #",
+            "# # # # #",
+            "#       #",
+            "# xo Xx@#",
+            "# X   O #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "双口分拣",
+        name_en = "Twin Bins",
+        tier = 1,
+        map = {
+            "#########",
+            "#    X  #",
+            "#     x@#",
+            "#  #  #O#",
+            "# Xx o  #",
+            "#       #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "错位货架",
+        name_en = "Shifted Bins",
+        tier = 1,
+        map = {
+            "#########",
+            "#       #",
+            "#  #  # #",
+            "# O  x  #",
+            "#@o     #",
+            "#X  x X #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "四格配对",
+        name_en = "Four Pairs",
+        tier = 2,
+        map = {
+            "#########",
+            "##     ##",
+            "# xXX   #",
+            "#   @o  #",
+            "# o x O #",
+            "##O    ##",
+            "#########",
+        },
+    },
+    {
+        name_zh = "同类归位",
+        name_en = "Same Kind",
+        tier = 2,
+        map = {
+            "#########",
+            "## OX  ##",
+            "# x  o@ #",
+            "# Oo    #",
+            "#    x  #",
+            "##   X ##",
+            "#########",
+        },
+    },
+    {
+        name_zh = "交叉分拣",
+        name_en = "Cross Sort",
+        tier = 2,
+        map = {
+            "#########",
+            "##XO   ##",
+            "# x  o@ #",
+            "# x o O #",
+            "#       #",
+            "## X   ##",
+            "#########",
+        },
+    },
+    {
+        name_zh = "双向通道",
+        name_en = "Two Lanes",
+        tier = 2,
+        map = {
+            "#########",
+            "#       #",
+            "#o x@ X #",
+            "#  #xo# #",
+            "#OX     #",
+            "#   O   #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "混流货场",
+        name_en = "Mixed Yard",
+        tier = 3,
+        map = {
+            "#########",
+            "##     ##",
+            "#  x   X#",
+            "#Oo Xox #",
+            "#  Xx@O #",
+            "##     ##",
+            "#########",
+        },
+    },
+    {
+        name_zh = "环形分拣",
+        name_en = "Ring Sort",
+        tier = 3,
+        map = {
+            "#########",
+            "#   @  X#",
+            "#x #x # #",
+            "# o#  # #",
+            "#X #  # #",
+            "#O      #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "错位目标",
+        name_en = "Wrong Bin",
+        tier = 3,
+        map = {
+            "#########",
+            "# #     #",
+            "#O @    #",
+            "# #x# # #",
+            "# o  x  #",
+            "# #X X  #",
+            "#########",
+        },
+    },
+    {
+        name_zh = "最终分拣",
+        name_en = "Final Sort",
+        tier = 3,
+        map = {
+            "#########",
+            "# O  x@X#",
+            "#  #x # #",
+            "#  #  #o#",
+            "# o#X # #",
+            "#      O#",
+            "#########",
+        },
+    },
+}
+
 local SERIES = {
     warehouse = {
         id = "warehouse",
@@ -388,17 +730,49 @@ local SERIES = {
             {name_zh = "高负荷", name_en = "OVERDRIVE"},
         },
         hint_zh = "箱子落到传送带会再送一格，被挡住则停下",
-        hint_en = "Conveyors move a crate one extra tile",
+        hint_en = "Conveyors move crates one more tile",
         levels = FACTORY_LEVELS,
+    },
+    gate = {
+        id = "gate",
+        name_zh = "闸门系列",
+        name_en = "GATE PACK",
+        short_zh = "闸门",
+        short_en = "GATE",
+        subtitle = "SOKOBAN  /  GATE",
+        tier_labels = {
+            {name_zh = "单闸", name_en = "SINGLE"},
+            {name_zh = "联锁", name_en = "INTERLOCK"},
+            {name_zh = "总控", name_en = "CONTROL"},
+        },
+        hint_zh = "箱子压住压力板会打开同标记闸门",
+        hint_en = "Crate on plate opens matching gate",
+        levels = GATE_LEVELS,
+    },
+    sorting = {
+        id = "sorting",
+        name_zh = "分拣系列",
+        name_en = "SORTING PACK",
+        short_zh = "分拣",
+        short_en = "SORTING",
+        subtitle = "SOKOBAN  /  SORTING",
+        tier_labels = {
+            {name_zh = "初拣", name_en = "SORT"},
+            {name_zh = "配对", name_en = "PAIR"},
+            {name_zh = "混流", name_en = "MIXED"},
+        },
+        hint_zh = "圆点箱进圆点目标，横纹箱进横纹目标",
+        hint_en = "Round to round, banded to banded",
+        levels = SORTING_LEVELS,
     },
 }
 
-local SERIES_ORDER = {"warehouse", "factory"}
+local SERIES_ORDER = {"warehouse", "factory", "gate", "sorting"}
 local active_series_id = "warehouse"
 local active_series = SERIES[active_series_id]
 local LEVELS = active_series.levels
 local LEVEL_COUNT = #LEVELS
-local SAVE_VERSION = 3
+local SAVE_VERSION = 4
 local parsed_levels = {}
 local series_states = {}
 local records = {}
@@ -410,6 +784,10 @@ local grid_width = 0
 local grid_height = 0
 local terrain = {}
 local conveyors = {}
+local target_kinds = {}
+local plates = {}
+local gates = {}
+local plate_lists = {}
 local initial_player = 0
 local initial_crates = {}
 local player = 0
@@ -498,10 +876,31 @@ local function parse_level(definition)
     local width = #rows[1]
     local cells = {}
     local level_conveyors = {}
+    local level_plates = {}
+    local level_gates = {}
+    local level_targets = {}
     local start_crates = {}
     local start_player = nil
     local targets = 0
     local boxes = 0
+    local target_counts = {0, 0, 0}
+    local crate_counts = {0, 0, 0}
+
+    local function add_target(index, kind)
+        level_targets[index] = kind
+        target_counts[kind] = target_counts[kind] + 1
+        targets = targets + 1
+    end
+
+    local function add_crate(index, kind)
+        if start_crates[index] then
+            return false
+        end
+        start_crates[index] = kind
+        crate_counts[kind] = crate_counts[kind] + 1
+        boxes = boxes + 1
+        return true
+    end
 
     for row = 1, #rows do
         local line = rows[row]
@@ -516,7 +915,13 @@ local function parse_level(definition)
                 value = 1
             elseif symbol == "." or symbol == "*" or symbol == "+" then
                 value = 2
-                targets = targets + 1
+                add_target(index, 1)
+            elseif symbol == "O" then
+                value = 2
+                add_target(index, 2)
+            elseif symbol == "X" then
+                value = 2
+                add_target(index, 3)
             elseif symbol == "^" then
                 level_conveyors[index] = "up"
             elseif symbol == "v" then
@@ -525,6 +930,14 @@ local function parse_level(definition)
                 level_conveyors[index] = "left"
             elseif symbol == ">" then
                 level_conveyors[index] = "right"
+            elseif symbol == "a" then
+                level_plates[index] = 1
+            elseif symbol == "b" then
+                level_plates[index] = 2
+            elseif symbol == "A" then
+                level_gates[index] = 1
+            elseif symbol == "B" then
+                level_gates[index] = 2
             end
             cells[index] = value
 
@@ -535,11 +948,17 @@ local function parse_level(definition)
                 start_player = index
             end
             if symbol == "$" or symbol == "*" then
-                if start_crates[index] then
+                if not add_crate(index, 1) then
                     return nil
                 end
-                start_crates[index] = true
-                boxes = boxes + 1
+            elseif symbol == "o" then
+                if not add_crate(index, 2) then
+                    return nil
+                end
+            elseif symbol == "x" then
+                if not add_crate(index, 3) then
+                    return nil
+                end
             end
         end
     end
@@ -547,6 +966,35 @@ local function parse_level(definition)
     if not start_player or boxes == 0 or targets ~= boxes then
         return nil
     end
+    for kind = 1, 3 do
+        if target_counts[kind] ~= crate_counts[kind] then
+            return nil
+        end
+    end
+
+    local gate_groups = {}
+    for _, group in pairs(level_gates) do
+        gate_groups[group] = true
+    end
+    local level_plate_lists = {}
+    for index, group in pairs(level_plates) do
+        if not level_plate_lists[group] then
+            level_plate_lists[group] = {}
+        end
+        level_plate_lists[group][#level_plate_lists[group] + 1] = index
+    end
+    for group, list in pairs(level_plate_lists) do
+        table.sort(list)
+        if not gate_groups[group] then
+            return nil
+        end
+    end
+    for group in pairs(gate_groups) do
+        if not level_plate_lists[group] or #level_plate_lists[group] == 0 then
+            return nil
+        end
+    end
+
     return {
         width = width,
         height = #rows,
@@ -556,6 +1004,11 @@ local function parse_level(definition)
         targets = targets,
         boxes = boxes,
         conveyors = level_conveyors,
+        target_kinds = level_targets,
+        crate_counts = crate_counts,
+        plates = level_plates,
+        gates = level_gates,
+        plate_lists = level_plate_lists,
     }
 end
 
@@ -597,6 +1050,10 @@ local function reset_state()
     grid_height = parsed.height
     terrain = clone_map(parsed.cells)
     conveyors = clone_map(parsed.conveyors)
+    target_kinds = clone_map(parsed.target_kinds)
+    plates = clone_map(parsed.plates)
+    gates = clone_map(parsed.gates)
+    plate_lists = parsed.plate_lists
     initial_player = parsed.player
     initial_crates = clone_map(parsed.crates)
     player = initial_player
@@ -610,10 +1067,12 @@ local function reset_state()
     actions_since_full = 0
 end
 
-local function crate_list_from(crate_map)
+local function crate_list_from(crate_map, kind)
     local list = {}
-    for index in pairs(crate_map) do
-        list[#list + 1] = index
+    for index, crate_kind in pairs(crate_map) do
+        if crate_kind == kind then
+            list[#list + 1] = index
+        end
     end
     table.sort(list)
     return list
@@ -621,8 +1080,8 @@ end
 
 local function solved_count_for(parsed, crate_map)
     local count = 0
-    for index in pairs(crate_map) do
-        if parsed.cells[index] == 2 then
+    for index, kind in pairs(crate_map) do
+        if parsed.target_kinds[index] == kind then
             count = count + 1
         end
     end
@@ -631,8 +1090,8 @@ end
 
 local function solved_count()
     local count = 0
-    for index in pairs(crates) do
-        if terrain[index] == 2 then
+    for index, kind in pairs(crates) do
+        if target_kinds[index] == kind then
             count = count + 1
         end
     end
@@ -641,6 +1100,37 @@ end
 
 local function is_solved()
     return solved_count() == crate_count
+end
+
+local function gate_group_pressed(group, crate_map)
+    local list = plate_lists[group]
+    if not list then
+        return false
+    end
+    for index = 1, #list do
+        if crate_map[list[index]] then
+            return true
+        end
+    end
+    return false
+end
+
+local function gate_open_for(index, group, crate_map, player_index)
+    if crate_map[index] or player_index == index then
+        return true
+    end
+    return gate_group_pressed(group, crate_map)
+end
+
+local function entry_blocked(index, crate_map, player_index)
+    if terrain[index] == 1 then
+        return true
+    end
+    local group = gates[index]
+    if group and not gate_open_for(index, group, crate_map, player_index) then
+        return true
+    end
+    return false
 end
 
 local function validate_state(parsed, saved)
@@ -656,23 +1146,41 @@ local function validate_state(parsed, saved)
         or parsed.cells[saved_player] == 1 then
         return nil
     end
-    if type(saved.crates) ~= "table" or #saved.crates ~= parsed.boxes then
-        return nil
+    local next_crates = {}
+    local kind_counts = {0, 0, 0}
+    local function take_crates(source, kind)
+        if source == nil then
+            return true
+        end
+        if type(source) ~= "table" then
+            return false
+        end
+        for index = 1, #source do
+            local crate_index = tonumber(source[index])
+            if not crate_index
+                or crate_index ~= math.floor(crate_index)
+                or crate_index < 1
+                or crate_index > cell_count
+                or parsed.cells[crate_index] == 1
+                or crate_index == saved_player
+                or next_crates[crate_index] then
+                return false
+            end
+            next_crates[crate_index] = kind
+            kind_counts[kind] = kind_counts[kind] + 1
+        end
+        return true
     end
 
-    local next_crates = {}
-    for index = 1, #saved.crates do
-        local crate_index = tonumber(saved.crates[index])
-        if not crate_index
-            or crate_index ~= math.floor(crate_index)
-            or crate_index < 1
-            or crate_index > cell_count
-            or parsed.cells[crate_index] == 1
-            or crate_index == saved_player
-            or next_crates[crate_index] then
+    if not take_crates(saved.crates, 1)
+        or not take_crates(saved.round, 2)
+        or not take_crates(saved.stripe, 3) then
+        return nil
+    end
+    for kind = 1, 3 do
+        if kind_counts[kind] ~= parsed.crate_counts[kind] then
             return nil
         end
-        next_crates[crate_index] = true
     end
 
     return {
@@ -808,7 +1316,9 @@ local function serialize_record(record)
     if record.state then
         saved.state = {
             player = record.state.player,
-            crates = crate_list_from(record.state.crates),
+            crates = crate_list_from(record.state.crates, 1),
+            round = crate_list_from(record.state.crates, 2),
+            stripe = crate_list_from(record.state.crates, 3),
             moves = record.state.moves,
             pushes = record.state.pushes,
         }
@@ -1568,17 +2078,23 @@ local function layout_series_landscape()
     ui.divider_y = 103
     ui.divider_left = 32
     ui.divider_right = W - 32
-    local gap = 20
+    local gap = 16
     local content_top = 118
     local content_bottom = H - 40
-    local card_width = math.floor((W - 32 - 30 - gap) / 2)
-    local card_height = content_bottom - content_top
+    local columns = 2
+    local rows = math.ceil(#SERIES_ORDER / columns)
+    local card_width = math.floor((W - 32 - 30 - gap * (columns - 1)) / columns)
+    local card_height = math.floor(
+        (content_bottom - content_top - gap * (rows - 1)) / rows
+    )
     ui.series_cards = {}
     for index, series_id in ipairs(SERIES_ORDER) do
+        local column = (index - 1) % columns
+        local row = math.floor((index - 1) / columns)
         ui.series_cards[index] = {
             id = series_id,
-            x = 32 + (index - 1) * (card_width + gap),
-            y = content_top,
+            x = 32 + column * (card_width + gap),
+            y = content_top + row * (card_height + gap),
             w = card_width,
             h = card_height,
         }
@@ -1618,7 +2134,10 @@ local function layout_series_portrait()
     local gap = 16
     local content_top = 204
     local content_bottom = H - 48
-    local card_height = math.floor((content_bottom - content_top - gap) / 2)
+    local count = #SERIES_ORDER
+    local card_height = math.floor(
+        (content_bottom - content_top - gap * (count - 1)) / count
+    )
     ui.series_cards = {}
     for index, series_id in ipairs(SERIES_ORDER) do
         ui.series_cards[index] = {
@@ -2041,9 +2560,138 @@ local function draw_wall_tile(x, y, size)
     )
 end
 
-local function draw_target(x, y, size)
+local function draw_gate_mark(center_x, center_y, group, radius, color)
+    if group == 2 then
+        local stroke = math.max(3, math.floor(radius * 0.42))
+        gfx.line(center_x, center_y - radius, center_x + radius, center_y, stroke, color)
+        gfx.line(center_x + radius, center_y, center_x, center_y + radius, stroke, color)
+        gfx.line(center_x, center_y + radius, center_x - radius, center_y, stroke, color)
+        gfx.line(center_x - radius, center_y, center_x, center_y - radius, stroke, color)
+    else
+        gfx.circle(center_x, center_y, math.max(3, math.floor(radius * 0.72)), color)
+    end
+end
+
+local function draw_pressure_plate(x, y, size, group, pressed)
+    local pad = math.max(2, math.floor(size * 0.04))
+    local plate_size = size - pad * 2
+    local radius = math.max(4, math.floor(size * 0.10))
+    gfx.rrect(
+        x + pad,
+        y + pad,
+        plate_size,
+        plate_size,
+        radius,
+        pressed and G.LINE or G.SURFACE
+    )
+    gfx.ring(
+        x + pad,
+        y + pad,
+        plate_size,
+        plate_size,
+        radius,
+        math.max(3, math.floor(size * 0.06)),
+        pressed and G.INK or G.MUTED
+    )
+    draw_gate_mark(
+        x + math.floor(size / 2),
+        y + math.floor(size / 2),
+        group,
+        math.floor(size * 0.18),
+        pressed and G.PAPER or G.INK
+    )
+end
+
+local function draw_gate(x, y, size, group, is_open)
+    local pad = math.max(4, math.floor(size * 0.12))
+    local gate_size = size - pad * 2
+    local radius = math.max(4, math.floor(size * 0.10))
     local center_x = x + math.floor(size / 2)
     local center_y = y + math.floor(size / 2)
+    if is_open then
+        local post_inset = math.max(2, math.floor(size * 0.05))
+        local post_width = math.max(3, math.floor(size * 0.08))
+        local post_height = math.floor(size * 0.58)
+        local post_y = y + math.floor((size - post_height) / 2)
+        gfx.fill(x + post_inset, post_y, post_width, post_height, G.LINE)
+        gfx.fill(
+            x + size - post_inset - post_width,
+            post_y,
+            post_width,
+            post_height,
+            G.LINE
+        )
+        draw_gate_mark(
+            center_x,
+            center_y,
+            group,
+            math.floor(size * 0.17),
+            G.LINE
+        )
+    else
+        gfx.rrect(
+            x + pad,
+            y + pad,
+            gate_size,
+            gate_size,
+            radius,
+            G.MUTED
+        )
+        gfx.ring(
+            x + pad,
+            y + pad,
+            gate_size,
+            gate_size,
+            radius,
+            math.max(3, math.floor(size * 0.06)),
+            G.INK
+        )
+        draw_gate_mark(
+            center_x,
+            center_y,
+            group,
+            math.floor(size * 0.18),
+            G.PAPER
+        )
+    end
+end
+
+local function draw_target(x, y, size, kind)
+    local center_x = x + math.floor(size / 2)
+    local center_y = y + math.floor(size / 2)
+    if kind == 2 then
+        local radius = math.floor(size * 0.29)
+        local stroke = math.max(3, math.floor(size * 0.065))
+        gfx.circle(center_x, center_y, radius, G.MUTED)
+        gfx.circle(
+            center_x,
+            center_y,
+            math.max(2, radius - stroke * 2),
+            G.PAPER
+        )
+        gfx.circle(
+            center_x,
+            center_y,
+            math.max(3, math.floor(size * 0.09)),
+            G.LINE
+        )
+        return
+    end
+    if kind == 3 then
+        local pad = math.max(6, math.floor(size * 0.18))
+        local frame = size - pad * 2
+        local stroke = math.max(3, math.floor(size * 0.065))
+        gfx.ring(x + pad, y + pad, frame, frame, 6, stroke, G.MUTED)
+        local bar_width = math.max(8, math.floor(frame * 0.62))
+        local bar_height = math.max(3, math.floor(size * 0.06))
+        local bar_x = x + math.floor((size - bar_width) / 2)
+        local bar_y = y + math.floor(size * 0.35)
+        local step = math.max(bar_height + 3, math.floor(size * 0.105))
+        gfx.fill(bar_x, bar_y, bar_width, bar_height, G.LINE)
+        gfx.fill(bar_x, bar_y + step, bar_width, bar_height, G.LINE)
+        gfx.fill(bar_x, bar_y + step * 2, bar_width, bar_height, G.LINE)
+        return
+    end
     local radius = math.floor(size * 0.30)
     local stroke = math.max(3, math.floor(size * 0.0625))
     local inner = math.max(8, math.floor(size * 0.19))
@@ -2065,7 +2713,7 @@ local function draw_target(x, y, size)
     gfx.fill(x + math.floor(size * 0.44), y + size - math.floor(size * 0.125) - tick, tick * 2, tick, G.LINE)
 end
 
-local function draw_crate(x, y, size, settled)
+local function draw_crate(x, y, size, settled, kind)
     local inset = math.floor(size * 0.11)
     local box_x = x + inset
     local box_y = y + inset
@@ -2099,22 +2747,45 @@ local function draw_crate(x, y, size, settled)
     gfx.ring(box_x, box_y, box_size, box_size, 3, outline, G.INK)
     gfx.rrect(inner_x, inner_y, inner_size, inner_size, 3, inner_fill)
     gfx.ring(inner_x, inner_y, inner_size, inner_size, 3, beam, beam_color)
-    gfx.line(
-        inner_x + 5,
-        inner_y + 5,
-        inner_x + inner_size - 5,
-        inner_y + inner_size - 5,
-        beam,
-        beam_color
-    )
-    gfx.line(
-        inner_x + inner_size - 5,
-        inner_y + 5,
-        inner_x + 5,
-        inner_y + inner_size - 5,
-        beam,
-        beam_color
-    )
+    if kind == 2 then
+        local center_x = inner_x + math.floor(inner_size / 2)
+        local center_y = inner_y + math.floor(inner_size / 2)
+        local radius = math.max(4, math.floor(inner_size * 0.30))
+        gfx.circle(center_x, center_y, radius, beam_color)
+        gfx.circle(
+            center_x,
+            center_y,
+            math.max(2, math.floor(radius * 0.42)),
+            inner_fill
+        )
+    elseif kind == 3 then
+        local bar_width = math.max(6, inner_size - 10)
+        local bar_height = math.max(2, math.floor(inner_size * 0.12))
+        local step = math.max(bar_height + 2, math.floor(inner_size * 0.22))
+        local stack_height = bar_height + step * 2
+        local bar_x = inner_x + math.floor((inner_size - bar_width) / 2)
+        local bar_y = inner_y + math.max(2, math.floor((inner_size - stack_height) / 2))
+        gfx.fill(bar_x, bar_y, bar_width, bar_height, beam_color)
+        gfx.fill(bar_x, bar_y + step, bar_width, bar_height, beam_color)
+        gfx.fill(bar_x, bar_y + step * 2, bar_width, bar_height, beam_color)
+    else
+        gfx.line(
+            inner_x + 5,
+            inner_y + 5,
+            inner_x + inner_size - 5,
+            inner_y + inner_size - 5,
+            beam,
+            beam_color
+        )
+        gfx.line(
+            inner_x + inner_size - 5,
+            inner_y + 5,
+            inner_x + 5,
+            inner_y + inner_size - 5,
+            beam,
+            beam_color
+        )
+    end
     gfx.fill(box_x + 3, box_y + 3, nail, nail, nail_color)
     gfx.fill(box_x + box_size - 3 - nail, box_y + 3, nail, nail, nail_color)
     gfx.fill(box_x + 3, box_y + box_size - 3 - nail, nail, nail, nail_color)
@@ -2178,10 +2849,37 @@ local function draw_board()
                     draw_conveyor_tile(x, y, cell, conveyor_direction)
                 end
                 if tile == 2 then
-                    draw_target(x, y, cell)
+                    draw_target(x, y, cell, target_kinds[index])
+                end
+                local plate_group = plates[index]
+                if plate_group then
+                    draw_pressure_plate(
+                        x,
+                        y,
+                        cell,
+                        plate_group,
+                        crates[index] ~= nil
+                    )
+                end
+                local gate_group = gates[index]
+                if gate_group then
+                    draw_gate(
+                        x,
+                        y,
+                        cell,
+                        gate_group,
+                        gate_open_for(index, gate_group, crates, player)
+                    )
                 end
                 if crates[index] then
-                    draw_crate(x, y, cell, tile == 2)
+                    local crate_kind = crates[index]
+                    draw_crate(
+                        x,
+                        y,
+                        cell,
+                        tile == 2 and target_kinds[index] == crate_kind,
+                        crate_kind
+                    )
                 end
                 if player == index then
                     draw_player(x, y, cell)
@@ -2951,86 +3649,134 @@ local function draw_series_header()
     gfx.line(ui.divider_left, ui.divider_y, ui.divider_right, ui.divider_y, 4, G.INK)
 end
 
+local function draw_series_icon(series_id, x, y, size)
+    local gap = math.max(5, math.floor(size * 0.08))
+    local tile_size = math.floor((size - gap) / 2)
+    local tile_y = y + math.floor((size - tile_size) / 2)
+    if series_id == "warehouse" then
+        draw_floor_tile(x, y, size)
+        draw_target(x, y, size, 1)
+        draw_crate(x, y, size, true)
+    elseif series_id == "factory" then
+        draw_conveyor_tile(x, tile_y, tile_size, "right")
+        draw_floor_tile(x + tile_size + gap, tile_y, tile_size)
+        draw_crate(x + tile_size + gap, tile_y, tile_size, false)
+    elseif series_id == "gate" then
+        draw_floor_tile(x, tile_y, tile_size)
+        draw_pressure_plate(x, tile_y, tile_size, 1, true)
+        draw_floor_tile(x + tile_size + gap, tile_y, tile_size)
+        draw_gate(x + tile_size + gap, tile_y, tile_size, 1, false)
+    else
+        draw_floor_tile(x, tile_y, tile_size)
+        draw_crate(x, tile_y, tile_size, false, 2)
+        draw_floor_tile(x + tile_size + gap, tile_y, tile_size)
+        draw_crate(x + tile_size + gap, tile_y, tile_size, false, 3)
+    end
+end
+
 local function draw_series_card(box, series_id, highlighted)
     local series = SERIES[series_id]
     local count = #series.levels
     local completed = series_completed_count(series_id)
     local best = series_best_total(series_id)
     local has_progress = series_has_progress(series_id)
-    local compact = box.h < 500
+    local compact = box.h < 240
     local fill = highlighted and G.SURFACE or G.PAPER
-    draw_card(box, 16, fill, G.INK, 4)
+    draw_card(box, 14, fill, G.INK, 4)
+
+    local icon_size = compact and 80 or 88
+    local icon_x = box.x + 18
+    local icon_y = box.y + math.floor((box.h - icon_size) / 2)
+    draw_series_icon(series_id, icon_x, icon_y, icon_size)
+
+    local middle_x = box.x + 126
+    local right_width = 150
+    local right_x = box.x + box.w - 18 - right_width
+    local middle_width = right_x - middle_x - 12
+    local top = box.y + (compact and 10 or 15)
 
     if highlighted then
         gfx.text(
-            box.x + 28,
-            box.y + 18,
+            middle_x,
+            top,
             L("当前系列", "CURRENT SERIES"),
-            16,
+            12,
             true,
             G.MUTED,
             0,
-            box.w - 56
+            middle_width
         )
     elseif has_progress then
         gfx.text(
-            box.x + 28,
-            box.y + 18,
+            middle_x,
+            top,
             L("已有进度", "IN PROGRESS"),
-            16,
+            12,
             true,
             G.MUTED,
             0,
-            box.w - 56
+            middle_width
         )
     else
-        gfx.rrect(box.x + 28, box.y + 14, 86, 26, 13, G.INK)
-        gfx.ring(box.x + 28, box.y + 14, 86, 26, 13, 2, G.INK)
+        gfx.rrect(middle_x, top - 2, 68, 20, 10, G.INK)
+        gfx.ring(middle_x, top - 2, 68, 20, 10, 2, G.INK)
         gfx.text(
-            box.x + 71,
-            box.y + 18,
+            middle_x + 34,
+            top + 1,
             L("新系列", "NEW"),
-            15,
+            12,
             true,
             G.PAPER,
             1,
-            76
+            58
         )
     end
 
+    local title_size = is_zh and 28 or 22
     gfx.text(
-        box.x + 28,
-        box.y + 44,
+        middle_x,
+        top + 16,
         L(series.name_zh, series.name_en),
-        42,
+        title_size,
         true,
         G.INK,
         0,
-        box.w - 56
+        middle_width
     )
     local subtitle = is_zh
         and (series.name_en .. "  ·  " .. tostring(count) .. " 关")
         or (series.name_en .. "  ·  " .. tostring(count) .. " LEVELS")
     gfx.text(
-        box.x + 28,
-        box.y + 98,
+        middle_x,
+        top + 50,
         subtitle,
-        17,
+        12,
         true,
         G.MUTED,
         0,
-        box.w - 56
+        middle_width
     )
     gfx.text(
-        box.x + 28,
-        box.y + 126,
+        middle_x,
+        top + 67,
         series_tier_summary(series),
-        18,
+        13,
         true,
         G.INK,
         0,
-        box.w - 56
+        middle_width
     )
+    gfx.text(
+        middle_x,
+        top + 85,
+        L(series.hint_zh, series.hint_en),
+        12,
+        false,
+        G.MUTED,
+        0,
+        middle_width
+    )
+
     local progress_text
     if completed == 0 and not has_progress then
         progress_text = L("尚未开始", "NOT STARTED")
@@ -3046,92 +3792,81 @@ local function draw_series_card(box, series_id, highlighted)
         )
     end
     gfx.text(
-        box.x + 28,
-        box.y + 168,
+        middle_x,
+        top + 105,
         progress_text,
-        22,
+        15,
         true,
         G.INK,
         0,
-        box.w - 56
+        middle_width
     )
 
-    local pip_size = 26
-    local pip_gap = 10
+    local pip_size = compact and 18 or 15
+    local pip_gap = compact and 5 or 4
+    local pip_y = top + 130
     for index = 1, count do
-        local pip_x = box.x + 28 + (index - 1) * (pip_size + pip_gap)
+        local pip_x = middle_x + (index - 1) * (pip_size + pip_gap)
         if index <= completed then
-            draw_check_badge(pip_x, box.y + 204, pip_size, G.PAPER, G.INK, G.INK)
+            draw_check_badge(pip_x, pip_y, pip_size, G.PAPER, G.INK, G.INK)
         else
-            gfx.rrect(pip_x, box.y + 204, pip_size, pip_size, 6, G.PAPER)
-            gfx.ring(pip_x, box.y + 204, pip_size, pip_size, 6, 3, G.INK)
+            gfx.rrect(pip_x, pip_y, pip_size, pip_size, 4, G.PAPER)
+            gfx.ring(pip_x, pip_y, pip_size, pip_size, 4, 2, G.INK)
         end
     end
     gfx.text(
-        box.x + 28,
-        box.y + 248,
+        middle_x,
+        top + 155,
         best > 0
             and L(
                 "最佳合计  " .. tostring(best) .. " 步",
                 "BEST TOTAL  " .. tostring(best) .. " moves"
             )
             or L("最佳合计  --", "BEST TOTAL  --"),
-        19,
+        12,
         true,
         G.MUTED,
         0,
-        box.w - 56
+        middle_width
     )
-
-    local tile_size = compact and 84 or 104
-    local tile_top = box.y + (compact and 278 or 306)
-    local tile_left = box.x + 28
-    if series_id == "warehouse" then
-        draw_floor_tile(tile_left, tile_top, tile_size)
-        draw_target(tile_left, tile_top, tile_size)
-        draw_crate(tile_left, tile_top, tile_size, true)
-    else
-        draw_conveyor_tile(tile_left, tile_top, tile_size, "right")
-        draw_crate(tile_left + tile_size + 12, tile_top, tile_size, false)
-    end
 
     local percent = math.floor(completed * 100 / count + 0.5)
     gfx.text(
-        box.x + 330,
-        tile_top + (compact and 4 or 14),
+        right_x,
+        top + 2,
         tostring(percent) .. "%",
-        compact and 50 or 58,
+        38,
         true,
         G.INK,
         0,
-        box.w - 358
+        right_width
     )
     gfx.text(
-        box.x + 332,
-        tile_top + (compact and 66 or 86),
+        right_x,
+        top + 48,
         L("完成度", "COMPLETE"),
-        compact and 17 or 18,
+        12,
         true,
         G.MUTED,
         0,
-        box.w - 360
+        right_width
     )
 
     local action
     if highlighted then
-        action = L("进入 " .. series.name_zh, "Enter " .. series.name_en)
+        action = L("进入 " .. series.name_zh, "Enter")
     elseif has_progress then
-        action = L("进入 " .. series.name_zh, "Open " .. series.name_en)
+        action = L("进入 " .. series.name_zh, "Open")
     else
-        action = L("开始 " .. series.name_zh, "Start " .. series.name_en)
+        action = L("开始 " .. series.name_zh, "Start")
     end
     local button = {
-        x = box.x + 28,
-        y = box.y + box.h - 78,
-        w = box.w - 56,
-        h = 60,
+        x = right_x,
+        y = box.y + box.h - 56,
+        w = right_width,
+        h = 42,
     }
-    draw_pill_button(button, action, not highlighted, false, 24)
+    draw_pill_button(button, action, not highlighted, false, 17)
 end
 
 local function draw_series_footer()
@@ -3293,8 +4028,14 @@ local function board_change_rect(before, after)
     local max_x
     local max_y
     for index = 1, grid_width * grid_height do
-        if occupant(index, before.crates, before.player)
-            ~= occupant(index, after.crates, after.player) then
+        local changed = occupant(index, before.crates, before.player)
+            ~= occupant(index, after.crates, after.player)
+        local group = gates[index]
+        if not changed and group then
+            changed = gate_open_for(index, group, before.crates, before.player)
+                ~= gate_open_for(index, group, after.crates, after.player)
+        end
+        if changed then
             local row, column = position_of(index)
             local x = ui.grid.x + (column - 1) * (cell + tile_gap)
             local y = ui.grid.y + (row - 1) * (cell + tile_gap)
@@ -3329,12 +4070,14 @@ local function move_player(direction)
         return false
     end
     local next_index = index_of(next_row, next_column)
-    if terrain[next_index] == 1 then
+    if entry_blocked(next_index, crates, player) then
         return false
     end
 
     local crate_destination = nil
+    local moved_crate = nil
     if crates[next_index] then
+        moved_crate = crates[next_index]
         local beyond_row = next_row + row_delta
         local beyond_column = next_column + column_delta
         if beyond_row < 1 or beyond_row > grid_height
@@ -3342,7 +4085,7 @@ local function move_player(direction)
             return false
         end
         local beyond_index = index_of(beyond_row, beyond_column)
-        if terrain[beyond_index] == 1 or crates[beyond_index] then
+        if entry_blocked(beyond_index, crates, player) or crates[beyond_index] then
             return false
         end
         crate_destination = beyond_index
@@ -3355,7 +4098,7 @@ local function move_player(direction)
             if slide_row >= 1 and slide_row <= grid_height
                 and slide_column >= 1 and slide_column <= grid_width then
                 local slide_index = index_of(slide_row, slide_column)
-                if terrain[slide_index] ~= 1
+                if not entry_blocked(slide_index, crates, player)
                     and not crates[slide_index]
                     and slide_index ~= next_index then
                     crate_destination = slide_index
@@ -3377,7 +4120,7 @@ local function move_player(direction)
 
     if crate_destination then
         crates[next_index] = nil
-        crates[crate_destination] = true
+        crates[crate_destination] = moved_crate
         pushes = pushes + 1
     end
     player = next_index
