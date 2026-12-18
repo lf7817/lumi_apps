@@ -156,6 +156,7 @@ bun run dev
 
 - 每个页面实例启动独立 Lua VM 和虚拟文件系统，多人或多标签页访问不会共享运行时状态
 - 应用存档按标签页会话写入 IndexedDB，刷新后恢复；清空操作只影响当前标签页
+- 侧栏品牌区提供 GitHub 仓库入口（`lf7817/lumi_apps`），在新标签页打开源码页面
 - 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.zip`，可直接在 GitHub Pages、Vercel 等静态托管平台下载
 - 下载包解压到 TF 卡 `/sdcard/apps/` 即可得到 `/sdcard/apps/<应用ID>/main.lua` 等文件；运行数据目录 `data/` 不会打包
 - 支持触摸回退与反向系统手势、软键、横竖屏、定时器、声音、`ui.input`、`fs`/`kv`/`json`/`crypto`/`alarm`
