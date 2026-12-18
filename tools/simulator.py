@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import io
 import json
 import mimetypes
 import os
@@ -14,6 +15,7 @@ import threading
 import time
 import traceback
 import webbrowser
+import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -125,6 +127,27 @@ def public_app(app):
         "has_icon": app["icon_file"] is not None,
         "manifest_error": app["manifest_error"],
     }
+
+
+def build_app_archive(app_dir, app_id):
+    root = Path(app_dir)
+    files = []
+    for candidate in root.rglob("*"):
+        if candidate.is_symlink() or not candidate.is_file():
+            continue
+        relative = candidate.relative_to(root)
+        if relative.parts[0] == "data":
+            continue
+        if any(part.startswith(".") for part in relative.parts):
+            continue
+        files.append((relative.as_posix(), candidate))
+    files.sort(key=lambda item: item[0])
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for relative, candidate in files:
+            archive.write(candidate, f"{app_id}/{relative}")
+    return buffer.getvalue()
 
 
 def find_lua_interpreter(explicit=None):
@@ -660,6 +683,12 @@ class SimulatorManager:
             return None
         return app["icon_file"]
 
+    def app_path(self, app_id):
+        app = self._find_app(app_id)
+        if not app:
+            return None
+        return app["path"]
+
     def launch(self, app_id, width=DEFAULT_WIDTH, height=DEFAULT_HEIGHT):
         app = self._find_app(app_id)
         if not app:
@@ -871,7 +900,7 @@ def make_handler(manager, ui_dir, verbose=False):
     }
 
     class SimulatorHandler(BaseHTTPRequestHandler):
-        server_version = "LumiSimulator/1.0"
+        server_version = "LumiLuaSimulator/1.0"
 
         def log_message(self, fmt, *args):
             if verbose:
@@ -970,6 +999,38 @@ def make_handler(manager, ui_dir, verbose=False):
                 self.send_file_bytes(icon_file, content_type)
                 return
 
+            if path.startswith("/api/download/"):
+                app_id = path[len("/api/download/") :]
+                app_dir = manager.app_path(app_id)
+                if not app_dir:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                try:
+                    data = build_app_archive(app_dir, app_id)
+                except OSError:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", app_id).strip("._")
+                if not safe_name:
+                    safe_name = "app"
+                encoded_name = quote(f"{app_id}.zip", safe="")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header(
+                    "Content-Disposition",
+                    f'attachment; filename="{safe_name}.zip"; '
+                    f"filename*=UTF-8''{encoded_name}",
+                )
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                try:
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+
             if path == "/api/health":
                 self.send_json(HTTPStatus.OK, {"ok": True})
                 return
@@ -1033,7 +1094,7 @@ def make_handler(manager, ui_dir, verbose=False):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Lumi for Pico Lua 应用本地模拟器",
+        description="Lumi Lua 模拟器：Lumi for Pico Lua 应用本地预览",
     )
     parser.add_argument("--app", help="启动时打开的应用 ID")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址，默认 127.0.0.1")

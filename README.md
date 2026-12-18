@@ -16,11 +16,13 @@
 
 ## 应用列表
 
-| 应用 | 状态 | 说明 |
-| --- | --- | --- |
-| [`2048`](apps/2048/) | 可用 | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
+| 应用 | 状态 | 下载 | 说明 |
+| --- | --- | --- | --- |
+| [`2048`](apps/2048/) | 可用 | [ZIP](https://lf7817.github.io/lumi_apps/downloads/2048.zip) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
 
 每个 `apps/<应用ID>/` 目录就是一个可独立复制到 TF 卡的应用；新增应用时沿用相同结构即可。
+
+下载包顶层已包含应用 ID 目录（例如 `2048/main.lua`），解压到 TF 卡的 `apps/` 目录即可；压缩包不包含运行时 `data/` 与隐藏文件。
 
 ## 仓库结构
 
@@ -37,6 +39,7 @@ lumi_apps/
     simulator.py          # 本地预览服务器
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
     simulator_ui/         # 浏览器预览界面
+    simulator_web/        # Bun + TypeScript 静态网页模拟器
     unpack_lmc.py         # 内置 LMC1 Lua 应用解包工具
 ```
 
@@ -44,7 +47,8 @@ lumi_apps/
 | --- | --- |
 | [`apps/`](apps/) | 应用集合；每个子目录是一个 Lua 应用，目录名即应用 ID |
 | [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网、LMC1 等 |
-| [`tools/simulator.py`](tools/simulator.py) | 本地 Lua 预览器：用真实 Lua 运行时驱动浏览器设备壳，可模拟触摸、手势、横竖屏、存档和自动重载 |
+| [`tools/simulator.py`](tools/simulator.py) | 本地 Lua 预览器：用真实 Lua 运行时驱动浏览器设备壳，可模拟触摸、手势、横竖屏、存档、自动重载和 ZIP 下载 |
+| [`tools/simulator_web/`](tools/simulator_web/) | 可在浏览器和静态托管平台运行的 TypeScript 模拟器；Lua 5.4 WASM 运行在 Web Worker 中，每个标签页使用独立会话 |
 | [`tools/unpack_lmc.py`](tools/unpack_lmc.py) | 扫描并从固件镜像中解密内置 `LMC1` Lua 源码 |
 
 ## 当前应用：2048
@@ -124,7 +128,7 @@ apps/
 - 固件 7 个内置应用的实现参考
 - `LMC1` 容器格式、解密算法和固件接口附录
 
-### 本地预览（模拟器）
+### 本地预览（Python 模拟器）
 
 不需要每次改完都拷贝到 TF 卡。模拟器直接在电脑上运行 `apps/<应用ID>/main.lua`，并用浏览器模拟 Lumi 的屏幕、触摸、手势、软键和电子墨水刷新：
 
@@ -138,9 +142,43 @@ python3 tools/simulator.py --app 2048
 - 支持 `gfx` 基础绘图、0–255 灰阶、真实 `G` 色值、1.15 倍行高文字排版与局部刷新，以及 `sys` 软键/声音/定时器（含 `sys.tick()` 系统点击音预览）、`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`
 - 鼠标拖动会同时模拟触摸回退和本机的反向系统手势，可在日志中查看回调方向与去重效果
 - 修改 `main.lua` 或 `manifest.json` 后自动重载；应用数据保存在 `.simulator-data/<应用ID>/`，界面中可一键清空
+- 应用面板可下载当前应用的 ZIP（本地接口 `/api/download/<应用ID>`），内容与网页版静态下载包一致
 - 网络模拟为离线状态：`net.request` 返回 `nil, "no_wifi"`，不会访问外网
 
 常用参数：`--no-open` 不自动开浏览器，`--port 8765` 改端口，`--lua /path/to/lua5.4` 指定解释器，`--apps-dir` / `--data-dir` 改目录。中文字体使用系统字体近似真机的寒蝉端黑体，图标细节、刷新耗时、残影和 Wi-Fi 行为仍以真机为准；发布前仍需在设备上做最终验证。
+
+### 浏览器版（Bun + TypeScript）
+
+`tools/simulator_web/` 是独立的静态网页模拟器，不依赖 Python 服务或本机 Lua。它把同一份 `simulator_runtime.lua` 和 `apps/*` 打包为浏览器资源，Lua 5.4 通过 WebAssembly 运行在 Web Worker 中：
+
+```bash
+cd tools/simulator_web
+bun install
+bun run dev
+```
+
+- 每个页面实例都有独立的 Lua 虚拟机、画布和虚拟文件系统；一个访问者的操作不会同步到其他访问者
+- 存档写入当前标签页自己的 IndexedDB 命名空间，刷新后保留；普通新标签页从空存档开始，“清空数据”只清当前标签页
+- 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<应用ID>.zip`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
+- ZIP 保持 TF 卡安装结构（`<应用ID>/main.lua`、`manifest.json`、图标及其他静态文件），排除 `data/` 和隐藏文件，解压到 `/sdcard/apps/` 即可
+- 应用源码和图标在构建时从仓库根目录的 `apps/` 生成；修改应用后需要重新构建或重启开发服务器
+- 支持与本地 Python 版相同的触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input` 和应用退出
+- 联网仍固定为离线模拟；没有本地文件监听和自动重载
+
+常用命令：
+
+```bash
+bun run build
+bun run preview
+bun test
+```
+
+部署静态产物（`tools/simulator_web/dist/`）：
+
+- **Vercel**：导入仓库后将 Root Directory 设为 `tools/simulator_web`，并启用 *Include source files outside of the Root Directory in the Build Step*（构建需要读取仓库根目录的 `apps/` 与 `tools/simulator_runtime.lua`）；[`vercel.json`](tools/simulator_web/vercel.json) 已指定 Bun 安装、Vite 构建和 `dist` 输出目录
+- **GitHub Pages**：在仓库 Settings → Pages 将 Source 设为 GitHub Actions；[`.github/workflows/simulator-pages.yml`](.github/workflows/simulator-pages.yml) 会运行测试、构建并发布
+
+浏览器版使用 wasmoon 提供的 Lua 5.4 WebAssembly 运行时；最终兼容性仍以设备的 Lua 5.4.7 和真机测试为准。原有 `tools/simulator.py` 保持不变，继续用于需要直接调用本机 Lua、监听本地文件变化的开发场景。
 
 ## 解包内置 LMC1 应用
 
@@ -159,7 +197,7 @@ python3 tools/unpack_lmc.py /path/to/lumi_ui_read_pico.bin -o extracted_lua
 - 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自固件 1.0.2 的静态逆向和实机测试。
 - 系统全局静音、音量等设置没有暴露给 Lua，应用只能控制自己主动调用的声音接口。
 - Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。
-- 本地模拟器已对齐 684×1216 / 1216×684 屏幕与逻辑坐标系、34px 系统栏对应用视口的扣减、灰阶色值和字宽/字高规则；中文字体、图标细节、刷新耗时、残影和联网行为仍与真机存在差异，发布前仍需实机验证。
+- 本地与浏览器模拟器已对齐 684×1216 / 1216×684 屏幕与逻辑坐标系、34px 系统栏对应用视口的扣减、灰阶色值和字宽/字高规则；中文字体、图标细节、刷新耗时、残影和联网行为仍与真机存在差异，发布前仍需实机验证。
 - 系统手势在实机上的触发与方向受固件和方向影响；2048 采用系统手势加触摸回退双路径，关键非移动操作仍保留屏幕按钮，发布前需要在真机复核滑动体验。
 - 升级固件后，接口地址或行为可能变化，请重新验证。
 

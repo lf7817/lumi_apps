@@ -61,6 +61,7 @@ lumi_apps/
     simulator.py
     simulator_runtime.lua
     simulator_ui/
+    simulator_web/           # Bun + TypeScript 静态网页模拟器
     unpack_lmc.py
 ```
 
@@ -137,8 +138,33 @@ python3 tools/simulator.py --app 2048
 - `fs` 相对路径、`kv`、`json`、`crypto`、`alarm`、`ui.input`
 - 鼠标/触控拖动同时模拟 `on_touch` 回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
 - 文件保存后自动重载；应用数据位于仓库根目录的 `.simulator-data/<应用ID>/`，不会写入 `apps/*/data/`
+- 应用面板可下载当前应用的安装包（`/api/download/<应用ID>`）；ZIP 顶层是 `<应用ID>/`，不包含 `data/` 和隐藏文件
 
 模拟器不是固件替代品：`net` 固定返回离线状态（`nil, "no_wifi"`），中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟。TeX Lua 为 Lua 5.3，生产语义仍以设备上的 Lua 5.4.7 为准；布局、交互和发布前检查仍应在真机上复核。
+
+### 浏览器版模拟器
+
+需要把模拟器放到公开网页或在不安装 Lua 的电脑上运行时，可使用 `tools/simulator_web/`：
+
+```bash
+cd tools/simulator_web
+bun install
+bun run dev
+```
+
+浏览器版使用 TypeScript 编写宿主界面，把同一个 `tools/simulator_runtime.lua` 和 `apps/` 打包为静态资源；Lua 5.4 由 wasmoon 提供的 WebAssembly 版本在 Web Worker 中执行：
+
+- 每个页面实例启动独立 Lua VM 和虚拟文件系统，多人或多标签页访问不会共享运行时状态
+- 应用存档按标签页会话写入 IndexedDB，刷新后恢复；清空操作只影响当前标签页
+- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.zip`，可直接在 GitHub Pages、Vercel 等静态托管平台下载
+- 下载包解压到 TF 卡 `/sdcard/apps/` 即可得到 `/sdcard/apps/<应用ID>/main.lua` 等文件；运行数据目录 `data/` 不会打包
+- 支持触摸回退与反向系统手势、软键、横竖屏、定时器、声音、`ui.input`、`fs`/`kv`/`json`/`crypto`/`alarm`
+- `apps/` 与 `simulator_runtime.lua` 在构建时嵌入，没有本地文件自动重载；修改后需重新构建或重启开发服务器
+- `net` 仍固定为离线模拟，其他与真机差异和 Python 版相同
+
+可用 `bun run build` 生成 `dist/`，`bun run preview` 本地预览，`bun test` 运行 Lua 会话测试。项目内已包含 Vercel 配置和 GitHub Pages 工作流；部署时静态托管服务只分发不可变文件，不会在服务器上执行 Lua 或保存用户状态。
+
+浏览器版 Lua 为 5.4 系列 WebAssembly 构建；少量 Lua 版本细节和真机行为仍需在 Lua 5.4.7 设备上最终确认。原来的 Python 模拟器继续保留，用于本机原生 Lua 与文件变更自动重载。
 
 ---
 

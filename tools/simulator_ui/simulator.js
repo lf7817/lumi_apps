@@ -82,6 +82,7 @@ function cacheDom() {
     "appName",
     "appDescription",
     "manifestWarning",
+    "downloadAppLink",
     "refreshAppsBtn",
     "orientationGroup",
     "reloadBtn",
@@ -1123,6 +1124,13 @@ function updateAppChrome(app) {
   dom.appName.textContent = app.name || app.id;
   dom.appDescription.textContent =
     app.description || (app.author ? `作者：${app.author}` : "暂无描述");
+  if (dom.downloadAppLink) {
+    dom.downloadAppLink.href = `/api/download/${encodeURIComponent(app.id)}`;
+    dom.downloadAppLink.download = `${app.id}.zip`;
+    dom.downloadAppLink.title = `下载 ${app.name || app.id}（ZIP，解压到 /sdcard/apps/）`;
+    dom.downloadAppLink.classList.remove("disabled");
+    dom.downloadAppLink.removeAttribute("aria-disabled");
+  }
   dom.appIcon.replaceChildren();
   if (app.has_icon) {
     const image = document.createElement("img");
