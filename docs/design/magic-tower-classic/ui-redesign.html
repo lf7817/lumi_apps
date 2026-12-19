@@ -1302,32 +1302,26 @@
     function buildHome() {
       const svg = document.getElementById("home-svg");
       rect(svg, 0, 0, 684, 1216, C.paper);
-      text(svg, 342, 142, "魔  塔", 76, C.ink,
+      text(svg, 342, 312, "魔  塔", 76, C.ink,
         { anchor: "middle", weight: 900 });
-      text(svg, 342, 228, "Magic Tower", 28, C.muted,
+      text(svg, 342, 377, "Magic Tower", 28, C.muted,
         { anchor: "middle", weight: 700 });
-      line(svg, 170, 228, 272, 228, C.lineSoft, 2);
-      line(svg, 412, 228, 514, 228, C.lineSoft, 2);
-      text(svg, 342, 264, "(ver 1.12)", 16, C.muted,
-        { anchor: "middle", weight: 650 });
+      line(svg, 120, 377, 238, 377, C.lineSoft, 2);
+      line(svg, 446, 377, 564, 377, C.lineSoft, 2);
 
-      rect(svg, 30, 310, 624, 128, C.surface, C.ink, 3, 12);
-      text(svg, 54, 340, "第 1 层", 27, C.ink, { weight: 850 });
-      text(svg, 54, 378, "等级 1   生命 950   用时 01:34", 17, C.ink,
+      rect(svg, 28, 424, 628, 126, C.surface, C.ink, 3, 12);
+      text(svg, 48, 453, "第 1 层", 27, C.ink, { weight: 850 });
+      text(svg, 636, 451, "胖老鼠 V1.12", 15, C.muted,
+        { anchor: "end", weight: 700 });
+      text(svg, 48, 484, "等级 1   生命 950   用时 01:34", 18, C.ink,
         { weight: 700 });
-      text(svg, 54, 410, "黄钥 0 · 蓝钥 1 · 红钥 1 · 隐藏线未开启", 14, C.muted,
+      text(svg, 48, 515, "黄钥 0 · 蓝钥 1 · 红钥 1 · 隐藏线未开启", 16, C.muted,
         { weight: 650 });
 
-      drawActionButton(svg, 54, 470, 576, 78, "继续游戏", true);
-      drawActionButton(svg, 54, 558, 576, 62, "重新开始");
-      drawActionButton(svg, 54, 630, 576, 62, "游戏说明");
-      drawActionButton(svg, 54, 702, 576, 62, "设置");
-      rect(svg, 54, 784, 576, 126, C.surface, C.lineSoft, 2, 10);
-      text(svg, 72, 814, "自动存档已开启", 16, C.ink, { weight: 800 });
-      text(svg, 72, 846, "二十五分钟隐藏线、十字架强化与楼层传送均按原版保留。",
-        14, C.muted, { weight: 650 });
-      text(svg, 72, 880, "首页左键“退出”可直接返回系统。", 14, C.muted,
-        { weight: 650 });
+      drawActionButton(svg, 54, 592, 576, 80, "继续游戏", true);
+      drawActionButton(svg, 54, 690, 576, 64, "重新开始");
+      drawActionButton(svg, 54, 768, 576, 64, "游戏说明");
+      drawActionButton(svg, 54, 846, 576, 64, "设置");
       drawSystemBar(svg, false, { left: "退出", right: "继续" });
     }
 

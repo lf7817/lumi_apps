@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
 
-from pathlib import Path
 import re
-import sys
-
-
-ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "tools" / "magic-tower" / "main.source.lua"
-OUTPUT = ROOT / "apps" / "magic-tower" / "main.lua"
 
 KEYWORDS = {
     "and", "break", "do", "else", "elseif", "end", "false", "for",
@@ -331,24 +324,3 @@ def render(tokens, resolution, short_names):
                 parts.append(" ")
         parts.append(value)
     return "".join(parts)
-
-
-def main():
-    if not SOURCE.exists():
-        print(f"缺少源文件：{SOURCE}", file=sys.stderr)
-        return 1
-    source = SOURCE.read_text(encoding="utf-8")
-    tokens = tokenize(source)
-    resolution, declaration_names, short_names = analyze(tokens)
-    output = render(tokens, resolution, short_names)
-    OUTPUT.write_text(output, encoding="utf-8")
-    print(
-        f"生成 {OUTPUT.relative_to(ROOT)}："
-        f"{len(source.encode('utf-8'))} -> {len(output.encode('utf-8'))} 字节，"
-        f"{len(declaration_names)} 个局部变量"
-    )
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

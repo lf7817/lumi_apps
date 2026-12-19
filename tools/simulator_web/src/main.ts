@@ -1,4 +1,4 @@
-import "../../simulator_ui/style.css";
+import "./simulator.css";
 import "./web.css";
 import { apps as bundledApps } from "virtual:lumi-apps";
 import { AudioController } from "./audio";

@@ -1981,53 +1981,57 @@ local function draw_home()
         1,
         ui.W - 100
     )
-    gfx.text(
-        center,
-        ui.home_version_y,
-        "(ver 1.12) · 胖老鼠版经典复刻",
-        18,
-        true,
-        G.MUTED,
-        1,
-        ui.W - 100
-    )
     local rule_w = ui.landscape and 260 or 220
+    local rule_y = ui.home_subtitle_y
+        + math.floor((ui.landscape and 25 or 26) * 0.55)
     gfx.line(
         center - rule_w,
-        ui.home_subtitle_y,
+        rule_y,
         center - 84,
-        ui.home_subtitle_y,
+        rule_y,
         2,
         G.LINE
     )
     gfx.line(
         center + 84,
-        ui.home_subtitle_y,
+        rule_y,
         center + rule_w,
-        ui.home_subtitle_y,
+        rule_y,
         2,
         G.LINE
     )
     local progress = progress_state()
-    draw_panel(ui.home_status, G.SURFACE, G.INK, 12, 3)
+    local card = ui.home_status
+    local compact = ui.landscape
+    local pad = 20
+    draw_panel(card, G.SURFACE, G.INK, 12, 3)
     if progress then
         local floor_text = progress.finished
             and "已通关 · 魔塔的结局"
             or floor_label(progress.floor)
-        local compact = ui.landscape
         gfx.text(
-            ui.home_status.x + 18,
-            ui.home_status.y + (compact and 16 or 14),
+            card.x + pad,
+            card.y + (compact and 10 or 14),
             floor_text,
             compact and 24 or 27,
             true,
             G.INK,
             0,
-            ui.home_status.w - 36
+            card.w - 170
         )
         gfx.text(
-            ui.home_status.x + 18,
-            ui.home_status.y + (compact and 45 or 50),
+            card.x + card.w - pad,
+            card.y + (compact and 15 or 18),
+            "胖老鼠 V1.12",
+            compact and 14 or 15,
+            true,
+            G.MUTED,
+            2,
+            140
+        )
+        gfx.text(
+            card.x + pad,
+            card.y + (compact and 40 or 50),
             "等级 " .. progress.lv
             .. "   生命 " .. progress.hp
             .. "   用时 " .. format_time(progress.time),
@@ -2035,7 +2039,7 @@ local function draw_home()
             true,
             G.INK,
             0,
-            ui.home_status.w - 36
+            card.w - pad * 2
         )
         local progress_text = "黄钥 " .. progress.yk
             .. " · 蓝钥 " .. progress.bk
@@ -2050,36 +2054,36 @@ local function draw_home()
                 .. (progress.flags.hidden and "隐藏线已开启" or "隐藏线未开启")
         end
         gfx.text(
-            ui.home_status.x + 18,
-            ui.home_status.y + (compact and 67 or 84),
+            card.x + pad,
+            card.y + (compact and 66 or 82),
             progress_text,
             compact and 15 or 16,
             false,
             G.MUTED,
             0,
-            ui.home_status.w - 36
+            card.w - pad * 2
         )
     else
         gfx.text(
-            ui.home_status.x + 18,
-            ui.home_status.y + (ui.landscape and 15 or 18),
+            card.x + pad,
+            card.y + (compact and 12 or 16),
             "胖老鼠版 V1.12 完整复刻",
-            ui.landscape and 24 or 27,
+            compact and 24 or 27,
             true,
             G.INK,
             0,
-            ui.home_status.w - 36
+            card.w - pad * 2
         )
         draw_text_block(
             "24 层剧情主线与 25 分钟隐藏篇章。\n"
                 .. "十字架、三根灵杖和地下层的秘密都藏在塔中。",
-            ui.home_status.x + 18,
-            ui.home_status.y + (ui.landscape and 44 or 55),
-            ui.landscape and 16 or 17,
+            card.x + pad,
+            card.y + (compact and 44 or 54),
+            compact and 16 or 17,
             false,
             G.MUTED,
-            ui.home_status.w - 36,
-            ui.landscape and 2 or 3,
+            card.w - pad * 2,
+            compact and 2 or 3,
             4
         )
     end
@@ -2101,31 +2105,6 @@ local function draw_home()
     )
     draw_retro_button(ui.home_help, "游戏说明", "plain")
     draw_retro_button(ui.home_settings, "设置", "plain")
-    draw_panel(ui.home_note, G.SURFACE, G.INK, 10, 2)
-    local note = progress_exists
-        and "自动存档已开启。二十五分钟隐藏线、十字架强化、圣光徽图鉴与风之罗盘楼层传送均按原版保留。"
-        or "在棋盘或空白区域滑动移动，轻点格子查看。\n所有数值与剧情均采用经典魔塔 V1.12 原版数据。"
-    draw_text_block(
-        note,
-        ui.home_note.x + 18,
-        ui.home_note.y + 13,
-        16,
-        false,
-        G.INK,
-        ui.home_note.w - 36,
-        ui.landscape and 2 or 3,
-        4
-    )
-    gfx.text(
-        ui.home_note.x + 18,
-        ui.home_note.y + ui.home_note.h - 20,
-        "首页左键“退出”可直接返回系统。",
-        15,
-        true,
-        G.MUTED,
-        0,
-        ui.home_note.w - 36
-    )
 end
 
 local function draw_help()
@@ -4010,25 +3989,31 @@ end
 local function layout_home()
     if ui.landscape then
         local center = ui.W / 2
-        ui.home_title_y = 14
-        ui.home_subtitle_y = 98
-        ui.home_version_y = 132
-        ui.home_status = box(center - 310, 154, 620, 86)
-        ui.home_primary = box(center - 230, 252, 460, 64)
-        ui.home_secondary = box(center - 230, 326, 460, 54)
-        ui.home_help = box(center - 230, 388, 460, 52)
-        ui.home_settings = box(center - 230, 448, 460, 52)
-        ui.home_note = box(center - 380, 512, 760, 96)
+        local top = math.floor((ui.H - 537) / 2)
+        ui.home_title_y = top
+        ui.home_subtitle_y = top + 86
+        local status_y = ui.home_subtitle_y + 53
+        ui.home_status = box(center - 310, status_y, 620, 108)
+        local primary_y = status_y + 138
+        ui.home_primary = box(center - 230, primary_y, 460, 64)
+        local secondary_y = primary_y + 78
+        ui.home_secondary = box(center - 230, secondary_y, 460, 54)
+        local help_y = secondary_y + 64
+        ui.home_help = box(center - 230, help_y, 460, 54)
+        ui.home_settings = box(center - 230, help_y + 64, 460, 54)
     else
-        ui.home_title_y = 128
-        ui.home_subtitle_y = 220
-        ui.home_version_y = 258
-        ui.home_status = box(28, 300, ui.W - 56, 128)
-        ui.home_primary = box(54, 466, ui.W - 108, 78)
-        ui.home_secondary = box(54, 554, ui.W - 108, 62)
-        ui.home_help = box(54, 626, ui.W - 108, 62)
-        ui.home_settings = box(54, 698, ui.W - 108, 62)
-        ui.home_note = box(54, 780, ui.W - 108, 120)
+        local top = math.floor((ui.H - 639) / 2)
+        ui.home_title_y = top
+        ui.home_subtitle_y = top + 91
+        local status_y = ui.home_subtitle_y + 62
+        ui.home_status = box(28, status_y, ui.W - 56, 126)
+        local primary_y = status_y + 168
+        ui.home_primary = box(54, primary_y, ui.W - 108, 80)
+        local secondary_y = primary_y + 98
+        ui.home_secondary = box(54, secondary_y, ui.W - 108, 64)
+        local help_y = secondary_y + 78
+        ui.home_help = box(54, help_y, ui.W - 108, 64)
+        ui.home_settings = box(54, help_y + 78, ui.W - 108, 64)
     end
 end
 

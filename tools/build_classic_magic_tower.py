@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 sys.path.insert(0, str(TOOLS))
 
-from build_magic_tower import analyze, render, tokenize
+from lua_minify import analyze, render, tokenize
 
 
 SOURCE = ROOT / "tools" / "magic-tower-classic" / "main.source.lua"
