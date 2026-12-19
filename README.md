@@ -311,7 +311,7 @@ bun run dev
 
 - 每个页面实例都有独立的 Lua 虚拟机、画布和虚拟文件系统；一个访问者的操作不会同步到其他访问者
 - 存档写入当前标签页自己的 IndexedDB 命名空间，刷新后保留；普通新标签页从空存档开始，“清空数据”只清当前标签页
-- 侧栏品牌区提供 GitHub 仓库入口，点击会在新标签页打开 `lf7817/lumi_apps`
+- 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开；本地版与浏览器版界面一致
 - 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<应用ID>.zip`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
 - ZIP 保持 TF 卡安装结构（`<应用ID>/main.lua`、`manifest.json`、图标及其他静态文件），排除 `data/` 和隐藏文件，解压到 `/sdcard/apps/` 即可
 - 应用源码和图标在构建时从仓库根目录的 `apps/` 生成；修改应用后需要重新构建或重启开发服务器
