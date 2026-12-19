@@ -956,8 +956,32 @@ for _, viewport in ipairs(viewports) do
     swipe("up")
     assert(current_state.floor == 22)
 
-    current_state.flags.fire = true
-    current_state.flags.heart = true
+    app.debug_enter(22, 1, 5)
+    swipe("left")
+    assert(
+        current_state.floor == 23,
+        "22层左侧楼梯无法进入23层"
+    )
+    local floor_23 = app.debug_cells()
+    assert(floor_23[index_of(5, 4)] == 202)
+    app.debug_enter(23, 3, 5)
+    swipe("right")
+    assert(current_state.flags.fire, "炎之灵杖拾取失败")
+    assert(app.debug_cells()[index_of(5, 4)] == 0)
+
+    app.debug_enter(22, 5, 9)
+    swipe("down")
+    assert(
+        current_state.floor == 25,
+        "22层右侧楼梯无法进入25层"
+    )
+    local floor_25 = app.debug_cells()
+    assert(floor_25[index_of(5, 6)] == 203)
+    app.debug_enter(25, 7, 5)
+    swipe("left")
+    assert(current_state.flags.heart, "心之灵杖拾取失败")
+    assert(app.debug_cells()[index_of(5, 6)] == 0)
+
     app.debug_enter(22, 5, 2)
     swipe("right")
     close_dialogues()

@@ -707,11 +707,16 @@ function distanceBetween(
   return Math.hypot(left.x - right.x, left.y - right.y);
 }
 
+function focusPlayArea(): void {
+  dom.displayCanvas.focus({ preventScroll: true });
+}
+
 function handlePointerDown(event: PointerEvent): void {
   if (event.pointerType === "mouse" && event.button !== 0) {
     return;
   }
   audio.resume();
+  focusPlayArea();
   const point = renderer.logicalPoint(event.clientX, event.clientY);
   activePointerId = event.pointerId;
   pointerState = {
@@ -884,9 +889,11 @@ function resolveSessionId(): string {
 
 function bindEvents(): void {
   dom.appSelect.addEventListener("change", () => {
+    const appId = dom.appSelect.value;
+    focusPlayArea();
     const orientation =
       renderer.panelWidth > renderer.panelHeight ? "landscape" : "portrait";
-    void launchApp(dom.appSelect.value, orientation);
+    void launchApp(appId, orientation);
   });
   dom.refreshAppsBtn.addEventListener("click", () => {
     populateAppSelect();

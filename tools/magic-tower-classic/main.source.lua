@@ -1856,7 +1856,7 @@ local function attempt_move(dx, dy)
     elseif tile == 13 then
         local target
         if floor == 22 then
-            if row == 0 and column == 5 then
+            if row == 5 and column == 0 then
                 target = 23
             elseif row == 5 and column == 10 then
                 target = 24

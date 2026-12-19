@@ -686,6 +686,7 @@ kbd {
 .display-canvas {
   z-index: 1;
   cursor: crosshair;
+  outline: none;
   touch-action: none;
 }
 

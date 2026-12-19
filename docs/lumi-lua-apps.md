@@ -140,6 +140,7 @@ bun run dev
 - `gfx` 基础绘图、0–255 灰阶与真实 `G` 色值、1.15 倍行高文字排版、`flush("fast"/"page"/"full", ...)`、`du` / `du_end`
 - `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit`；`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`
 - 触摸回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
+- 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`），均在新标签页打开
 - 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.zip`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；解压到 TF 卡 `/sdcard/apps/` 即可使用，运行数据目录 `data/` 不会打包
 - `apps/` 与 `simulator_runtime.lua` 在构建时嵌入，没有本地文件自动重载；修改后需重新构建或重启开发服务器
@@ -1213,6 +1214,8 @@ apps/sokoban/icon.png
 ### 魔塔·经典（胖老鼠 V1.12 复刻）
 
 `apps/magic-tower-classic/` 按胖老鼠《魔塔》V1.12 复刻关卡、数值、剧情和隐藏篇章。文件：
+
+完整流程、商店速查与隐藏线步骤见 [魔塔·经典通关指南](magic-tower-classic-walkthrough.md)。
 
 ```text
 apps/magic-tower-classic/main.lua
