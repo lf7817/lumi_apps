@@ -202,6 +202,18 @@ local function current_ms()
     return 0
 end
 
+local function debug_log(...)
+    local parts = {"MT"}
+    for index = 1, select("#", ...) do
+        parts[#parts + 1] = tostring(select(index, ...))
+    end
+    local line = table.concat(parts, " ")
+    if sys and sys.log then
+        pcall(sys.log, line)
+    end
+    pcall(print, line)
+end
+
 local function text_width(content, size, bold)
     if gfx.text_w then
         local ok, width = pcall(gfx.text_w, content, size, bold)
@@ -810,7 +822,7 @@ local function get_monster(index)
 end
 
 local battle_ops = {
-    step_ms = 360,
+    step_ms = 800,
     refreshes = 0,
 }
 
@@ -846,6 +858,7 @@ local function battle_loss(index)
 end
 
 battle_ops.stop_timer = function()
+    battle_ops.awaiting_start = false
     if sys.set_timer then
         pcall(sys.set_timer, 0)
     end
@@ -855,6 +868,17 @@ battle_ops.start_timer = function()
     if sys.set_timer then
         local delay = overlay and overlay.tick_ms or battle_ops.step_ms
         pcall(sys.set_timer, delay)
+    end
+end
+
+battle_ops.maybe_start_timer = function()
+    if battle_ops.awaiting_start
+        and screen == "game"
+        and overlay
+        and overlay.kind == "battle"
+        and (overlay.phase == "hero" or overlay.phase == "monster") then
+        battle_ops.awaiting_start = false
+        battle_ops.start_timer()
     end
 end
 
@@ -883,8 +907,8 @@ battle_ops.build_context = function(floor, row, column, tile, index, monster)
         last_target = special > 0 and "hero" or nil,
         last_damage = special > 0 and special or nil,
         tick_ms = settings and settings.battle_speed == "fast"
-            and 180
-            or 360,
+            and 500
+            or 800,
     }
 end
 
@@ -898,7 +922,14 @@ battle_ops.start = function(floor, row, column, tile, index, monster)
         monster
     )
     battle_ops.refreshes = 0
-    battle_ops.start_timer()
+    battle_ops.touch_paused = false
+    battle_ops.awaiting_start = true
+    debug_log(
+        "battle_start",
+        monster.name,
+        monster.hp,
+        overlay.tick_ms
+    )
     app_beep(880, 35)
     return true
 end
@@ -2252,12 +2283,12 @@ local function draw_settings()
         gfx.text(battle.x + 22, battle.y + 140, "战斗节奏", 24, true, G.INK, 0)
         draw_speed(
             ui.settings_speed[1],
-            "标准 360ms",
+            "标准节奏",
             settings.battle_speed ~= "fast"
         )
         draw_speed(
             ui.settings_speed[2],
-            "快速 180ms",
+            "快速节奏",
             settings.battle_speed == "fast"
         )
         gfx.text(
@@ -2526,12 +2557,12 @@ local function draw_settings()
         gfx.text(battle.x + 22, battle.y + 140, "战斗节奏", 24, true, G.INK, 0)
         draw_speed(
             ui.settings_speed[1],
-            "标准 360ms",
+            "标准节奏",
             settings.battle_speed ~= "fast"
         )
         draw_speed(
             ui.settings_speed[2],
-            "快速 180ms",
+            "快速节奏",
             settings.battle_speed == "fast"
         )
         gfx.text(
@@ -5142,6 +5173,7 @@ local function present(mode)
                 ui.modal.h + 12
             )
         )
+        battle_ops.maybe_start_timer()
         return
     end
     if mode == "fast" and screen == "game" and not overlay then
@@ -5153,10 +5185,12 @@ local function present(mode)
         if action_counter % FULL_REFRESH_STEPS == 0 then
             gfx.flush("full")
         end
+        battle_ops.maybe_start_timer()
         return
     end
     draw_current()
     gfx.flush("page")
+    battle_ops.maybe_start_timer()
 end
 
 battle_ops.step = function()
@@ -5216,27 +5250,80 @@ battle_ops.tick = function()
         return
     end
     local battle = overlay
+    local tick_started = current_ms()
     local previous_phase = battle.phase
+    local before_hp = battle.monster_hp
+        .. "/" .. battle.hero_hp
     if not battle_ops.step() then
         battle_ops.stop_timer()
         return
     end
+    local terminal = battle.phase == "victory" or battle.phase == "defeat"
     if battle.phase == "victory" then
         battle_ops.stop_timer()
+        battle_ops.touch_paused = false
         app_beep(1600, 120)
     elseif battle.phase == "defeat" then
         battle_ops.stop_timer()
+        battle_ops.touch_paused = false
         app_beep(260, 180)
     elseif previous_phase == "hero" then
         app_beep(720, 25)
     else
         app_beep(620, 20)
     end
+    debug_log(
+        "tick",
+        previous_phase,
+        before_hp,
+        "->",
+        battle.phase,
+        battle.monster_hp .. "/" .. battle.hero_hp
+    )
     battle_ops.refreshes = battle_ops.refreshes + 1
-    present("modal")
-    if battle_ops.refreshes % 9 == 0 then
-        gfx.flush("full")
+    if terminal then
+        present("modal")
+        debug_log("tick_cost", current_ms() - tick_started)
+    else
+        battle_ops.refresh_fast()
+        if battle_ops.refreshes % FULL_REFRESH_STEPS == 0 then
+            gfx.flush("full")
+        end
+        debug_log("tick_cost", current_ms() - tick_started)
+        battle_ops.start_timer()
     end
+end
+
+battle_ops.hit_skip = function(x, y)
+    local region = ui.battle_skip
+    if not region then
+        return false
+    end
+    local pad_x = 28
+    local pad_y = 12
+    return x >= region.x - pad_x
+        and x <= region.x + region.w + pad_x
+        and y >= region.y - pad_y
+        and y <= region.y + region.h + pad_y
+end
+
+battle_ops.refresh_fast = function()
+    layout()
+    draw_current()
+    local modal = ui.modal
+    if not modal then
+        return
+    end
+    local left = modal.x + 14
+    local top = modal.y + 10
+    local right = modal.x + modal.w - 14
+    local bottom = ui.battle_log
+        and (ui.battle_log.y + ui.battle_log.h + 4)
+        or (modal.y + modal.h - 70)
+    flush_rect(
+        "fast",
+        box(left, top, right - left, bottom - top)
+    )
 end
 
 battle_ops.skip = function()
@@ -5247,6 +5334,12 @@ battle_ops.skip = function()
     if battle.phase ~= "hero" and battle.phase ~= "monster" then
         return
     end
+    debug_log(
+        "skip_enter",
+        battle.phase,
+        battle.monster_hp .. "/" .. battle.hero_hp
+    )
+    battle_ops.touch_paused = false
     battle_ops.stop_timer()
     local guard = 0
     while battle.phase == "hero" or battle.phase == "monster" do
@@ -5264,6 +5357,11 @@ battle_ops.skip = function()
     elseif battle.phase == "defeat" then
         app_beep(260, 180)
     end
+    debug_log(
+        "skip_done",
+        battle.phase,
+        battle.monster_hp .. "/" .. battle.hero_hp
+    )
     present("modal")
 end
 
@@ -5606,7 +5704,7 @@ local function hit_at(x, y)
             return nil
         elseif overlay.kind == "battle" then
             if overlay.phase == "hero" or overlay.phase == "monster" then
-                if ui.battle_skip and contains(ui.battle_skip, x, y) then
+                if battle_ops.hit_skip(x, y) then
                     return "battle_skip"
                 end
             else
@@ -5808,8 +5906,8 @@ local function activate(id)
         if index then
             settings.battle_speed = index == 2 and "fast" or "normal"
             settings_status = settings.battle_speed == "fast"
-                and "战斗节奏已设为快速 180ms。"
-                or "战斗节奏已设为标准 360ms。"
+                and "战斗节奏已设为快速。"
+                or "战斗节奏已设为标准。"
             settings_ops.save()
             present("page")
         end
@@ -5985,9 +6083,42 @@ function on_touch(ev, x, y)
     if screen == "game" then
         tick_time()
     end
+    local battle_active = screen == "game"
+        and overlay
+        and overlay.kind == "battle"
+        and (overlay.phase == "hero" or overlay.phase == "monster")
+    if overlay and overlay.kind == "battle" then
+        debug_log(
+            "touch",
+            ev,
+            math.floor(x),
+            math.floor(y),
+            overlay.phase
+        )
+    end
     if ev == "down" then
+        if battle_active then
+            battle_ops.touch_paused = true
+            battle_ops.paused_at = current_ms()
+        end
         local id = hit_at(x, y)
+        if overlay and overlay.kind == "battle" then
+            debug_log(
+                "down_hit",
+                id or "nil",
+                "skip",
+                ui.battle_skip and (
+                    math.floor(ui.battle_skip.x)
+                    .. "," .. math.floor(ui.battle_skip.y)
+                    .. "," .. math.floor(ui.battle_skip.w)
+                    .. "," .. math.floor(ui.battle_skip.h)
+                ) or "-",
+                "timer",
+                battle_ops.touch_paused and "paused" or "run"
+            )
+        end
         if id == "battle_skip" then
+            battle_ops.touch_paused = false
             press_id = nil
             touch_start = nil
             activate("battle_skip")
@@ -6011,6 +6142,15 @@ function on_touch(ev, x, y)
     touch_start = nil
     local pressed = press_id
     press_id = nil
+    if overlay and overlay.kind == "battle" then
+        debug_log(
+            "up",
+            pressed or "nil",
+            start and "start" or "nostart",
+            "paused",
+            battle_ops.touch_paused and 1 or 0
+        )
+    end
     if start and start.can_swipe then
         local dx = x - start.x
         local dy = y - start.y
@@ -6025,8 +6165,25 @@ function on_touch(ev, x, y)
             return
         end
     end
+    local skip_now = false
     if pressed and hit_at(x, y) == pressed then
-        activate(pressed)
+        if pressed == "battle_skip" then
+            skip_now = true
+        else
+            activate(pressed)
+            return
+        end
+    elseif not start and not pressed and battle_active
+        and battle_ops.hit_skip(x, y) then
+        skip_now = true
+    end
+    if skip_now then
+        battle_ops.touch_paused = false
+        activate("battle_skip")
+        return
+    end
+    if battle_ops.touch_paused then
+        battle_ops.touch_paused = false
     end
 end
 
@@ -6049,6 +6206,13 @@ function on_key(key)
     if screen == "game" then
         tick_time()
     end
+    if overlay and overlay.kind == "battle" then
+        debug_log(
+            "key",
+            key,
+            overlay.phase
+        )
+    end
     local left_key, right_key = 0, 2
     if ui.landscape then
         left_key, right_key = 2, 0
@@ -6061,6 +6225,15 @@ function on_key(key)
 end
 
 function on_timer()
+    if battle_ops.touch_paused then
+        local elapsed = current_ms() - (battle_ops.paused_at or 0)
+        if elapsed < 1200 then
+            debug_log("timer_pause_hold", elapsed)
+            return
+        end
+        debug_log("timer_pause_resume", elapsed)
+        battle_ops.touch_paused = false
+    end
     if screen == "game" and overlay and overlay.kind == "battle" then
         battle_ops.tick()
     else

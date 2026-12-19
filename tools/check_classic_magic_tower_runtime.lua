@@ -5,6 +5,7 @@ local beep_count = 0
 local exit_calls = 0
 local calls = 0
 local flushes = 0
+local last_flush = nil
 
 local function finite(value)
     assert(
@@ -93,6 +94,9 @@ gfx = {
         flushes = flushes + 1
         if w then
             rect(x, y, w, h, "flush")
+            last_flush = {mode = mode, x = x, y = y, w = w, h = h}
+        elseif mode == "full" then
+            last_flush = {mode = mode}
         end
         if mode == "full" then
             assert(not w)
@@ -450,7 +454,7 @@ local function check_settings_and_auto_skip()
     assert(
         current_overlay
             and current_overlay.kind == "battle"
-            and timer_ms == 180,
+            and timer_ms == 500,
         "fast battle speed or normal battle was lost"
     )
     assert(beep_count == beep_before, "muted battle still beeped")
@@ -531,7 +535,7 @@ local function check_battle_and_notice()
             and current_ui.battle_log,
         "battle layout is incomplete"
     )
-    assert(timer_ms == 360, "battle timer interval mismatch")
+    assert(timer_ms == 800, "battle timer interval mismatch")
     if W > H then
         assert(last_keys[1] == "跳过" and last_keys[2] == "—")
     else
@@ -541,6 +545,7 @@ local function check_battle_and_notice()
     assert(current_state.gold == 0 and current_state.exp == 0)
     assert(cells[index_of(5, 6)] == 40, "monster was cleared immediately")
 
+    local flushes_before = flushes
     on_timer()
     current_overlay = select(3, app.debug_state())
     assert(
@@ -548,6 +553,13 @@ local function check_battle_and_notice()
             and current_overlay.phase == "monster"
             and current_overlay.hero_hp == 1000,
         "hero attack step mismatch"
+    )
+    assert(
+        last_flush
+            and last_flush.mode == "fast"
+            and last_flush.w
+            and flushes - flushes_before == 1,
+        "battle tick should use one combined fast refresh"
     )
     on_timer()
     current_overlay = select(3, app.debug_state())
@@ -637,7 +649,7 @@ local function check_battle_and_notice()
     cells[index_of(5, 6)] = 40
     current_ui = ui()
     swipe("right")
-    assert(timer_ms == 360)
+    assert(timer_ms == 800)
     on_exit()
     assert(timer_ms == 0, "exit did not stop the battle timer")
     assert(current_state.hp == 1000, "exit committed battle damage")
@@ -720,6 +732,60 @@ local function check_battle_and_notice()
     assert(
         select(3, app.debug_state()).phase == "victory" and timer_ms == 0,
         "battle skip touch race changed the result"
+    )
+    on_exit()
+
+    current_state = start_game()
+    current_state.atk = 20
+    current_state.lv = -1
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    cells[index_of(5, 6)] = 40
+    swipe("right")
+    assert(timer_ms == 800)
+    local hp_before_pause = select(3, app.debug_state()).monster_hp
+    now = now + 400
+    on_touch("down", 12, 12)
+    on_timer()
+    assert(
+        select(3, app.debug_state()).monster_hp == hp_before_pause,
+        "touching the battle screen did not pause battle ticks"
+    )
+    on_touch("up", 12, 12)
+    on_timer()
+    assert(
+        select(3, app.debug_state()).monster_hp < hp_before_pause,
+        "lifting off the battle screen did not resume battle ticks"
+    )
+    current_ui = ui()
+    local edge_x = current_ui.battle_skip.x - 18
+    local edge_y = current_ui.battle_skip.y + current_ui.battle_skip.h / 2
+    on_touch("down", edge_x, edge_y)
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay.phase == "victory" and timer_ms == 0,
+        "expanded battle skip target did not work"
+    )
+    on_touch("up", edge_x, edge_y)
+    on_exit()
+
+    current_state = start_game()
+    current_state.atk = 20
+    current_state.lv = -1
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    cells[index_of(5, 6)] = 40
+    swipe("right")
+    current_ui = ui()
+    on_touch(
+        "up",
+        current_ui.battle_skip.x + current_ui.battle_skip.w / 2,
+        current_ui.battle_skip.y + current_ui.battle_skip.h / 2
+    )
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay.phase == "victory" and timer_ms == 0,
+        "up-only touch path did not skip battle"
     )
     on_exit()
 
