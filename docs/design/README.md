@@ -6,6 +6,7 @@
 
 - [`2048/`](2048/README.md)：2048 首页、游戏页、设置页与竖屏游戏页
 - [`sokoban/`](sokoban/README.md)：推箱子四系列页、仓库选关页、工厂/闸门/分拣关卡、过关层与竖屏布局
+- [`magic-tower-classic/`](magic-tower-classic/README.md)：魔塔·经典布局与视觉实现基线、标题页、设置页、对话与战斗方案
 
 ## 尺寸与视口
 
