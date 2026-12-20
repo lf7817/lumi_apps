@@ -118,11 +118,11 @@ def check_data(source):
         parts = packed.split("|")
         assert len(parts) % 2 == 0, f"剧情 {name} 的说话人与文本数量不匹配"
         for code in parts[::2]:
-            assert code in {"h", "f", "e", "m", "t", "p", "b", "o"}, (
+            assert code in {"h", "f", "e", "m", "t", "p", "b", "o", "n"}, (
                 f"剧情 {name} 存在未知说话人标记 {code}"
             )
     required_story = {
-        "intro", "fairy_staff", "fairy_cross_ice", "fairy_hub_finish",
+        "opening", "intro", "fairy_staff", "fairy_cross_ice", "fairy_hub_finish",
         "thief_first", "thief_repair", "princess", "oldman16",
         "boss16_pre", "boss19_pre", "boss19_post", "boss21_post",
         "final_shadow", "final_dragon",
@@ -163,7 +163,7 @@ def check_manifest():
 
 def check_built_file():
     assert BUILT_FILE.exists(), "缺少构建后的 main.lua"
-    assert BUILT_FILE.stat().st_size < 120_000, "main.lua 过大"
+    assert BUILT_FILE.stat().st_size < 130_000, "main.lua 过大"
     lua = shutil.which("texluac")
     if lua:
         subprocess.run(

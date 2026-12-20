@@ -908,7 +908,7 @@
           </div>
         </div>
         <div class="gesture-note">
-          <strong>手势保持简单：</strong>棋盘和提示区外的空白处都可滑动；按到提示区按钮或弹窗时不会触发移动。滑动阈值与现有 120ms 去重逻辑不变。
+          <strong>手势保持简单：</strong>棋盘和提示区外的空白处每次滑动严格走一格，连续滑动按事件时间逐次生效，只在 120ms 内对同一手势的触摸回退/系统回调做混合去重，不设置动作后的输入锁。单击可达空地或楼梯会逐格自动寻路（约 110ms/步，触摸/滑动/软键可取消），双击则直接闪现并只刷新旧/新两格、保留当前选择，楼梯会先走到相邻可达格再上下楼；按到提示区按钮或弹窗时不会触发移动。
         </div>
       </aside>
     </section>
@@ -1211,17 +1211,12 @@
       const descY = y + 176;
       text(parent, x + 18, descY, "撞向可战胜的怪物会进入战斗；无法战胜或缺少钥匙时不会移动。",
         21, C.ink, { weight: 700 });
-      text(parent, x + 18, descY + 29, "轻点任意格子可查看物品、门、机关与当前预计损血。",
+      text(parent, x + 18, descY + 29, "单击空地逐格寻路；点其他格子查看物品、门、机关与预计损血。",
         15, C.muted, { weight: 600 });
       if (wide) {
         text(parent, x + 18, descY + 58, "本层目标：找到楼梯，收集钥匙并规划强化路线。",
           15, C.muted, { weight: 600 });
-        rect(parent, x + 16, descY + 74, w - 32, 112, C.surface, C.lineSoft, 2, 6);
-        text(parent, x + 29, descY + 91, "最近消息", 13, C.muted, { weight: 800 });
-        text(parent, x + 29, descY + 119, "来到第 1 层。探索本层，寻找通往上一层的楼梯。",
-          17, C.ink, { weight: 650 });
-        text(parent, x + 29, descY + 155, "金币 +1，经验 +1。", 14, C.muted, { weight: 600 });
-        text(parent, x + 18, descY + 215, "自动存档已开启 · 战斗结果在胜利结算后写入",
+        text(parent, x + 18, descY + 90, "自动存档已开启 · 战斗结果在胜利结算后写入",
           13, C.muted, { weight: 650 });
       } else {
         text(parent, x + 18, descY + 58, "胜负、金币与经验都在战斗结束后统一写入存档。",
@@ -1236,9 +1231,9 @@
       line(parent, swipeX, swipeY, swipeX + 34, swipeY, C.ink, 4, "round");
       line(parent, swipeX + 27, swipeY - 8, swipeX + 35, swipeY, C.ink, 4, "round");
       line(parent, swipeX + 27, swipeY + 8, swipeX + 35, swipeY, C.ink, 4, "round");
-      text(parent, swipeX + 45, swipeY - 8, "滑动棋盘或空白处移动",
+      text(parent, swipeX + 45, swipeY - 8, "滑动一步 · 双击瞬移",
         15, C.ink, { weight: 750 });
-      text(parent, swipeX + 45, swipeY + 13, "点格子查看详情",
+      text(parent, swipeX + 45, swipeY + 13, "点地面逐格走 · 其他查看",
         14, C.muted, { weight: 650 });
 
       const buttonW = w < 560 ? 86 : 106;
@@ -1353,9 +1348,9 @@
       text(svg, 80, 740, "七层寻找十字架，再带回序章交给仙子。", 16, C.muted,
         { weight: 650 });
 
-      drawActionButton(svg, 58, 1018, 250, 76, "返回");
+      drawActionButton(svg, 58, 1018, 250, 76, "跳过");
       drawActionButton(svg, 376, 1018, 250, 76, "继续", true);
-      drawSystemBar(svg, false, { left: "返回", right: "继续" });
+      drawSystemBar(svg, false, { left: "跳过", right: "继续" });
     }
 
     function drawBattleFighterCard(parent, x, y, w, h, name, stats, kind, badge) {
@@ -1509,7 +1504,7 @@
       rect(svg, 28, 612, 628, 242, C.paper, C.ink, 3, 12);
       text(svg, 50, 642, "显示操作手势提示", 24, C.ink, { weight: 850 });
       drawToggle(svg, 508, 624, true);
-      text(svg, 50, 679, "在常驻提示区底部显示“滑动移动 / 点格子查看”。",
+      text(svg, 50, 679, "在常驻提示区底部显示“滑动单步 / 双击寻路”。",
         16, C.muted, { weight: 650 });
       text(svg, 50, 705, "关闭后保留更多空间给怪物数值与预计损血。",
         16, C.muted, { weight: 650 });
@@ -1562,7 +1557,7 @@
       rect(svg, 28, 386, 553, 276, C.paper, C.ink, 3, 12);
       text(svg, 50, 416, "显示操作手势提示", 24, C.ink, { weight: 850 });
       drawToggle(svg, 433, 398, true);
-      text(svg, 50, 453, "在常驻提示区底部显示“滑动移动 / 点格子查看”。",
+      text(svg, 50, 453, "在常驻提示区底部显示“滑动单步 / 双击寻路”。",
         16, C.muted, { weight: 650 });
       text(svg, 50, 479, "关闭后保留更多空间给怪物数值与预计损血。",
         16, C.muted, { weight: 650 });

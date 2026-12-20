@@ -86,6 +86,7 @@ local FAMILY_BADGE = {
 }
 
 local STORY = {
+    opening = "n|这是一个很古老的故事\n在很久很久以前，在遥远的西方大地上，有着这样一个王国，王国虽小但全国的人们都生活得非常幸福和快乐。|n|突然有一天，从天空飞来一群可怕的怪物，它们来到皇宫，抢走了国王唯一的女儿。\n第二天，国王便向全国下达了紧急令，只要谁能将公主给找回来，他便将王位让给他。|n|于是，全国的勇士们都出发了。他们的足迹走遍了全国的各个角落，可一点儿线索都没有找到，时间很快就过去了一个月。\n终于，在国王命令下达的第三十一天，一个从远方归来的人告诉国王，说在海边的一座小岛上，曾看到一群怪物出现过。|n|勇士们又出发了，可是，却没有一个人可以回来，有幸回来的，都再也不敢去了。\n而我们的故事，便是从这里开始……",
     intro = "h|……|f|你醒啦！|h|……你是谁？我在哪里？|f|我是这里的仙子。刚才你被这里的小怪打晕了。|h|剑，剑，我的剑呢？|f|你的剑被他们抢走了，我只来得及把你救出来。|h|那公主呢？我是来救公主的。|f|公主还在塔里。你这样进去，是打不过那些恶魔的。|h|可我答应国王，一定要把公主救出来。|f|放心吧，我会把力量借给你。不过，你得先帮我找回一样东西。|h|什么东西？|f|是一个十字架，中间有一颗红宝石。我的魔力被他们封在了里面。|f|记住：只有用我的魔力，才能打开第二十一层的门。|f|你的剑在三楼，盾在五楼，十字架在七楼。先取回剑和盾吧。|f|这三把钥匙你先拿着。塔里还有许多钥匙，一定要珍惜使用。|f|勇敢地去吧，勇士！",
     fairy_wait = "f|快去找十字架吧。只有把它带回来，我才能恢复魔力。|f|你的剑在三楼，盾在五楼，十字架在七楼。",
     fairy_staff = "f|嗯？你手里的那个东西是什么？|h|这是一位老人交给我的。他让我带来找你。|f|这是仙界的圣物，名叫“灵之杖”。|f|它们一共有三根，分别镶着红、绿、蓝三种宝石。|f|你拿着的是“冰之灵杖”，还应该有“炎之灵杖”和“心之灵杖”。|f|塔的下面封印着魔界世兽“血影”，三根灵杖就是封印的钥匙。|f|快去找十字架吧。等我恢复魔力，才能帮你把灵杖的力量释放出来。|f|切记：没有足够实力之前，不要去二十一层！",
@@ -113,7 +114,7 @@ local STORY = {
 }
 
 local HELP_CARDS = {
-    {title = "移动与查看", body = "在棋盘或空白区域滑动走一格；轻点任意格子可查看物品、门与机关。取得圣光徽后可查看怪物详细数值。"},
+    {title = "移动与查看", body = "滑动走一格；单击空地或楼梯逐格寻路，双击瞬移；点其他格子查看详情，取得圣光徽后可看怪物数值。"},
     {title = "经典战斗", body = "撞向可战胜的怪物会进入逐回合战斗，也可点“跳过战斗”或按右键立即结算；勇者先手，升级会提高会心概率。"},
     {title = "钥匙与商店", body = "同色钥匙开启同色门。三层和十一层可用金币强化；五层和十三层的老人可用经验升级或提升攻防。"},
     {title = "主线剧情", body = "替序章的仙子找回七层十字架，救出二层老人和商人、四层小偷与十八层公主，再挑战二十一层魔王。"},
@@ -130,6 +131,7 @@ local SPEAKERS = {
     p = {"公主", "princess"},
     b = {"恶魔", "monster"},
     o = {"提示", "hint"},
+    n = {"旁白", "hint"},
 }
 
 local TILE_NAMES = {
@@ -151,11 +153,20 @@ local TILE_NAMES = {
 }
 
 local ui = {}
+local fast_ops = {
+    tap = nil,
+    tapAt = -10000,
+    rawAt = -10000,
+    rawTouchAt = -10000,
+    intro_delay = false,
+}
 local state = nil
 local saved_state = nil
 local active_cells = nil
 local settings = nil
-local settings_ops = {}
+local settings_ops = {
+    refresh_values = {30, 60, 90, 120},
+}
 local screen = "home"
 local overlay = nil
 local message = ""
@@ -164,8 +175,6 @@ local screen_before_help = "home"
 local settings_status = ""
 local press_id = nil
 local touch_start = nil
-local last_raw_ms = -10000
-local last_tap_ms = -10000
 local last_ms = nil
 local action_counter = 0
 local modal_note = ""
@@ -200,18 +209,6 @@ local function current_ms()
         end
     end
     return 0
-end
-
-local function debug_log(...)
-    local parts = {"MT"}
-    for index = 1, select("#", ...) do
-        parts[#parts + 1] = tostring(select(index, ...))
-    end
-    local line = table.concat(parts, " ")
-    if sys and sys.log then
-        pcall(sys.log, line)
-    end
-    pcall(print, line)
 end
 
 local function text_width(content, size, bold)
@@ -517,6 +514,7 @@ settings_ops.new = function()
         sound = true,
         gesture_hint = true,
         item_popup = true,
+        full_refresh_steps = 30,
     }
 end
 
@@ -530,6 +528,13 @@ settings_ops.sanitize = function(raw)
     result.sound = raw.sound ~= false
     result.gesture_hint = raw.gesture_hint ~= false
     result.item_popup = raw.item_popup ~= false
+    local refresh_steps = tonumber(raw.full_refresh_steps)
+    if refresh_steps == 30
+        or refresh_steps == 60
+        or refresh_steps == 90
+        or refresh_steps == 120 then
+        result.full_refresh_steps = refresh_steps
+    end
     return result
 end
 
@@ -924,12 +929,6 @@ battle_ops.start = function(floor, row, column, tile, index, monster)
     battle_ops.refreshes = 0
     battle_ops.touch_paused = false
     battle_ops.awaiting_start = true
-    debug_log(
-        "battle_start",
-        monster.name,
-        monster.hp,
-        overlay.tick_ms
-    )
     app_beep(880, 35)
     return true
 end
@@ -1122,9 +1121,10 @@ local function floor_monster_types(floor)
     return result
 end
 
-local function start_dialogue(key, callback)
+local function start_dialogue(key, callback, fullscreen)
     overlay = {
         kind = "dialogue",
+        fullscreen = fullscreen == true,
         pages = parse_story(key),
         index = 1,
         callback = callback,
@@ -1360,10 +1360,9 @@ local function buy_shop(index)
         local cell = spec.one_time
         set_cell(cell.floor, cell.row, cell.column, 0)
         message = modal_note
-        overlay = nil
         modal_note = ""
         persist()
-        return "page"
+        return "close"
     end
     persist()
     return "modal"
@@ -1519,6 +1518,8 @@ local function talk_fairy0()
             state.bk = state.bk + 1
             state.rk = state.rk + 1
             message = "仙子给了你黄、蓝、红钥匙各一把。"
+            state.time = 0
+            last_ms = current_ms()
         end)
         return true
     elseif state.flags.ice_pending and not state.flags.ice then
@@ -1802,10 +1803,13 @@ local function attempt_move(dx, dy)
             start_dialogue("boss16_pre", function()
                 try_battle(floor, row, column, tile)
             end)
-            return "page"
+            return "modal"
         end
         try_battle(floor, row, column, tile)
-        return overlay and "page" or "fast"
+        if overlay then
+            return "modal"
+        end
+        return "fast"
     end
     if tile == 0 or tile == 97 or tile == 98 or tile == 99 then
         state.x = column
@@ -1891,11 +1895,11 @@ local function attempt_move(dx, dy)
         elseif floor == 11 then
             open_shop("gold11")
         end
-        return "page"
+        return overlay and "modal" or "fast"
     elseif tile == 24 or tile == 25 or tile == 26
         or tile == 27 or tile == 28 then
         talk_npc(tile, floor, row, column)
-        return overlay and "page" or "fast"
+        return overlay and "modal" or "fast"
     elseif tile == 115 then
         set_cell(floor, row, column, 0)
         message = "铁栅门被打开了。"
@@ -1908,7 +1912,7 @@ local function attempt_move(dx, dy)
                 set_cell(16, 4, 5, 0)
             end)
             persist()
-            return "page"
+            return "modal"
         end
         set_cell(floor, row, column, 0)
         persist()
@@ -1920,20 +1924,20 @@ local function attempt_move(dx, dy)
                 set_cell(19, 7, 5, 0)
             end)
             persist()
-            return "page"
+            return "modal"
         end
         set_cell(floor, row, column, 0)
         persist()
         return "fast"
     elseif tile >= 6 and tile <= 12 then
         grant_item(floor, row, column, tile)
-        return overlay and "page" or "fast"
+        return overlay and "modal" or "fast"
     elseif tile == 30 or tile == 31 or tile == 32 or tile == 33
         or tile == 34 or tile == 35 or tile == 36 or tile == 38
         or tile == 39 or (tile >= 71 and tile <= 80)
         or tile == 202 or tile == 203 then
         grant_item(floor, row, column, tile)
-        return overlay and "page" or "fast"
+        return overlay and "modal" or "fast"
     elseif tile >= 181 and tile <= 199 then
         message = "必须从正面中央挑战地下层的首领。"
         return "fast"
@@ -2210,12 +2214,33 @@ local function draw_settings()
             region.x + region.w / 2,
             region.y + 12,
             label,
-            15,
+            16,
             true,
             selected and G.PAPER or G.MUTED,
             1,
             region.w - 10
         )
+    end
+
+    local function draw_refresh_row(region)
+        local label_x = region.x + 22
+        gfx.text(
+            label_x,
+            ui.settings_refresh[1].y + 10,
+            "清残影间隔",
+            20,
+            true,
+            G.INK,
+            0,
+            ui.settings_refresh[1].x - label_x - 10
+        )
+        for index, value in ipairs(settings_ops.refresh_values) do
+            draw_speed(
+                ui.settings_refresh[index],
+                tostring(value) .. "步",
+                settings.full_refresh_steps == value
+            )
+        end
     end
 
     if ui.landscape then
@@ -2306,7 +2331,7 @@ local function draw_settings()
         gfx.text(
             interface.x + 22,
             interface.y + 58,
-            "在常驻提示区底部显示“滑动移动 / 点格子查看”。",
+            "在常驻提示区底部显示“滑动单步 / 双击寻路”。",
             16,
             false,
             G.MUTED,
@@ -2405,6 +2430,7 @@ local function draw_settings()
             0,
             feedback.w - 44
         )
+        draw_refresh_row(feedback)
 
         local save = ui.settings_save
         gfx.text(
@@ -2462,7 +2488,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 52,
-            "自动跳过、战斗节奏、声音、提示与拾取弹窗独立保存。",
+            "自动跳过、节奏、声音、提示、弹窗与全刷间隔独立保存。",
             15,
             false,
             G.MUTED,
@@ -2492,8 +2518,16 @@ local function draw_settings()
             ui.settings_note.w - 44
         )
     else
-        gfx.text(34, 106, "战 斗", 15, true, G.MUTED, 0)
         local battle = ui.settings_battle
+        gfx.text(
+            34,
+            battle.y - 34,
+            "战 斗",
+            20,
+            true,
+            G.INK,
+            0
+        )
         gfx.text(
             battle.x + 22,
             battle.y + 16,
@@ -2565,8 +2599,16 @@ local function draw_settings()
             battle.w - 44
         )
 
-        gfx.text(34, 406, "反 馈", 15, true, G.MUTED, 0)
         local feedback = ui.settings_feedback
+        gfx.text(
+            34,
+            feedback.y - 34,
+            "反 馈",
+            20,
+            true,
+            G.INK,
+            0
+        )
         gfx.text(
             feedback.x + 22,
             feedback.y + 16,
@@ -2598,9 +2640,18 @@ local function draw_settings()
             0,
             feedback.w - 44
         )
+        draw_refresh_row(feedback)
 
-        gfx.text(34, 580, "界 面", 15, true, G.MUTED, 0)
         local interface = ui.settings_interface
+        gfx.text(
+            34,
+            interface.y - 30,
+            "界 面",
+            20,
+            true,
+            G.INK,
+            0
+        )
         gfx.text(
             interface.x + 22,
             interface.y + 16,
@@ -2615,7 +2666,7 @@ local function draw_settings()
         gfx.text(
             interface.x + 22,
             interface.y + 58,
-            "在常驻提示区底部显示“滑动移动 / 点格子查看”。",
+            "在常驻提示区底部显示“滑动单步 / 双击寻路”。",
             16,
             false,
             G.MUTED,
@@ -2672,8 +2723,16 @@ local function draw_settings()
             interface.w - 44
         )
 
-        gfx.text(34, 872, "存 档", 15, true, G.MUTED, 0)
         local save = ui.settings_save
+        gfx.text(
+            34,
+            save.y - 32,
+            "存 档",
+            20,
+            true,
+            G.INK,
+            0
+        )
         gfx.text(save.x + 22, save.y + 16, "清除当前游戏存档", 24, true, G.INK, 0)
         draw_retro_button(ui.settings_clear, "清除", "plain")
         gfx.text(
@@ -2710,7 +2769,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 40,
-            "自动跳过、战斗节奏、声音、提示与拾取弹窗独立保存。",
+            "自动跳过、节奏、声音、提示、弹窗与全刷间隔独立保存。",
             15,
             false,
             G.INK,
@@ -2903,6 +2962,7 @@ local function draw_inspector()
         G.INK
     )
     local footer_y = region.y + region.h - 62
+    local content_bottom
     if monster and loss then
         local gap = 6
         local stat_w = math.floor((region.w - 32 - gap * 3) / 4)
@@ -2937,19 +2997,22 @@ local function draw_inspector()
                 stat_region.w - 8
             )
         end
-        draw_text_block(
-            detail,
-            region.x + 18,
-            region.y + 166,
-            16,
-            false,
-            G.MUTED,
-            region.w - 36,
-            ui.landscape and 4 or 3,
-            4
+        content_bottom = math.max(
+            region.y + 152,
+            draw_text_block(
+                detail,
+                region.x + 18,
+                region.y + 166,
+                16,
+                false,
+                G.MUTED,
+                region.w - 36,
+                ui.landscape and 4 or 3,
+                4
+            )
         )
     else
-        draw_text_block(
+        content_bottom = draw_text_block(
             detail,
             region.x + 18,
             region.y + 88,
@@ -2961,35 +3024,13 @@ local function draw_inspector()
             5
         )
     end
-    if region.h > 400 then
-        local message_box = box(
-            region.x + 16,
-            footer_y - 142,
-            region.w - 32,
-            112
-        )
-        draw_panel(message_box, G.SURFACE, G.LINE, 6, 2)
-        gfx.text(
-            message_box.x + 13,
-            message_box.y + 10,
-            "最近消息",
-            13,
-            true,
-            G.MUTED,
-            0
-        )
-        draw_text_block(
-            message ~= "" and message or floor_note(state.floor),
-            message_box.x + 13,
-            message_box.y + 34,
-            17,
-            false,
-            G.INK,
-            message_box.w - 26,
-            3,
-            4
-        )
-    end
+    ui.inspector_content_region = box(
+        region.x - 4,
+        region.y + 28,
+        region.w + 8,
+        math.min(content_bottom + 6, footer_y - 14)
+            - (region.y + 28)
+    )
     gfx.line(
         region.x + 16,
         footer_y - 13,
@@ -3021,7 +3062,7 @@ local function draw_inspector()
         gfx.text(
             swipe_x + 45,
             swipe_y - 15,
-            "滑动棋盘或空白处移动",
+            "滑动一步 · 双击瞬移",
             15,
             true,
             G.INK,
@@ -3031,7 +3072,7 @@ local function draw_inspector()
         gfx.text(
             swipe_x + 45,
             swipe_y + 8,
-            "点格子查看详情",
+            "点地面逐格走 · 其他查看",
             14,
             false,
             G.MUTED,
@@ -3076,6 +3117,60 @@ local function draw_modal_buttons(left_label, right_label)
 end
 
 local function draw_dialogue_overlay()
+    if overlay.fullscreen then
+        gfx.fill(0, 0, ui.W, ui.H, G.PAPER)
+        local page = overlay.pages[overlay.index]
+        local size = 30
+        local gap = 14
+        local paragraph_gap = 10
+        local column = ui.landscape
+            and math.min(880, ui.W - 200)
+            or (ui.W - 120)
+        local x = math.floor((ui.W - column) / 2)
+        local step = math.floor(size * 1.15) + gap
+        local blocks = {}
+        local total = 0
+        local rest = page.text
+        while true do
+            local newline = rest:find("\n", 1, true)
+            local paragraph = newline
+                and rest:sub(1, newline - 1)
+                or rest
+            local lines = wrap_lines(
+                "　　" .. paragraph,
+                size,
+                false,
+                column
+            )
+            blocks[#blocks + 1] = lines
+            total = total + #lines * step
+            if not newline then
+                break
+            end
+            rest = rest:sub(newline + 1)
+            total = total + paragraph_gap
+        end
+        local y = math.max(52, math.floor((ui.H - total) / 2) - 18)
+        for index, lines in ipairs(blocks) do
+            for _, line in ipairs(lines) do
+                gfx.text(x, y, line, size, false, G.INK, 0, column)
+                y = y + step
+            end
+            if index < #blocks then
+                y = y + paragraph_gap
+            end
+        end
+        gfx.text(
+            ui.W / 2,
+            ui.H - 54,
+            "轻点继续 · 左键跳过",
+            16,
+            true,
+            G.MUTED,
+            1
+        )
+        return
+    end
     local modal = ui.modal
     draw_modal_frame(modal)
     local page = overlay.pages[overlay.index]
@@ -3131,7 +3226,7 @@ local function draw_dialogue_overlay()
         5
     )
     draw_modal_buttons(
-        "返回",
+        "跳过",
         overlay.index < #overlay.pages and "继续" or "结束"
     )
 end
@@ -4072,26 +4167,68 @@ local function layout_settings()
         )
     else
         ui.settings_battle = box(28, 140, ui.W - 56, 250)
-        ui.settings_feedback = box(28, 440, ui.W - 56, 120)
-        ui.settings_interface = box(28, 612, ui.W - 56, 242)
-        ui.settings_save = box(28, 904, ui.W - 56, 132)
-        ui.settings_note = box(28, 1054, ui.W - 56, 106)
+        ui.settings_feedback = box(28, 440, ui.W - 56, 160)
+        ui.settings_interface = box(28, 638, ui.W - 56, 242)
+        ui.settings_save = box(28, 920, ui.W - 56, 132)
+        ui.settings_note = box(28, 1066, ui.W - 56, 106)
         local right = ui.W - 28 - 18
-        ui.settings_auto = box(right - 130, 148, 130, 44)
+        ui.settings_auto = box(
+            right - 130,
+            ui.settings_battle.y + 8,
+            130,
+            44
+        )
         ui.settings_speed = {}
         local speed_x = right - 260
         for index = 1, 2 do
             ui.settings_speed[index] = box(
                 speed_x + (index - 1) * 130,
-                262,
+                ui.settings_battle.y + 122,
                 130,
                 44
             )
         end
-        ui.settings_sound = box(right - 130, 448, 130, 44)
-        ui.settings_hint = box(right - 130, 624, 130, 44)
-        ui.settings_item_popup = box(right - 130, 746, 130, 44)
-        ui.settings_clear = box(right - 128, 912, 128, 48)
+        ui.settings_sound = box(
+            right - 130,
+            ui.settings_feedback.y + 8,
+            130,
+            44
+        )
+        ui.settings_hint = box(
+            right - 130,
+            ui.settings_interface.y + 12,
+            130,
+            44
+        )
+        ui.settings_item_popup = box(
+            right - 130,
+            ui.settings_interface.y + 134,
+            130,
+            44
+        )
+        ui.settings_clear = box(
+            right - 128,
+            ui.settings_save.y + 8,
+            128,
+            48
+        )
+    end
+    ui.settings_refresh = {}
+    local feedback = ui.settings_feedback
+    local refresh_w = 76
+    local refresh_gap = 6
+    local count = #settings_ops.refresh_values
+    local refresh_x = feedback.x + feedback.w - 14
+        - count * refresh_w
+        - (count - 1) * refresh_gap
+    local refresh_y = feedback.y + (ui.landscape and 136 or 108)
+    for index = 1, count do
+        ui.settings_refresh[index] = box(
+            refresh_x + (index - 1) * (refresh_w + refresh_gap),
+            refresh_y,
+            refresh_w,
+            44
+        )
     end
 end
 
@@ -4222,6 +4359,31 @@ local function layout_game()
         ui.inspector.w + 8,
         ui.inspector.h + 8
     )
+    ui.hud_top_region = box(
+        ui.hud.x - 4,
+        ui.hud.y - 4,
+        ui.hud.w + 8,
+        114
+    )
+    ui.keys_region = box(
+        ui.hud.x - 4,
+        ui.keys.y - 4,
+        ui.hud.w + 8,
+        ui.keys.h + 8
+    )
+    ui.clock_region = box(
+        ui.hud.x + ui.hud.w - 204,
+        ui.hud.y + 4,
+        200,
+        40
+    )
+    ui.utility_region = box(
+        ui.utility_buttons[1].x - 4,
+        ui.utility_buttons[1].y - 4,
+        (ui.utility_buttons[2].x + ui.utility_buttons[2].w)
+            - ui.utility_buttons[1].x + 8,
+        ui.utility_buttons[1].h + 8
+    )
 end
 
 local function centered_modal(width, height)
@@ -4257,8 +4419,8 @@ local function layout_overlay()
     end
     local kind = overlay.kind
     if kind == "notice" then
-        local width = ui.landscape and math.min(740, ui.W - 100)
-            or (ui.W - 40)
+        local width = ui.landscape and math.min(540, ui.W - 100)
+            or (ui.W - 90)
         local height = ui.landscape and 220 or 232
         ui.modal = centered_modal(width, height)
         ui.modal_close = box(
@@ -4268,7 +4430,7 @@ local function layout_overlay()
             56
         )
     elseif kind == "battle_result" then
-        local width = ui.landscape and math.min(740, ui.W - 100)
+        local width = ui.landscape and math.min(620, ui.W - 100)
             or (ui.W - 40)
         local height = ui.landscape and 390 or 460
         ui.modal = centered_modal(width, height)
@@ -4279,17 +4441,28 @@ local function layout_overlay()
             56
         )
     elseif kind == "battle" then
-        local width = ui.landscape and math.min(1040, ui.W - 60)
-            or (ui.W - 20)
-        local height = ui.landscape and math.min(590, ui.H - 40)
-            or math.min(640, ui.H - 70)
+        local terminal = overlay.phase == "victory"
+            or overlay.phase == "reward"
+            or overlay.phase == "defeat"
+        local width
+        local height
+        if terminal then
+            width = ui.landscape and math.min(620, ui.W - 100)
+                or (ui.W - 60)
+            height = ui.landscape and 400 or 430
+        else
+            width = ui.landscape and math.min(860, ui.W - 60)
+                or (ui.W - 20)
+            height = ui.landscape and math.min(590, ui.H - 40)
+                or math.min(640, ui.H - 70)
+        end
         ui.modal = centered_modal(width, height)
         local cards_top = ui.modal.y + 80
         local footer_top = ui.modal.y + ui.modal.h - 64
         local log_h = 50
         local log_y = footer_top - log_h - 12
         local cards_bottom = log_y - 12
-        local center_reserve = ui.landscape and 260 or 120
+        local center_reserve = ui.landscape and 200 or 120
         local card_w = math.min(
             300,
             math.floor((ui.modal.w - 48 - center_reserve) / 2)
@@ -4335,12 +4508,18 @@ local function layout_overlay()
             128
         )
     elseif kind == "dialogue" then
-        local width = ui.landscape and math.min(860, ui.W - 100)
-            or (ui.W - 40)
-        local height = ui.landscape and math.min(600, ui.H - 80)
-            or 620
-        ui.modal = centered_modal(width, height)
-        modal_buttons(ui.modal, "返回标题", "继续")
+        if overlay.fullscreen then
+            ui.modal = box(0, 0, ui.W, ui.H)
+            ui.modal_secondary = nil
+            ui.modal_primary = nil
+        else
+            local width = ui.landscape and math.min(860, ui.W - 100)
+                or (ui.W - 40)
+            local height = ui.landscape and math.min(600, ui.H - 80)
+                or 620
+            ui.modal = centered_modal(width, height)
+            modal_buttons(ui.modal, "返回标题", "继续")
+        end
     elseif kind == "info" then
         local width = ui.landscape and math.min(800, ui.W - 100)
             or (ui.W - 40)
@@ -5027,47 +5206,79 @@ local function draw_hero(x, y)
     gfx.rrect(x + 4, y + 24, 12, 16, 4, G.SURFACE)
 end
 
-draw_board = function()
-    local board = ui.board
-    gfx.rrect(
-        board.x - 6,
-        board.y - 6,
-        board.w + 12,
-        board.h + 12,
-        8,
-        G.INK
-    )
-    gfx.rrect(
-        board.x - 4,
-        board.y - 4,
-        board.w + 8,
-        board.h + 8,
-        5,
-        G.LINE
-    )
-    for row = 0, GRID - 1 do
-        for column = 0, GRID - 1 do
-            local tile = active_cells[index_of(row, column)] or 0
-            local x = board.x + column * STRIDE
-            local y = board.y + row * STRIDE
-            draw_tile_floor(x, y, tile)
-            draw_tile_art(x, y, tile, state.floor, row, column)
-        end
+do
+    local function draw_board_cell(row, column)
+        local board = ui.board
+        local tile = active_cells[index_of(row, column)] or 0
+        local x = board.x + column * STRIDE
+        local y = board.y + row * STRIDE
+        draw_tile_floor(x, y, tile)
+        draw_tile_art(x, y, tile, state.floor, row, column)
     end
-    draw_final_boss(board)
-    draw_hero(
-        board.x + state.x * STRIDE + 4,
-        board.y + state.y * STRIDE + 4
-    )
+
+    draw_board = function()
+        local board = ui.board
+        gfx.rrect(
+            board.x - 6,
+            board.y - 6,
+            board.w + 12,
+            board.h + 12,
+            8,
+            G.INK
+        )
+        gfx.rrect(
+            board.x - 4,
+            board.y - 4,
+            board.w + 8,
+            board.h + 8,
+            5,
+            G.LINE
+        )
+        for row = 0, GRID - 1 do
+            for column = 0, GRID - 1 do
+                draw_board_cell(row, column)
+            end
+        end
+        draw_final_boss(board)
+        draw_hero(
+            board.x + state.x * STRIDE + 4,
+            board.y + state.y * STRIDE + 4
+        )
+    end
+
+    local function draw_board_dirty(dirty)
+        local center = active_cells[index_of(3, 5)] or 0
+        if center == 188 or center == 198 then
+            draw_board()
+            return
+        end
+        for index in pairs(dirty) do
+            local row, column = row_col_of(index)
+            draw_board_cell(row, column)
+        end
+        local board = ui.board
+        draw_hero(
+            board.x + state.x * STRIDE + 4,
+            board.y + state.y * STRIDE + 4
+        )
+    end
+
+    fast_ops.draw = draw_board_dirty
 end
 
 local function update_keys()
+    if fast_ops.intro_delay then
+        sys.keys("—", "—")
+        return
+    end
     local left_label = "返回"
     local right_label = nil
     if overlay then
         if overlay.kind == "dialogue" then
-            left_label = "返回"
-            right_label = overlay.index < #overlay.pages and "继续" or "结束"
+            left_label = "跳过"
+            right_label = overlay.fullscreen
+                and "继续"
+                or (overlay.index < #overlay.pages and "继续" or "结束")
         elseif overlay.kind == "info" then
             left_label = "关闭"
             right_label = "关闭"
@@ -5142,39 +5353,649 @@ end
 local function refresh_page()
     draw_current()
     gfx.flush("page")
+    action_counter = 0
 end
 
-local function present(mode)
+local present
+
+do
+    local function union_box(first, second)
+        if not first then
+            return second
+        end
+        if not second then
+            return first
+        end
+        local left = math.min(first.x, second.x)
+        local top = math.min(first.y, second.y)
+        local right = math.max(
+            first.x + first.w,
+            second.x + second.w
+        )
+        local bottom = math.max(
+            first.y + first.h,
+            second.y + second.h
+        )
+        return box(left, top, right - left, bottom - top)
+    end
+
+    local function copy_cells(cells)
+        local result = {}
+        if cells then
+            for index = 1, CELL_COUNT do
+                result[index] = cells[index] or 0
+            end
+        end
+        return result
+    end
+
+    local function stat_signature()
+        return state.lv
+            .. "\2" .. state.hp
+            .. "\2" .. state.gold
+            .. "\2" .. state.atk
+            .. "\2" .. state.def
+            .. "\2" .. state.exp
+    end
+
+    local function key_signature()
+        local hidden = state.flags.gave_staves
+            and "封印已解"
+            or (state.flags.hidden and "隐藏线开启" or "隐藏线未开启")
+        return state.yk
+            .. "\2" .. state.bk
+            .. "\2" .. state.rk
+            .. "\2" .. hidden
+    end
+
+    local function inspector_signature()
+        local selected_id = -1
+        if selected then
+            selected_id = selected.row * GRID + selected.column
+        end
+        return selected_id
+            .. "\1" .. message
+            .. "\1" .. state.floor
+            .. "\1" .. state.atk
+            .. "\1" .. state.def
+            .. "\1" .. state.hp
+            .. "\1" .. (state.flags.emblem and "1" or "0")
+            .. "\1" .. (state.flags.compass and "1" or "0")
+    end
+
+    local function capture_fast_view()
+        if not state then
+            return nil
+        end
+        return {
+            floor = state.floor,
+            x = state.x,
+            y = state.y,
+            cells = copy_cells(active_cells),
+            hud = {
+                stats = stat_signature(),
+                keys = key_signature(),
+                clock = format_time(state.time),
+            },
+            inspector = {
+                data = inspector_signature(),
+                buttons = (state.flags.emblem and "1" or "0")
+                    .. (state.flags.compass and "1" or "0"),
+            },
+        }
+    end
+
+    local function cell_region(row, column)
+        return box(
+            ui.board.x + column * STRIDE - 2,
+            ui.board.y + row * STRIDE - 2,
+            CELL + 4,
+            CELL + 4
+        )
+    end
+
+    local function add_board_dirty(dirty, bounds, row, column)
+        local index = index_of(row, column)
+        if dirty[index] then
+            return bounds
+        end
+        dirty[index] = true
+        return union_box(bounds, cell_region(row, column))
+    end
+
+    local function collect_board_dirty(before)
+        local dirty = {}
+        local bounds = nil
+        if not active_cells or before.floor ~= state.floor then
+            return dirty, bounds
+        end
+        for index = 1, CELL_COUNT do
+            if (active_cells[index] or 0)
+                ~= (before.cells[index] or 0) then
+                local row, column = row_col_of(index)
+                bounds = add_board_dirty(
+                    dirty,
+                    bounds,
+                    row,
+                    column
+                )
+            end
+        end
+        if before.x ~= state.x or before.y ~= state.y then
+            bounds = add_board_dirty(
+                dirty,
+                bounds,
+                before.y,
+                before.x
+            )
+            bounds = add_board_dirty(
+                dirty,
+                bounds,
+                state.y,
+                state.x
+            )
+        end
+        return dirty, bounds
+    end
+
+    local function update_hud(before, covered)
+        local function skip(region)
+            return covered
+                and region.x >= covered.x
+                and region.y >= covered.y
+                and region.x + region.w <= covered.x + covered.w
+                and region.y + region.h <= covered.y + covered.h
+        end
+        local stats_changed = stat_signature() ~= before.stats
+        local keys_changed = key_signature() ~= before.keys
+        local clock = format_time(state.time)
+        local clock_changed = clock ~= before.clock
+        if not stats_changed and not keys_changed and not clock_changed then
+            return false
+        end
+        if stats_changed or clock_changed then
+            draw_stat_cards()
+        end
+        draw_key_strip()
+        if stats_changed and keys_changed then
+            if not skip(ui.hud_region) then
+                flush_rect("page", ui.hud_region)
+            end
+        elseif stats_changed then
+            if not skip(ui.hud_top_region) then
+                flush_rect("page", ui.hud_top_region)
+            end
+        elseif keys_changed then
+            if not skip(ui.keys_region) then
+                flush_rect("page", ui.keys_region)
+            end
+        elseif clock_changed then
+            if not skip(ui.clock_region) then
+                flush_rect("fast", ui.clock_region)
+            end
+        end
+        return true
+    end
+
+    local function update_inspector(before, covered)
+        local function skip(region)
+            return covered
+                and region.x >= covered.x
+                and region.y >= covered.y
+                and region.x + region.w <= covered.x + covered.w
+                and region.y + region.h <= covered.y + covered.h
+        end
+        local content_changed = inspector_signature() ~= before.data
+        local buttons = (state.flags.emblem and "1" or "0")
+            .. (state.flags.compass and "1" or "0")
+        local buttons_changed = buttons ~= before.buttons
+        if not content_changed and not buttons_changed then
+            return false
+        end
+        draw_inspector()
+        if content_changed and not skip(ui.inspector_content_region) then
+            flush_rect("page", ui.inspector_content_region)
+        end
+        if buttons_changed and not skip(ui.utility_region) then
+            flush_rect("page", ui.utility_region)
+        end
+        return true
+    end
+
+    local function maybe_full_refresh()
+        local steps = settings
+            and settings.full_refresh_steps
+            or FULL_REFRESH_STEPS
+        if action_counter >= steps then
+            action_counter = 0
+            gfx.flush("full")
+        end
+    end
+
+    local function present_move(before, split_cells, covered)
+        local function skip(region)
+            return covered
+                and region.x >= covered.x
+                and region.y >= covered.y
+                and region.x + region.w <= covered.x + covered.w
+                and region.y + region.h <= covered.y + covered.h
+        end
+        if not before then
+            present("page")
+            return
+        end
+        if screen ~= "game" or overlay or before.floor ~= state.floor then
+            present("page")
+            return
+        end
+
+        local refreshed = false
+        local dirty, board_bounds = collect_board_dirty(before)
+        if board_bounds then
+            fast_ops.draw(dirty)
+            if split_cells then
+                for index in pairs(dirty) do
+                    local row, column = row_col_of(index)
+                    local region = cell_region(row, column)
+                    if not skip(region) then
+                        flush_rect("fast", region)
+                    end
+                end
+            elseif not skip(board_bounds) then
+                flush_rect("fast", board_bounds)
+            end
+            refreshed = true
+        end
+        if update_hud(before.hud, covered) then
+            refreshed = true
+        end
+        if update_inspector(before.inspector, covered) then
+            refreshed = true
+        end
+        if refreshed then
+            action_counter = action_counter + 1
+            maybe_full_refresh()
+        end
+        battle_ops.maybe_start_timer()
+    end
+
+    local directions = {-GRID, GRID, -1, 1}
+
+    local function auto_move_to(row, column)
+        if not state
+            or state.finished
+            or screen ~= "game"
+            or overlay then
+            return
+        end
+        local target_index = index_of(row, column)
+        local target_tile = active_cells[target_index] or 0
+        local stair = target_tile == 13 or target_tile == 14
+        if not stair and target_tile ~= 0
+            and target_tile ~= 97
+            and target_tile ~= 98
+            and target_tile ~= 99 then
+            selected = nil
+            message = "只能双击空地或楼梯。"
+            present("fast")
+            return
+        end
+        if row == state.y and column == state.x then
+            selected = nil
+            message = "已在该格。"
+            present("fast")
+            return
+        end
+        local start_index = index_of(state.y, state.x)
+        local queue = {start_index}
+        local seen = {[start_index] = true}
+        local head = 1
+        local reachable = false
+        while head <= #queue do
+            local current = queue[head]
+            head = head + 1
+            if current == target_index then
+                reachable = true
+                break
+            end
+            local _, current_column = row_col_of(current)
+            for offset, delta in ipairs(directions) do
+                local next_index = current + delta
+                if next_index >= 1 and next_index <= CELL_COUNT
+                    and not (offset == 3 and current_column == 0)
+                    and not (offset == 4
+                        and current_column == GRID - 1) then
+                    local tile = active_cells[next_index] or 0
+                    if not seen[next_index]
+                        and (tile == 0
+                            or tile == 97
+                            or tile == 98
+                            or tile == 99) then
+                        seen[next_index] = true
+                        queue[#queue + 1] = next_index
+                    end
+                end
+            end
+        end
+        local stair_row, stair_column
+        if stair then
+            for offset, delta in ipairs(directions) do
+                local next_index = target_index + delta
+                local _, target_column = row_col_of(target_index)
+                if next_index >= 1 and next_index <= CELL_COUNT
+                    and not (offset == 3 and target_column == 0)
+                    and not (offset == 4
+                        and target_column == GRID - 1)
+                    and seen[next_index] then
+                    stair_row, stair_column =
+                        row_col_of(next_index)
+                    reachable = true
+                    break
+                end
+            end
+        end
+        if not reachable then
+            selected = nil
+            message = "目标不可达。"
+            present("fast")
+            return
+        end
+        local before = capture_fast_view()
+        if stair then
+            local old_column = state.x
+            local old_row = state.y
+            state.x = stair_column
+            state.y = stair_row
+            selected = nil
+            local result = attempt_move(
+                column - stair_column,
+                row - stair_row
+            )
+            if result == "page" or result == "modal" then
+                present(result)
+            else
+                state.x = old_column
+                state.y = old_row
+                message = "这道楼梯目前无法使用。"
+                present_move(before)
+            end
+            return
+        end
+        state.x = column
+        state.y = row
+        tick_time()
+        persist()
+        present_move(before, true)
+    end
+
+    local function modal_region()
+        if not ui.modal then
+            return nil
+        end
+        return box(
+            ui.modal.x - 6,
+            ui.modal.y - 6,
+            ui.modal.w + 12,
+            ui.modal.h + 12
+        )
+    end
+
+    local function leave_overlay(before, action)
+        layout()
+        local old_modal = modal_region()
+        local context = overlay and overlay.before or before
+        if not context and screen == "game" and state then
+            context = capture_fast_view()
+        end
+        overlay = nil
+        if action then
+            action()
+        end
+        persist()
+        if not old_modal or screen ~= "game" then
+            present("page")
+            return
+        end
+        layout()
+        update_keys()
+        if overlay then
+            overlay.before = overlay.before or context
+            if overlay.kind == "ending" then
+                present("page")
+                return
+            end
+            draw_current()
+            local next_modal = modal_region()
+            flush_rect(
+                "page",
+                next_modal and union_box(old_modal, next_modal)
+                    or old_modal
+            )
+            return
+        end
+        if context and context.floor ~= state.floor then
+            present("page")
+            return
+        end
+        draw_current()
+        flush_rect("page", old_modal)
+        if context then
+            present_move(context, false, old_modal)
+        end
+        if fast_ops.intro_delay and not fast_ops.intro_at then
+            fast_ops.intro_at = current_ms() + 2000
+            if sys.set_timer then
+                pcall(sys.set_timer, 2000)
+            end
+        end
+    end
+
+    fast_ops.cancel_walk = function()
+        if not fast_ops.walk then
+            return
+        end
+        fast_ops.walk = nil
+        fast_ops.walk_at = nil
+        battle_ops.stop_timer()
+    end
+
+    fast_ops.begin_walk = function(row, column)
+        fast_ops.cancel_walk()
+        if not state or state.finished
+            or screen ~= "game" or overlay then
+            return false
+        end
+        local target_index = index_of(row, column)
+        local target_tile = active_cells[target_index] or 0
+        local stair = target_tile == 13 or target_tile == 14
+        if not stair and target_tile ~= 0
+            and target_tile ~= 97
+            and target_tile ~= 98
+            and target_tile ~= 99 then
+            return false
+        end
+        if row == state.y and column == state.x then
+            return false
+        end
+        local start_index = index_of(state.y, state.x)
+        local queue = {start_index}
+        local seen = {[start_index] = true}
+        local prev = {}
+        local depth = {[start_index] = 0}
+        local head = 1
+        local goal = nil
+        while head <= #queue do
+            local current = queue[head]
+            head = head + 1
+            if not stair and current == target_index then
+                goal = current
+                break
+            end
+            local _, current_column = row_col_of(current)
+            for offset, delta in ipairs(directions) do
+                local next_index = current + delta
+                if next_index >= 1 and next_index <= CELL_COUNT
+                    and not (offset == 3 and current_column == 0)
+                    and not (offset == 4
+                        and current_column == GRID - 1) then
+                    local tile = active_cells[next_index] or 0
+                    if not seen[next_index]
+                        and (tile == 0 or tile == 97
+                            or tile == 98 or tile == 99) then
+                        seen[next_index] = true
+                        prev[next_index] = current
+                        depth[next_index] = depth[current] + 1
+                        queue[#queue + 1] = next_index
+                    end
+                end
+            end
+        end
+        if stair then
+            local _, target_column = row_col_of(target_index)
+            for offset, delta in ipairs(directions) do
+                local next_index = target_index + delta
+                if next_index >= 1 and next_index <= CELL_COUNT
+                    and not (offset == 3 and target_column == 0)
+                    and not (offset == 4
+                        and target_column == GRID - 1)
+                    and seen[next_index]
+                    and (not goal or depth[next_index] < depth[goal]) then
+                    goal = next_index
+                end
+            end
+        end
+        if not goal then
+            message = "目标不可达。"
+            present("fast")
+            return true
+        end
+        local reversed = {}
+        local cursor = goal
+        while cursor and cursor ~= start_index do
+            local r, c = row_col_of(cursor)
+            reversed[#reversed + 1] = {row = r, column = c}
+            cursor = prev[cursor]
+        end
+        local steps = {}
+        for index = #reversed, 1, -1 do
+            steps[#steps + 1] = reversed[index]
+        end
+        if stair then
+            steps[#steps + 1] = {row = row, column = column}
+        end
+        if #steps == 0 then
+            return false
+        end
+        fast_ops.walk = steps
+        fast_ops.walk_at = 1
+        if sys.set_timer then
+            pcall(sys.set_timer, 110)
+        end
+        return true
+    end
+
+    fast_ops.walk_tick = function()
+        local steps = fast_ops.walk
+        local index = fast_ops.walk_at
+        if not steps or not index
+            or screen ~= "game" or overlay then
+            fast_ops.cancel_walk()
+            return
+        end
+        local step = steps[index]
+        if not step then
+            fast_ops.cancel_walk()
+            fast_ops.tap = nil
+            fast_ops.tapAt = -10000
+            return
+        end
+        local before = capture_fast_view()
+        local dx = step.column - state.x
+        local dy = step.row - state.y
+        if math.abs(dx) + math.abs(dy) ~= 1 then
+            fast_ops.cancel_walk()
+            return
+        end
+        local result = attempt_move(dx, dy)
+        if overlay and overlay.before == nil then
+            overlay.before = before
+        end
+        if result == "fast" then
+            present_move(before)
+        elseif result and result ~= "none" then
+            present(result)
+        end
+        if overlay or state.x ~= step.column or state.y ~= step.row then
+            fast_ops.cancel_walk()
+            fast_ops.tap = nil
+            fast_ops.tapAt = -10000
+            return
+        end
+        fast_ops.walk_at = index + 1
+        if steps[index + 1] then
+            if sys.set_timer then
+                pcall(sys.set_timer, 110)
+            end
+        else
+            fast_ops.cancel_walk()
+            fast_ops.tap = nil
+            fast_ops.tapAt = -10000
+        end
+    end
+
+    fast_ops.snap = capture_fast_view
+    fast_ops.move = present_move
+    fast_ops.full = maybe_full_refresh
+    fast_ops.jump = auto_move_to
+    fast_ops.leave = leave_overlay
+end
+
+present = function(mode)
     layout()
     update_keys()
     if mode == "modal" and overlay and ui.modal then
         draw_current()
-        flush_rect(
-            "fast",
-            box(
-                ui.modal.x - 6,
-                ui.modal.y - 6,
-                ui.modal.w + 12,
-                ui.modal.h + 12
+        local region = box(
+            ui.modal.x - 6,
+            ui.modal.y - 6,
+            ui.modal.w + 12,
+            ui.modal.h + 12
+        )
+        if overlay.kind == "battle"
+            and (overlay.phase == "victory"
+                or overlay.phase == "defeat") then
+            local wide = ui.landscape
+                and math.min(860, ui.W - 60)
+                or (ui.W - 20)
+            local high = ui.landscape
+                and math.min(590, ui.H - 40)
+                or math.min(640, ui.H - 70)
+            local old = centered_modal(wide, high)
+            region = box(
+                old.x - 6,
+                old.y - 6,
+                old.w + 12,
+                old.h + 12
             )
+        end
+        flush_rect(
+            "page",
+            region
         )
         battle_ops.maybe_start_timer()
         return
     end
     if mode == "fast" and screen == "game" and not overlay then
-        draw_current()
-        flush_rect("fast", ui.board_region)
-        flush_rect("fast", ui.hud_region)
-        flush_rect("fast", ui.inspector_region)
+        draw_inspector()
+        flush_rect("page", ui.inspector_content_region)
         action_counter = action_counter + 1
-        if action_counter % FULL_REFRESH_STEPS == 0 then
-            gfx.flush("full")
-        end
+        fast_ops.full()
         battle_ops.maybe_start_timer()
         return
     end
     draw_current()
     gfx.flush("page")
+    action_counter = 0
     battle_ops.maybe_start_timer()
 end
 
@@ -5235,10 +6056,7 @@ battle_ops.tick = function()
         return
     end
     local battle = overlay
-    local tick_started = current_ms()
     local previous_phase = battle.phase
-    local before_hp = battle.monster_hp
-        .. "/" .. battle.hero_hp
     if not battle_ops.step() then
         battle_ops.stop_timer()
         return
@@ -5257,24 +6075,17 @@ battle_ops.tick = function()
     else
         app_beep(620, 20)
     end
-    debug_log(
-        "tick",
-        previous_phase,
-        before_hp,
-        "->",
-        battle.phase,
-        battle.monster_hp .. "/" .. battle.hero_hp
-    )
     battle_ops.refreshes = battle_ops.refreshes + 1
     if terminal then
         present("modal")
-        debug_log("tick_cost", current_ms() - tick_started)
     else
-        battle_ops.refresh_fast()
-        if battle_ops.refreshes % FULL_REFRESH_STEPS == 0 then
+        battle_ops.refresh_progress()
+        local refresh_steps = settings
+            and settings.full_refresh_steps
+            or FULL_REFRESH_STEPS
+        if battle_ops.refreshes % refresh_steps == 0 then
             gfx.flush("full")
         end
-        debug_log("tick_cost", current_ms() - tick_started)
         battle_ops.start_timer()
     end
 end
@@ -5292,7 +6103,7 @@ battle_ops.hit_skip = function(x, y)
         and y <= region.y + region.h + pad_y
 end
 
-battle_ops.refresh_fast = function()
+battle_ops.refresh_progress = function()
     layout()
     draw_current()
     local modal = ui.modal
@@ -5319,11 +6130,6 @@ battle_ops.skip = function()
     if battle.phase ~= "hero" and battle.phase ~= "monster" then
         return
     end
-    debug_log(
-        "skip_enter",
-        battle.phase,
-        battle.monster_hp .. "/" .. battle.hero_hp
-    )
     battle_ops.touch_paused = false
     battle_ops.stop_timer()
     local guard = 0
@@ -5342,11 +6148,6 @@ battle_ops.skip = function()
     elseif battle.phase == "defeat" then
         app_beep(260, 180)
     end
-    debug_log(
-        "skip_done",
-        battle.phase,
-        battle.monster_hp .. "/" .. battle.hero_hp
-    )
     present("modal")
 end
 
@@ -5356,11 +6157,10 @@ battle_ops.advance = function()
     end
     if overlay.kind == "battle_result" then
         local context = overlay
-        overlay = nil
-        battle_ops.stop_timer()
-        battle_ops.apply(context)
-        persist()
-        present("page")
+        fast_ops.leave(overlay.before, function()
+            battle_ops.stop_timer()
+            battle_ops.apply(context)
+        end)
         return
     end
     if overlay.kind ~= "battle" then
@@ -5373,18 +6173,18 @@ battle_ops.advance = function()
         return
     elseif overlay.phase == "reward" then
         local context = overlay
-        overlay = nil
-        battle_ops.stop_timer()
-        battle_ops.apply(context)
-        persist()
-        present("page")
+        fast_ops.leave(overlay.before, function()
+            battle_ops.stop_timer()
+            battle_ops.apply(context)
+        end)
         return
     elseif overlay.phase == "defeat" then
         local monster = overlay.monster
-        overlay = nil
-        battle_ops.stop_timer()
-        message = "未能战胜" .. monster.name .. "，请提升实力后再来。"
-        present("page")
+        fast_ops.leave(overlay.before, function()
+            battle_ops.stop_timer()
+            message = "未能战胜" .. monster.name
+                .. "，请提升实力后再来。"
+        end)
     end
 end
 
@@ -5435,15 +6235,12 @@ local function start_new_game()
     action_counter = 0
     last_ms = current_ms()
     message = floor_note(0)
-    start_dialogue("intro", function()
-        state.flags.intro_done = true
-        set_cell(0, 8, 5, 0)
-        set_cell(0, 8, 4, 24)
-        state.yk = state.yk + 1
-        state.bk = state.bk + 1
-        state.rk = state.rk + 1
-        message = "仙子给了你黄、蓝、红钥匙各一把。"
-    end)
+    start_dialogue("opening", function()
+        state.time = 0
+        last_ms = current_ms()
+        fast_ops.intro_delay = true
+        fast_ops.intro_at = nil
+    end, true)
     persist()
     present("page")
 end
@@ -5531,7 +6328,7 @@ local function open_bestiary()
         list = floor_monster_types(state.floor),
         page = 1,
     }
-    present("page")
+    present("modal")
 end
 
 local function open_jump()
@@ -5544,18 +6341,18 @@ local function open_jump()
         kind = "jump",
         page = 1,
     }
-    present("page")
+    present("modal")
 end
 
 local function close_info_overlay()
     local callback = overlay and overlay.callback
-    overlay = nil
-    modal_note = ""
-    if callback then
-        callback()
-    end
-    persist()
-    present("page")
+    local before = overlay and overlay.before
+    fast_ops.leave(before, function()
+        modal_note = ""
+        if callback then
+            callback()
+        end
+    end)
 end
 
 local function close_notice_overlay()
@@ -5563,12 +6360,12 @@ local function close_notice_overlay()
         return
     end
     local callback = overlay.callback
-    overlay = nil
-    if callback then
-        callback()
-    end
-    persist()
-    present("page")
+    local before = overlay.before
+    fast_ops.leave(before, function()
+        if callback then
+            callback()
+        end
+    end)
 end
 
 local function advance_dialogue()
@@ -5581,12 +6378,20 @@ local function advance_dialogue()
         return
     end
     local callback = overlay.callback
-    overlay = nil
-    if callback then
-        callback()
+    local before = overlay.before
+    fast_ops.leave(before, function()
+        if callback then
+            callback()
+        end
+    end)
+end
+
+local function skip_dialogue()
+    if not overlay or overlay.kind ~= "dialogue" then
+        return
     end
-    persist()
-    present("page")
+    overlay.index = #overlay.pages
+    advance_dialogue()
 end
 
 local function advance_ending()
@@ -5603,10 +6408,9 @@ local function advance_ending()
 end
 
 local function close_shop()
-    overlay = nil
-    modal_note = ""
-    persist()
-    present("page")
+    fast_ops.leave(overlay and overlay.before, function()
+        modal_note = ""
+    end)
 end
 
 local function change_list_page(delta)
@@ -5635,14 +6439,24 @@ local function move_direction(direction)
     if screen ~= "game" or overlay then
         return
     end
+    local before = fast_ops.snap()
+    local result
     if direction == "up" then
-        present(attempt_move(0, -1))
+        result = attempt_move(0, -1)
     elseif direction == "down" then
-        present(attempt_move(0, 1))
+        result = attempt_move(0, 1)
     elseif direction == "left" then
-        present(attempt_move(-1, 0))
+        result = attempt_move(-1, 0)
     elseif direction == "right" then
-        present(attempt_move(1, 0))
+        result = attempt_move(1, 0)
+    end
+    if overlay and overlay.before == nil then
+        overlay.before = before
+    end
+    if result == "fast" then
+        fast_ops.move(before)
+    elseif result and result ~= "none" then
+        present(result)
     end
 end
 
@@ -5662,7 +6476,7 @@ local function hit_at(x, y)
     if overlay then
         if overlay.kind == "dialogue" then
             if ui.modal_secondary and contains(ui.modal_secondary, x, y) then
-                return "overlay_title"
+                return "dialogue_skip"
             end
             if contains(ui.modal, x, y) then
                 return "dialogue_next"
@@ -5774,6 +6588,11 @@ local function hit_at(x, y)
         for index, region in ipairs(ui.settings_speed) do
             if contains(region, x, y) then
                 return "settings_speed:" .. index
+            end
+        end
+        for index, region in ipairs(ui.settings_refresh) do
+            if contains(region, x, y) then
+                return "settings_refresh:" .. index
             end
         end
         return nil
@@ -5897,14 +6716,24 @@ local function activate(id)
             present("page")
         end
         return
+    elseif id:sub(1, 17) == "settings_refresh:" then
+        local index = tonumber(id:sub(18))
+        local value = index and settings_ops.refresh_values[index]
+        if value then
+            settings.full_refresh_steps = value
+            settings_status = "清残影间隔已设为 " .. value .. " 步。"
+            settings_ops.save()
+            present("page")
+        end
+        return
     end
     if not overlay then
         return
     end
     if id == "dialogue_next" then
         advance_dialogue()
-    elseif id == "overlay_title" then
-        return_home()
+    elseif id == "dialogue_skip" then
+        skip_dialogue()
     elseif id == "info_close" then
         close_info_overlay()
     elseif id == "notice_close" then
@@ -5918,7 +6747,14 @@ local function activate(id)
     elseif id:sub(1, 5) == "shop:" then
         local index = tonumber(id:sub(6))
         if index then
-            present(buy_shop(index))
+            local mode = buy_shop(index)
+            if mode == "close" then
+                fast_ops.leave(overlay and overlay.before, function()
+                    modal_note = ""
+                end)
+            else
+                present(mode)
+            end
         end
     elseif id == "confirm_no" then
         overlay = nil
@@ -5932,8 +6768,7 @@ local function activate(id)
         present("page")
         return
     elseif id == "list_close" then
-        overlay = nil
-        present("page")
+        fast_ops.leave(overlay and overlay.before)
     elseif id == "list_prev" then
         change_list_page(-1)
     elseif id == "list_next" then
@@ -5948,24 +6783,29 @@ local function activate(id)
 end
 
 local function gesture_move(direction, source)
-    if screen ~= "game" or overlay then
+    if fast_ops.intro_delay or screen ~= "game" or overlay then
         return
     end
     local now = current_ms()
-    if now - last_raw_ms < 120 or now - last_tap_ms < 120 then
+    if now - fast_ops.rawAt < 120
+        or now - fast_ops.rawTouchAt < 120 then
         return
     end
     if source == "raw" then
-        last_raw_ms = now
+        fast_ops.rawAt = now
     else
-        last_tap_ms = now
+        fast_ops.rawTouchAt = now
     end
+    fast_ops.cancel_walk()
+    fast_ops.tap = nil
     move_direction(direction)
 end
 
 local function handle_physical_left()
     if overlay then
-        if overlay.kind == "dialogue" or overlay.kind == "ending" then
+        if overlay.kind == "dialogue" then
+            skip_dialogue()
+        elseif overlay.kind == "ending" then
             return_home()
         elseif overlay.kind == "info" then
             close_info_overlay()
@@ -5977,8 +6817,7 @@ local function handle_physical_left()
             overlay = nil
             present("page")
         elseif overlay.kind == "bestiary" or overlay.kind == "jump" then
-            overlay = nil
-            present("page")
+            fast_ops.leave(overlay.before)
         end
         return
     end
@@ -6024,8 +6863,7 @@ local function handle_physical_right()
             if overlay.page < (ui.list_total_pages or 1) then
                 change_list_page(1)
             else
-                overlay = nil
-                present("page")
+                fast_ops.leave(overlay.before)
             end
         elseif overlay.kind == "ending" then
             advance_ending()
@@ -6041,6 +6879,13 @@ end
 
 function on_init()
     battle_ops.stop_timer()
+    fast_ops.tap = nil
+    fast_ops.tapAt = -10000
+    fast_ops.rawAt = -10000
+    fast_ops.rawTouchAt = -10000
+    fast_ops.intro_delay = false
+    fast_ops.walk = nil
+    fast_ops.walk_at = nil
     math.randomseed(math.floor(current_ms()) % 2147483647)
     settings = settings_ops.load()
     saved_state = load_saved_state()
@@ -6053,6 +6898,9 @@ function on_init()
     modal_note = ""
     last_ms = nil
     screen_before_help = "home"
+    if sys.drag_mode then
+        pcall(sys.drag_mode, false)
+    end
     layout()
     update_keys()
 end
@@ -6065,43 +6913,27 @@ end
 
 function on_touch(ev, x, y)
     layout()
-    if screen == "game" then
+    if fast_ops.intro_delay then
+        press_id = nil
+        touch_start = nil
+        return
+    end
+    if screen == "game" and overlay then
         tick_time()
     end
     local battle_active = screen == "game"
         and overlay
         and overlay.kind == "battle"
         and (overlay.phase == "hero" or overlay.phase == "monster")
-    if overlay and overlay.kind == "battle" then
-        debug_log(
-            "touch",
-            ev,
-            math.floor(x),
-            math.floor(y),
-            overlay.phase
-        )
-    end
     if ev == "down" then
+        if fast_ops.walk then
+            fast_ops.cancel_walk()
+        end
         if battle_active then
             battle_ops.touch_paused = true
             battle_ops.paused_at = current_ms()
         end
         local id = hit_at(x, y)
-        if overlay and overlay.kind == "battle" then
-            debug_log(
-                "down_hit",
-                id or "nil",
-                "skip",
-                ui.battle_skip and (
-                    math.floor(ui.battle_skip.x)
-                    .. "," .. math.floor(ui.battle_skip.y)
-                    .. "," .. math.floor(ui.battle_skip.w)
-                    .. "," .. math.floor(ui.battle_skip.h)
-                ) or "-",
-                "timer",
-                battle_ops.touch_paused and "paused" or "run"
-            )
-        end
         if id == "battle_skip" then
             battle_ops.touch_paused = false
             press_id = nil
@@ -6127,15 +6959,6 @@ function on_touch(ev, x, y)
     touch_start = nil
     local pressed = press_id
     press_id = nil
-    if overlay and overlay.kind == "battle" then
-        debug_log(
-            "up",
-            pressed or "nil",
-            start and "start" or "nostart",
-            "paused",
-            battle_ops.touch_paused and 1 or 0
-        )
-    end
     if start and start.can_swipe then
         local dx = x - start.x
         local dy = y - start.y
@@ -6150,11 +6973,43 @@ function on_touch(ev, x, y)
             return
         end
     end
+    if pressed and hit_at(x, y) == pressed then
+        if pressed:sub(1, 5) == "tile:" then
+            local _, _, row_text, column_text =
+                pressed:find("^tile:(%d+):(%d+)$")
+            local now = current_ms()
+            local row = row_text and tonumber(row_text) or nil
+            local column = column_text and tonumber(column_text) or nil
+            if fast_ops.tap == pressed
+                and now - fast_ops.tapAt <= 900 then
+                fast_ops.tap = nil
+                fast_ops.tapAt = -10000
+                fast_ops.cancel_walk()
+                if row and column then
+                    fast_ops.jump(row, column)
+                end
+            else
+                fast_ops.tap = pressed
+                fast_ops.tapAt = now
+                tick_time()
+                if row and column
+                    and fast_ops.begin_walk(row, column) then
+                    return
+                end
+                activate(pressed)
+            end
+            return
+        end
+    end
+    fast_ops.tap = nil
     local skip_now = false
     if pressed and hit_at(x, y) == pressed then
         if pressed == "battle_skip" then
             skip_now = true
         else
+            if screen == "game" then
+                tick_time()
+            end
             activate(pressed)
             return
         end
@@ -6169,6 +7024,9 @@ function on_touch(ev, x, y)
     end
     if battle_ops.touch_paused then
         battle_ops.touch_paused = false
+    end
+    if screen == "game" then
+        tick_time()
     end
 end
 
@@ -6187,16 +7045,15 @@ function on_vswipe(dir)
 end
 
 function on_key(key)
+    if fast_ops.intro_delay then
+        return
+    end
+    if fast_ops.walk then
+        fast_ops.cancel_walk()
+    end
     layout()
     if screen == "game" then
         tick_time()
-    end
-    if overlay and overlay.kind == "battle" then
-        debug_log(
-            "key",
-            key,
-            overlay.phase
-        )
     end
     local left_key, right_key = 0, 2
     if ui.landscape then
@@ -6210,13 +7067,29 @@ function on_key(key)
 end
 
 function on_timer()
+    if fast_ops.intro_delay then
+        local remaining = (fast_ops.intro_at or 0) - current_ms()
+        if remaining > 0 then
+            if sys.set_timer then
+                pcall(sys.set_timer, remaining)
+            end
+            return
+        end
+        fast_ops.intro_delay = false
+        talk_fairy0()
+        present("modal")
+        battle_ops.stop_timer()
+        return
+    end
+    if fast_ops.walk then
+        fast_ops.walk_tick()
+        return
+    end
     if battle_ops.touch_paused then
         local elapsed = current_ms() - (battle_ops.paused_at or 0)
         if elapsed < 1200 then
-            debug_log("timer_pause_hold", elapsed)
             return
         end
-        debug_log("timer_pause_resume", elapsed)
         battle_ops.touch_paused = false
     end
     if screen == "game" and overlay and overlay.kind == "battle" then
@@ -6227,10 +7100,24 @@ function on_timer()
 end
 
 function on_wake()
+    fast_ops.tap = nil
     last_ms = current_ms()
     layout()
     update_keys()
     refresh_page()
+    if fast_ops.intro_delay then
+        if sys.set_timer then
+            local remaining = (fast_ops.intro_at or 0) - current_ms()
+            pcall(sys.set_timer, remaining > 0 and remaining or 1)
+        end
+        return
+    end
+    if fast_ops.walk then
+        if sys.set_timer then
+            pcall(sys.set_timer, 110)
+        end
+        return
+    end
     if overlay and overlay.kind == "battle"
         and (overlay.phase == "hero" or overlay.phase == "monster") then
         battle_ops.start_timer()
@@ -6239,6 +7126,9 @@ end
 
 function on_exit()
     battle_ops.stop_timer()
+    fast_ops.tap = nil
+    fast_ops.walk = nil
+    fast_ops.walk_at = nil
     if state then
         store_active_floor()
         persist()

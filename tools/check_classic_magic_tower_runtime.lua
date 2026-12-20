@@ -1,11 +1,19 @@
 local W, H = 684, 1182
+local GRID = 11
+local CELL = 58
+local STRIDE = CELL + 2
 local now = 0
 local timer_ms = 0
 local beep_count = 0
 local exit_calls = 0
 local calls = 0
 local flushes = 0
+local page_flushes = 0
+local full_flushes = 0
 local last_flush = nil
+local flush_history = {}
+local text_history = {}
+local drag_mode_state = false
 
 local function finite(value)
     assert(
@@ -75,7 +83,7 @@ gfx = {
         point(cx - radius, cy - radius, "circle tl")
         point(cx + radius, cy + radius, "circle br")
     end,
-    text = function(x, y, _, size)
+    text = function(x, y, content, size)
         finite(x)
         finite(y)
         assert(
@@ -83,6 +91,12 @@ gfx = {
             string.format("text out y=%.1f size=%d H=%d", y, size, H)
         )
         assert(x >= 0 and x <= W + 2, "text x out")
+        text_history[#text_history + 1] = {
+            text = tostring(content),
+            size = size,
+            x = x,
+            y = y,
+        }
         calls = calls + 1
     end,
     text_w = function(content, size)
@@ -92,13 +106,19 @@ gfx = {
     end,
     flush = function(mode, x, y, w, h)
         flushes = flushes + 1
+        if mode == "page" and not w then
+            page_flushes = page_flushes + 1
+        end
         if w then
             rect(x, y, w, h, "flush")
             last_flush = {mode = mode, x = x, y = y, w = w, h = h}
+            flush_history[#flush_history + 1] = last_flush
         elseif mode == "full" then
             last_flush = {mode = mode}
+            flush_history[#flush_history + 1] = last_flush
         end
         if mode == "full" then
+            full_flushes = full_flushes + 1
             assert(not w)
         end
     end,
@@ -115,7 +135,11 @@ sys = {
     exit = function()
         exit_calls = exit_calls + 1
     end,
-    drag_mode = function()
+    drag_mode = function(enabled)
+        if enabled ~= nil then
+            drag_mode_state = enabled == true
+        end
+        return drag_mode_state
     end,
     beep = function()
         beep_count = beep_count + 1
@@ -170,6 +194,16 @@ local function ui()
     return app.debug_layout()
 end
 
+local function find_text(content)
+    for index = #text_history, 1, -1 do
+        local entry = text_history[index]
+        if entry.text == content then
+            return entry
+        end
+    end
+    return nil
+end
+
 local function tap(region)
     local x = region.x + region.w / 2
     local y = region.y + region.h / 2
@@ -178,7 +212,7 @@ local function tap(region)
 end
 
 local function swipe(direction)
-    now = now + 250
+    now = now + 400
     local x, y = 20, 20
     local dx, dy = 0, 0
     if direction == "up" then
@@ -251,6 +285,11 @@ local function start_game()
         "new game did not open intro"
     )
     close_dialogues()
+    if timer_ms > 0 then
+        now = now + timer_ms
+        on_timer()
+        close_dialogues()
+    end
     current_state, current_screen, current_overlay = app.debug_state()
     assert(current_screen == "game" and not current_overlay)
     assert(
@@ -313,6 +352,11 @@ local function check_home_restart_confirmation()
         "confirm did not start a fresh game"
     )
     close_dialogues()
+    if timer_ms > 0 then
+        now = now + timer_ms
+        on_timer()
+        close_dialogues()
+    end
     current_state, current_screen, current_overlay = app.debug_state()
     assert(
         current_screen == "game"
@@ -341,7 +385,8 @@ local function check_settings_and_auto_skip()
             and current_settings.battle_speed == "normal"
             and current_settings.sound == true
             and current_settings.gesture_hint == true
-            and current_settings.item_popup == true,
+            and current_settings.item_popup == true
+            and current_settings.full_refresh_steps == 30,
         "settings defaults changed"
     )
     current_ui = ui()
@@ -351,10 +396,38 @@ local function check_settings_and_auto_skip()
             and current_ui.settings_sound.h >= 44
             and current_ui.settings_hint.h >= 44
             and current_ui.settings_item_popup.h >= 44
+            and current_ui.settings_refresh[1].h >= 44
             and current_ui.settings_clear.h >= 44,
         "settings touch target is too small"
     )
+    text_history = {}
     on_draw()
+    if W < H then
+        for _, label in ipairs({
+            "战 斗",
+            "反 馈",
+            "界 面",
+            "存 档",
+            "清残影间隔",
+        }) do
+            local entry = find_text(label)
+            assert(
+                entry and entry.size >= 20,
+                "portrait settings heading too small: " .. label
+            )
+        end
+        assert(
+            current_ui.settings_interface.y
+                - (current_ui.settings_feedback.y
+                    + current_ui.settings_feedback.h) >= 34,
+            "portrait settings headings overlap the cards"
+        )
+        assert(
+            current_ui.settings_note.y
+                + current_ui.settings_note.h <= H - 6,
+            "portrait settings page overflows the viewport"
+        )
+    end
 
     tap(current_ui.settings_auto)
     current_ui = ui()
@@ -365,12 +438,15 @@ local function check_settings_and_auto_skip()
     tap(current_ui.settings_hint)
     current_ui = ui()
     tap(current_ui.settings_item_popup)
+    current_ui = ui()
+    tap(current_ui.settings_refresh[2])
     assert(
         current_settings.auto_skip_battle == true
             and current_settings.battle_speed == "fast"
             and current_settings.sound == false
             and current_settings.gesture_hint == false
-            and current_settings.item_popup == false,
+            and current_settings.item_popup == false
+            and current_settings.full_refresh_steps == 60,
         "settings toggles did not update"
     )
     assert(fs.exists("settings.json"), "settings were not saved")
@@ -404,6 +480,8 @@ local function check_settings_and_auto_skip()
     local cells = app.debug_cells()
     cells[index_of(5, 6)] = 40
     local beep_before = beep_count
+    local pages_before = page_flushes
+    local full_before = full_flushes
     swipe("right")
     current_overlay = select(3, app.debug_state())
     assert(
@@ -411,6 +489,16 @@ local function check_settings_and_auto_skip()
             and current_overlay.kind == "battle_result"
             and timer_ms == 0,
         "auto skip did not show merged battle result"
+    )
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "auto battle result used a full-page refresh"
+    )
+    assert(
+        last_flush
+            and last_flush.mode == "page"
+            and last_flush.w,
+        "auto battle result did not use a bounded page refresh"
     )
     assert(beep_count == beep_before, "muted auto skip still beeped")
     assert(current_state.hp == 1000, "auto skip committed HP too early")
@@ -423,7 +511,13 @@ local function check_settings_and_auto_skip()
             and current_ui.modal_close.h >= 44,
         "auto battle result has no confirm target"
     )
+    pages_before = page_flushes
+    full_before = full_flushes
     press_right()
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "closing auto battle result used a full-page refresh"
+    )
     assert(current_state.hp == 980 and current_state.gold == 1)
     assert(cells[index_of(5, 6)] == 0)
 
@@ -598,6 +692,10 @@ local function check_battle_and_notice()
             and current_ui.modal_primary.h >= 44,
         "battle continue target is too small"
     )
+    assert(
+        current_ui.modal.h <= 430,
+        "victory card was not compact"
+    )
 
     press_right()
     current_overlay = select(3, app.debug_state())
@@ -606,7 +704,32 @@ local function check_battle_and_notice()
         "victory chest did not advance to rewards"
     )
     on_draw()
+    current_ui = ui()
+    assert(
+        current_ui.modal.h <= 430,
+        "reward card was not compact"
+    )
+    local pages_before = page_flushes
+    local full_before = full_flushes
+    flush_history = {}
     press_right()
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "closing battle rewards used a full-page refresh"
+    )
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "page" then
+            assert(
+                entry.w and entry.h <= 460,
+                "battle reward close refreshed a large region"
+            )
+        else
+            assert(
+                entry.mode == "fast",
+                "battle reward close used an unexpected refresh mode"
+            )
+        end
+    end
     assert(current_state.hp == 980)
     assert(current_state.gold == 1 and current_state.exp == 1)
     assert(current_state.x == 6 and current_state.y == 5)
@@ -619,6 +742,8 @@ local function check_battle_and_notice()
     cells[index_of(5, 6)] = 6
     local keys_before = current_state.yk
     current_ui = ui()
+    pages_before = page_flushes
+    full_before = full_flushes
     swipe("right")
     current_overlay = select(3, app.debug_state())
     assert(
@@ -626,6 +751,16 @@ local function check_battle_and_notice()
             and current_overlay.kind == "notice"
             and current_overlay.text:find("黄钥匙", 1, true),
         "item pickup banner did not open"
+    )
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "item pickup popup used a full-page refresh"
+    )
+    assert(
+        last_flush
+            and last_flush.mode == "page"
+            and last_flush.w,
+        "item pickup popup did not use a bounded page refresh"
     )
     assert(current_state.yk == keys_before + 1)
     assert(cells[index_of(5, 6)] == 0)
@@ -638,7 +773,39 @@ local function check_battle_and_notice()
             and current_ui.modal_close.h >= 44,
         "notice close target is too small"
     )
+    pages_before = page_flushes
+    full_before = full_flushes
+    flush_history = {}
     press_right()
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "closing item pickup popup used a full-page refresh"
+    )
+    local key_strip_flush = false
+    assert(
+        #flush_history <= 6,
+        "closing item pickup popup used too many refreshes"
+    )
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "page" then
+            assert(
+                entry.w and entry.h <= 260,
+                "item popup close refreshed a large region"
+            )
+            if entry.h <= 50 then
+                key_strip_flush = true
+            end
+        else
+            assert(
+                entry.mode == "fast",
+                "item popup close used an unexpected refresh mode"
+            )
+        end
+    end
+    assert(
+        key_strip_flush,
+        "closing key popup did not limit the HUD refresh to the key strip"
+    )
     assert(not select(3, app.debug_state()))
 
     current_state = start_game()
@@ -806,6 +973,663 @@ local function check_battle_and_notice()
     on_exit()
 end
 
+local function check_single_step_and_autopath()
+    local current_state = start_game()
+    assert(
+        drag_mode_state == false,
+        "single-step movement must keep drag mode disabled"
+    )
+    text_history = {}
+    on_draw()
+    assert(
+        not find_text("最近消息"),
+        "duplicate recent-message card is still drawn"
+    )
+
+    app.debug_enter(1, 5, 5)
+    local cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    local flushes_before = flushes
+    local full_before = full_flushes
+    local pages_before = page_flushes
+    local calls_before = calls
+    on_touch("down", 20, 20)
+    for step = 1, 8 do
+        on_touch("move", 20 + step * 12, 20)
+    end
+    assert(
+        current_state.x == 5,
+        "raw move events must not trigger continuous movement"
+    )
+    on_touch("up", 116, 20)
+    assert(
+        current_state.x == 6,
+        "a slow swipe should move exactly one tile"
+    )
+    assert(
+        calls - calls_before < 500,
+        "normal move redrew the whole screen"
+    )
+    assert(
+        flushes - flushes_before == 1,
+        "normal move should flush only one changed region"
+    )
+    assert(
+        last_flush
+            and last_flush.mode == "fast"
+            and last_flush.w <= 130
+            and last_flush.h <= 70,
+        "normal move refreshed too large an area"
+    )
+    assert(
+        full_flushes == full_before,
+        "normal move triggered a full refresh"
+    )
+    assert(
+        page_flushes == pages_before,
+        "normal move triggered a page refresh"
+    )
+
+    swipe("right")
+    swipe("right")
+    swipe("right")
+    assert(
+        current_state.x == 9,
+        "consecutive swipes did not move one tile each"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    on_touch("down", 20, 20)
+    on_touch("up", 84, 20)
+    now = now + 150
+    on_touch("down", 20, 20)
+    on_touch("up", 84, 20)
+    now = now + 150
+    on_touch("down", 20, 20)
+    on_touch("up", 84, 20)
+    assert(
+        current_state.x == 8,
+        "consecutive swipes should each move one tile"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    cells[index_of(5, 6)] = 1
+    now = now + 1000
+    flush_history = {}
+    swipe("right")
+    assert(#flush_history > 0, "first wall swipe gave no feedback")
+    pages_before = page_flushes
+    swipe("right")
+    swipe("right")
+    assert(current_state.x == 5, "wall swipe moved unexpectedly")
+    assert(
+        page_flushes == pages_before,
+        "repeated wall swipes refreshed the message panel again"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    on_swipe(-1)
+    now = now + 150
+    on_swipe(-1)
+    now = now + 150
+    on_swipe(-1)
+    assert(
+        current_state.x == 8,
+        "smooth system swipes were blocked after the previous move"
+    )
+
+    app.debug_enter(1, 5, 5)
+    now = now + 1000
+    on_touch("down", 20, 20)
+    on_touch("up", 84, 20)
+    now = now + 40
+    on_swipe(-1)
+    assert(
+        current_state.x == 6,
+        "duplicate system callback moved a second tile"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    cells[index_of(5, 6)] = 1
+    local current_ui = ui()
+    local wall_x = current_ui.board.x + 6 * STRIDE + CELL / 2
+    local wall_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    flush_history = {}
+    on_touch("down", wall_x, wall_y)
+    on_touch("up", wall_x, wall_y)
+    assert(
+        current_state.x == 5,
+        "wall tap moved the hero"
+    )
+    local inspect_page = false
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "page" then
+            inspect_page = true
+            assert(
+                entry.w and entry.h <= 260,
+                "tile inspect refreshed the full inspector panel"
+            )
+        end
+    end
+    assert(
+        inspect_page,
+        "wall tap did not use the inspector content region"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    local target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    local target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    flush_history = {}
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 5 and timer_ms == 110,
+        "the first floor tap must schedule a step walk"
+    )
+    assert(
+        #flush_history == 0,
+        "starting a floor walk flushed the inspector"
+    )
+    now = now + 200
+    flush_history = {}
+    pages_before = page_flushes
+    full_before = full_flushes
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 8 and current_state.y == 5,
+        "double tap did not phase-walk to the reachable cell"
+    )
+    assert(
+        timer_ms == 0,
+        "double tap did not cancel the pending step walk"
+    )
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "double-tap pathfinding used a page or full refresh"
+    )
+    local small_flushes = 0
+    for _, entry in ipairs(flush_history) do
+        assert(
+            entry.mode == "fast",
+            "auto path refreshed a non-fast region"
+        )
+        if entry.w and entry.w <= 66 and entry.h <= 66 then
+            small_flushes = small_flushes + 1
+        end
+    end
+    assert(
+        small_flushes >= 2,
+        "auto path did not refresh the old and new cells separately"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    for row = 0, GRID - 1 do
+        cells[index_of(row, 6)] = 1
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    now = now + 200
+    pages_before = page_flushes
+    full_before = full_flushes
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 5 and current_state.y == 5,
+        "double tap crossed a wall"
+    )
+    assert(
+        page_flushes == pages_before and full_flushes == full_before,
+        "failed auto path used a page or full refresh"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    cells[index_of(5, 8)] = 6
+    now = now + 1000
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    now = now + 200
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 5,
+        "double tap moved onto a non-empty tile"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for index = 1, #cells do
+        cells[index] = 0
+    end
+    cells[index_of(0, 0)] = 13
+    now = now + 1000
+    current_ui = ui()
+    local stair_x = current_ui.board.x + CELL / 2
+    local stair_y = current_ui.board.y + CELL / 2
+    on_touch("down", stair_x, stair_y)
+    on_touch("up", stair_x, stair_y)
+    now = now + 200
+    on_touch("down", stair_x, stair_y)
+    on_touch("up", stair_x, stair_y)
+    assert(
+        current_state.floor == 2,
+        "double tap did not use the upstairs"
+    )
+
+    app.debug_enter(2, 5, 5)
+    cells = app.debug_cells()
+    for index = 1, #cells do
+        cells[index] = 0
+    end
+    cells[index_of(0, 0)] = 14
+    now = now + 1000
+    current_ui = ui()
+    stair_x = current_ui.board.x + CELL / 2
+    stair_y = current_ui.board.y + CELL / 2
+    on_touch("down", stair_x, stair_y)
+    on_touch("up", stair_x, stair_y)
+    now = now + 200
+    on_touch("down", stair_x, stair_y)
+    on_touch("up", stair_x, stair_y)
+    assert(
+        current_state.floor == 1,
+        "double tap did not use the downstairs"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 3, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 5 and timer_ms == 110,
+        "single floor tap did not start step walking"
+    )
+    flush_history = {}
+    for step = 1, 3 do
+        on_timer()
+        assert(
+            current_state.x == 5 + step,
+            "step walk did not move exactly one cell"
+        )
+    end
+    assert(
+        timer_ms == 0 and current_state.x == 8,
+        "step walk did not stop at the target"
+    )
+    local walk_fast = 0
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "fast" then
+            walk_fast = walk_fast + 1
+            assert(
+                entry.w
+                    and entry.w <= 130
+                    and entry.h <= 70,
+                "step walk refreshed a non-local region"
+            )
+        else
+            assert(
+                entry.mode == "full",
+                "step walk used a page refresh"
+            )
+        end
+    end
+    assert(
+        walk_fast == 3,
+        "step walk did not flush once per cell"
+    )
+    on_timer()
+    assert(
+        current_state.x == 8,
+        "finished walk kept moving"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for index = 1, #cells do
+        cells[index] = 0
+    end
+    cells[index_of(2, 5)] = 13
+    now = now + 1000
+    current_ui = ui()
+    stair_x = current_ui.board.x + 5 * STRIDE + CELL / 2
+    stair_y = current_ui.board.y + 2 * STRIDE + CELL / 2
+    on_touch("down", stair_x, stair_y)
+    on_touch("up", stair_x, stair_y)
+    assert(
+        current_state.floor == 1
+            and current_state.x == 5
+            and current_state.y == 5
+            and timer_ms == 110,
+        "single stair tap did not start step walking"
+    )
+    on_timer()
+    assert(
+        current_state.floor == 1 and current_state.y == 4,
+        "stair walk step 1 mismatch"
+    )
+    on_timer()
+    assert(
+        current_state.floor == 1 and current_state.y == 3,
+        "stair walk step 2 mismatch"
+    )
+    on_timer()
+    assert(
+        current_state.floor == 2 and timer_ms == 0,
+        "stair walk did not enter the next floor"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 3, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(timer_ms == 110, "walk setup failed")
+    now = now + 150
+    on_swipe(-1)
+    assert(
+        current_state.x == 6 and timer_ms == 0,
+        "swipe did not cancel step walking"
+    )
+    on_timer()
+    assert(
+        current_state.x == 6,
+        "cancelled step walk kept moving"
+    )
+
+    current_state = start_game()
+    local current_settings = app.debug_settings()
+    current_settings.full_refresh_steps = 30
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 6 do
+        cells[index_of(5, column)] = 0
+    end
+    local function alternate_swipes(count)
+        for _ = 1, count do
+            swipe(current_state.x == 5 and "left" or "right")
+        end
+    end
+    local function swipe_until_full()
+        local before = full_flushes
+        while full_flushes == before do
+            alternate_swipes(1)
+        end
+    end
+    now = now + 1000
+    swipe_until_full()
+    full_before = full_flushes
+    alternate_swipes(29)
+    assert(
+        full_flushes == full_before,
+        "full refresh fired before the configured 30 steps"
+    )
+    alternate_swipes(1)
+    assert(
+        full_flushes == full_before + 1,
+        "full refresh did not honor the 30-step setting"
+    )
+    current_settings.full_refresh_steps = 60
+    full_before = full_flushes
+    alternate_swipes(59)
+    assert(
+        full_flushes == full_before,
+        "full refresh fired before the configured 60 steps"
+    )
+    alternate_swipes(1)
+    assert(
+        full_flushes == full_before + 1,
+        "full refresh did not honor the 60-step setting"
+    )
+    current_settings.full_refresh_steps = 30
+    on_exit()
+    assert(drag_mode_state == false, "exit left drag mode enabled")
+end
+
+local function check_dialogue_skip()
+    on_init()
+    on_draw()
+    now = now + 1000
+    on_key(right_key())
+    local current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "dialogue"
+            and current_overlay.index == 1
+            and #current_overlay.pages == 4
+            and current_overlay.pages[1].speaker == "n",
+        "opening narration did not open before intro"
+    )
+    local opening_text = ""
+    for _, page in ipairs(current_overlay.pages) do
+        opening_text = opening_text .. page.text .. "\n"
+    end
+    for _, phrase in ipairs({
+        "这是一个很古老的故事",
+        "在遥远的西方大地上",
+        "抢走了国王唯一的女儿",
+        "他便将王位让给他",
+        "可一点儿线索都没有找到",
+        "第三十一天",
+        "却没有一个人可以回来",
+        "而我们的故事，便是从这里开始……",
+    }) do
+        assert(
+            opening_text:find(phrase, 1, true),
+            "opening narration is missing: " .. phrase
+        )
+    end
+    on_draw()
+    if W > H then
+        assert(
+            last_keys[1] == "继续" and last_keys[2] == "跳过",
+            "landscape dialogue keys should be continue / skip"
+        )
+    else
+        assert(
+            last_keys[1] == "跳过" and last_keys[2] == "继续",
+            "portrait dialogue keys should be skip / continue"
+        )
+    end
+    local current_ui = ui()
+    assert(
+        current_ui.modal
+            and current_ui.modal.x == 0
+            and current_ui.modal.y == 0
+            and current_ui.modal.w == W
+            and current_ui.modal.h == H
+            and not current_ui.modal_secondary
+            and not current_ui.modal_primary,
+        "opening narration is not full screen"
+    )
+    tap(current_ui.modal)
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "dialogue"
+            and current_overlay.fullscreen == true
+            and current_overlay.index == 2,
+        "tapping the full-screen opening did not advance one page"
+    )
+    press_right()
+    assert(
+        select(3, app.debug_state()).index == 3,
+        "opening page 3 did not open"
+    )
+    press_right()
+    assert(
+        select(3, app.debug_state()).index == 4,
+        "opening page 4 did not open"
+    )
+    press_right()
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and not current_state.flags.intro_done
+            and current_state.yk == 0
+            and current_state.time == 0
+            and timer_ms == 2000,
+        "opening completion did not show the map before dialogue"
+    )
+    assert(
+        last_keys[1] == "—" and last_keys[2] == "—",
+        "soft keys should be disabled during the scene pause"
+    )
+    local before_x, before_y = current_state.x, current_state.y
+    swipe("up")
+    on_key(left_key())
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.x == before_x
+            and current_state.y == before_y,
+        "input escaped the scene pause"
+    )
+    on_timer()
+    assert(
+        timer_ms == 1600 and not select(3, app.debug_state()),
+        "scene pause did not wait the full two seconds"
+    )
+    now = now + 1600
+    on_timer()
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "dialogue"
+            and not current_overlay.fullscreen
+            and current_overlay.index == 1
+            and not current_state.flags.intro_done
+            and current_state.yk == 0
+            and current_state.time == 0
+            and timer_ms == 0,
+        "scene pause did not open the existing intro dialogue"
+    )
+    now = now + 1000
+    on_key(left_key())
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.flags.intro_done
+            and current_state.yk == 1
+            and current_state.bk == 1
+            and current_state.rk == 1
+            and current_state.time == 0,
+        "intro skip did not run the story callback"
+    )
+
+    current_state.flags.cross = true
+    app.debug_enter(0, 5, 8)
+    swipe("left")
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay
+            and current_overlay.kind == "dialogue"
+            and current_overlay.index == 1,
+        "fairy dialogue did not open"
+    )
+    now = now + 1000
+    on_key(left_key())
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.flags.cross_done
+            and not current_state.flags.cross,
+        "physical dialogue skip did not run the story callback"
+    )
+
+    on_init()
+    on_draw()
+    now = now + 1000
+    on_key(right_key())
+    now = now + 1000
+    on_key(left_key())
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and timer_ms == 2000
+            and not current_state.flags.intro_done,
+        "skipping the opening did not enter the map pause"
+    )
+    now = now + 2000
+    on_timer()
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "dialogue"
+            and not current_overlay.fullscreen
+            and current_overlay.index == 1
+            and not current_state.flags.intro_done
+            and timer_ms == 0,
+        "skipping the opening did not open the intro after the pause"
+    )
+    on_draw()
+end
+
 local viewports = {
     {684, 1182},
     {1182, 684},
@@ -820,8 +1644,10 @@ for _, viewport in ipairs(viewports) do
     flushes = 0
     local current_state
     check_home_restart_confirmation()
+    check_dialogue_skip()
     check_settings_and_auto_skip()
     check_battle_and_notice()
+    check_single_step_and_autopath()
     current_state = start_game()
     local current_ui = ui()
     assert(current_ui.W == W and current_ui.H == H)
