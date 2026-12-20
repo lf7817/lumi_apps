@@ -2921,7 +2921,12 @@ local function draw_inspector()
         end
     else
         title = floor_label(state.floor)
-        detail = message ~= "" and message or floor_note(state.floor)
+        if fast_ops.walk_moving then
+            detail = fast_ops.walk_msg
+                or "自动寻路中，请稍候…"
+        else
+            detail = message ~= "" and message or floor_note(state.floor)
+        end
     end
     gfx.text(
         region.x + 18,
@@ -5413,8 +5418,12 @@ do
         if selected then
             selected_id = selected.row * GRID + selected.column
         end
+        local detail = message
+        if fast_ops.walk_moving then
+            detail = "\3" .. (fast_ops.walk_msg or "")
+        end
         return selected_id
-            .. "\1" .. message
+            .. "\1" .. detail
             .. "\1" .. state.floor
             .. "\1" .. state.atk
             .. "\1" .. state.def
@@ -5790,17 +5799,34 @@ do
         end
     end
 
-    fast_ops.cancel_walk = function()
+    fast_ops.cancel_walk = function(silent)
         if not fast_ops.walk then
             return
         end
+        local was_moving = fast_ops.walk_moving
         fast_ops.walk = nil
         fast_ops.walk_at = nil
+        fast_ops.walk_moving = nil
+        fast_ops.walk_msg = nil
         battle_ops.stop_timer()
+        if was_moving and not silent
+            and screen == "game" and not overlay then
+            draw_inspector()
+            flush_rect("page", ui.inspector_content_region)
+        end
+    end
+
+    fast_ops.walk_busy = function()
+        if fast_ops.walk_msg == "自动寻路中，请稍后再试。" then
+            return
+        end
+        fast_ops.walk_msg = "自动寻路中，请稍后再试。"
+        draw_inspector()
+        flush_rect("page", ui.inspector_content_region)
     end
 
     fast_ops.begin_walk = function(row, column)
-        fast_ops.cancel_walk()
+        fast_ops.cancel_walk(true)
         if not state or state.finished
             or screen ~= "game" or overlay then
             return false
@@ -5888,8 +5914,10 @@ do
         end
         fast_ops.walk = steps
         fast_ops.walk_at = 1
+        fast_ops.walk_moving = false
+        fast_ops.walk_msg = nil
         if sys.set_timer then
-            pcall(sys.set_timer, 110)
+            pcall(sys.set_timer, 300)
         end
         return true
     end
@@ -5909,27 +5937,42 @@ do
             fast_ops.tapAt = -10000
             return
         end
+        if not fast_ops.walk_moving then
+            fast_ops.walk_moving = true
+            selected = nil
+            draw_inspector()
+            flush_rect("page", ui.inspector_content_region)
+        end
         local before = capture_fast_view()
         local dx = step.column - state.x
         local dy = step.row - state.y
         if math.abs(dx) + math.abs(dy) ~= 1 then
-            fast_ops.cancel_walk()
+            fast_ops.cancel_walk(true)
             return
         end
         local result = attempt_move(dx, dy)
         if overlay and overlay.before == nil then
             overlay.before = before
         end
+        local moved = not overlay
+            and state.x == step.column
+            and state.y == step.row
+            and before.floor == state.floor
+        if not moved then
+            fast_ops.cancel_walk(true)
+            if result == "fast" then
+                present_move(before)
+            elseif result and result ~= "none" then
+                present(result)
+            end
+            fast_ops.tap = nil
+            fast_ops.tapAt = -10000
+            return
+        end
         if result == "fast" then
             present_move(before)
         elseif result and result ~= "none" then
             present(result)
-        end
-        if overlay or state.x ~= step.column or state.y ~= step.row then
-            fast_ops.cancel_walk()
-            fast_ops.tap = nil
-            fast_ops.tapAt = -10000
-            return
         end
         fast_ops.walk_at = index + 1
         if steps[index + 1] then
@@ -6783,6 +6826,10 @@ local function activate(id)
 end
 
 local function gesture_move(direction, source)
+    if fast_ops.walk_moving then
+        fast_ops.walk_busy()
+        return
+    end
     if fast_ops.intro_delay or screen ~= "game" or overlay then
         return
     end
@@ -6886,6 +6933,8 @@ function on_init()
     fast_ops.intro_delay = false
     fast_ops.walk = nil
     fast_ops.walk_at = nil
+    fast_ops.walk_moving = nil
+    fast_ops.walk_msg = nil
     math.randomseed(math.floor(current_ms()) % 2147483647)
     settings = settings_ops.load()
     saved_state = load_saved_state()
@@ -6918,6 +6967,12 @@ function on_touch(ev, x, y)
         touch_start = nil
         return
     end
+    if fast_ops.walk_moving then
+        fast_ops.walk_busy()
+        press_id = nil
+        touch_start = nil
+        return
+    end
     if screen == "game" and overlay then
         tick_time()
     end
@@ -6926,14 +6981,15 @@ function on_touch(ev, x, y)
         and overlay.kind == "battle"
         and (overlay.phase == "hero" or overlay.phase == "monster")
     if ev == "down" then
-        if fast_ops.walk then
+        local id = hit_at(x, y)
+        if fast_ops.walk
+            and (not id or fast_ops.tap ~= id) then
             fast_ops.cancel_walk()
         end
         if battle_active then
             battle_ops.touch_paused = true
             battle_ops.paused_at = current_ms()
         end
-        local id = hit_at(x, y)
         if id == "battle_skip" then
             battle_ops.touch_paused = false
             press_id = nil
@@ -7049,7 +7105,7 @@ function on_key(key)
         return
     end
     if fast_ops.walk then
-        fast_ops.cancel_walk()
+        fast_ops.cancel_walk(true)
     end
     layout()
     if screen == "game" then
@@ -7129,6 +7185,8 @@ function on_exit()
     fast_ops.tap = nil
     fast_ops.walk = nil
     fast_ops.walk_at = nil
+    fast_ops.walk_moving = nil
+    fast_ops.walk_msg = nil
     if state then
         store_active_floor()
         persist()

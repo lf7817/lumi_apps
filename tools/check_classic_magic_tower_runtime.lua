@@ -204,6 +204,14 @@ local function find_text(content)
     return nil
 end
 
+local function all_text()
+    local parts = {}
+    for _, entry in ipairs(text_history) do
+        parts[#parts + 1] = entry.text
+    end
+    return table.concat(parts, "")
+end
+
 local function tap(region)
     local x = region.x + region.w / 2
     local y = region.y + region.h / 2
@@ -1146,7 +1154,7 @@ local function check_single_step_and_autopath()
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     assert(
-        current_state.x == 5 and timer_ms == 110,
+        current_state.x == 5 and timer_ms == 300,
         "the first floor tap must schedule a step walk"
     )
     assert(
@@ -1283,7 +1291,7 @@ local function check_single_step_and_autopath()
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     assert(
-        current_state.x == 5 and timer_ms == 110,
+        current_state.x == 5 and timer_ms == 300,
         "single floor tap did not start step walking"
     )
     flush_history = {}
@@ -1308,6 +1316,15 @@ local function check_single_step_and_autopath()
                     and entry.h <= 70,
                 "step walk refreshed a non-local region"
             )
+        elseif entry.mode == "page" then
+            assert(
+                entry.w and entry.h <= 200,
+                string.format(
+                    "walk message refresh exceeded the inspector content region: %sx%s",
+                    tostring(entry.w),
+                    tostring(entry.h)
+                )
+            )
         else
             assert(
                 entry.mode == "full",
@@ -1327,6 +1344,66 @@ local function check_single_step_and_autopath()
 
     app.debug_enter(1, 5, 5)
     cells = app.debug_cells()
+    for column = 3, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    text_history = {}
+    on_timer()
+    assert(
+        current_state.x == 6 and timer_ms == 110,
+        "walk did not start stepping before hint test"
+    )
+    assert(
+        all_text():find("自动寻路中，请稍候…", 1, true),
+        "walk did not show the progress hint"
+    )
+    now = now + 1200
+    local flushes_before_busy = flushes
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 6 and timer_ms == 110,
+        "tap during walk should be ignored"
+    )
+    assert(
+        all_text():find("自动寻路中，请稍后再试。", 1, true),
+        "ignored gesture did not show the retry hint"
+    )
+    assert(
+        flushes == flushes_before_busy + 1,
+        "busy tap refreshed more than the hint area"
+    )
+    on_swipe(-1)
+    assert(
+        current_state.x == 6
+            and timer_ms == 110
+            and flushes == flushes_before_busy + 1,
+        "swipe during walk should be ignored"
+    )
+    on_timer()
+    assert(
+        current_state.x == 7,
+        "walk did not continue after ignored gestures"
+    )
+    text_history = {}
+    on_timer()
+    assert(
+        current_state.x == 8 and timer_ms == 0,
+        "walk did not finish after ignored gestures"
+    )
+    assert(
+        not all_text():find("自动寻路", 1, true),
+        "walk hint did not clear after finishing"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
     for index = 1, #cells do
         cells[index] = 0
     end
@@ -1341,7 +1418,7 @@ local function check_single_step_and_autopath()
         current_state.floor == 1
             and current_state.x == 5
             and current_state.y == 5
-            and timer_ms == 110,
+            and timer_ms == 300,
         "single stair tap did not start step walking"
     )
     on_timer()
@@ -1371,7 +1448,7 @@ local function check_single_step_and_autopath()
     target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
-    assert(timer_ms == 110, "walk setup failed")
+    assert(timer_ms == 300, "walk setup failed")
     now = now + 150
     on_swipe(-1)
     assert(
