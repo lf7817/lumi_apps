@@ -2331,7 +2331,7 @@ local function draw_settings()
         gfx.text(
             interface.x + 22,
             interface.y + 58,
-            "在常驻提示区底部显示“滑动单步 / 双击寻路”。",
+            "在提示区底部显示“滑动单步 / 双击寻路”。",
             16,
             false,
             G.MUTED,
@@ -2380,7 +2380,7 @@ local function draw_settings()
         gfx.text(
             interface.x + 22,
             interface.y + 210,
-            "关闭后只在常驻提示区显示；特殊宝物说明仍保留。",
+            "关闭后只在提示区显示；特殊宝物说明仍保留。",
             16,
             false,
             G.MUTED,
@@ -2666,7 +2666,7 @@ local function draw_settings()
         gfx.text(
             interface.x + 22,
             interface.y + 58,
-            "在常驻提示区底部显示“滑动单步 / 双击寻路”。",
+            "在提示区底部显示“滑动单步 / 双击寻路”。",
             16,
             false,
             G.MUTED,
@@ -2715,7 +2715,7 @@ local function draw_settings()
         gfx.text(
             interface.x + 22,
             interface.y + 210,
-            "关闭后只在常驻提示区显示；特殊宝物说明仍保留。",
+            "关闭后只在提示区显示；特殊宝物说明仍保留。",
             16,
             false,
             G.MUTED,
@@ -2893,7 +2893,7 @@ local function draw_inspector()
     gfx.text(
         region.x + 18,
         region.y + 12,
-        "常驻提示 · 当前选择",
+        "当前提示",
         14,
         true,
         G.MUTED,
@@ -6741,7 +6741,7 @@ local function activate(id)
         settings.item_popup = not settings.item_popup
         settings_status = settings.item_popup
             and "拾取物品弹窗已开启。"
-            or "拾取物品弹窗已关闭，仅在常驻提示区显示。"
+            or "拾取物品弹窗已关闭，仅在提示区显示。"
         settings_ops.save()
         present("page")
         return

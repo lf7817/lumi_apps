@@ -410,6 +410,10 @@ local function check_settings_and_auto_skip()
     )
     text_history = {}
     on_draw()
+    assert(
+        not all_text():find("常驻", 1, true),
+        "settings copy exposes the internal term 常驻"
+    )
     if W < H then
         for _, label in ipairs({
             "战 斗",
@@ -992,6 +996,11 @@ local function check_single_step_and_autopath()
     assert(
         not find_text("最近消息"),
         "duplicate recent-message card is still drawn"
+    )
+    assert(
+        find_text("当前提示")
+            and not all_text():find("常驻提示", 1, true),
+        "inspector heading should use user-facing copy"
     )
 
     app.debug_enter(1, 5, 5)
