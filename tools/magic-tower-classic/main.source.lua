@@ -10,7 +10,7 @@ local GAP = 2
 local STRIDE = CELL + GAP
 local BOARD_SIZE = GRID * STRIDE - GAP
 local FULL_REFRESH_STEPS = 30
-local HIDDEN_LIMIT_MS = 1500000
+local HIDDEN_LIMIT_MS = 3600000
 local G = gfx.G
 
 local MAP_DATA = {
@@ -118,7 +118,7 @@ local HELP_CARDS = {
     {title = "经典战斗", body = "撞向可战胜的怪物会进入逐回合战斗，也可点“跳过战斗”或按右键立即结算；勇者先手，升级会提高会心概率。"},
     {title = "钥匙与商店", body = "同色钥匙开启同色门。三层和十一层可用金币强化；五层和十三层的老人可用经验升级或提升攻防。"},
     {title = "主线剧情", body = "替序章的仙子找回七层十字架，救出二层老人和商人、四层小偷与十八层公主，再挑战二十一层魔王。"},
-    {title = "二十五分钟", body = "二十五分钟内到达十六层并找到神秘老人，把所得之物交给序章仙子，才能开启二十二层后的隐藏篇章。"},
+    {title = "一小时", body = "一小时内到达十六层并找到神秘老人，把所得之物交给序章仙子，才能开启二十二层后的隐藏篇章。"},
     {title = "灵杖与地下层", body = "找齐冰、炎、心三根灵杖。直接进入地下层会遇上魔龙；先交给二十二层仙子，再进入则会面对血影。"},
 }
 
@@ -495,8 +495,8 @@ local function sanitize_save(raw)
     return result
 end
 
-local function load_saved_state()
-    local raw = fs.read(SAVE_FILE)
+local function load_saved_state(path)
+    local raw = fs.read(path or SAVE_FILE)
     if not raw then
         return nil
     end
@@ -505,6 +505,43 @@ local function load_saved_state()
         return nil
     end
     return sanitize_save(decoded)
+end
+
+fast_ops.slot_path = function(slot)
+    if slot == 1 then
+        return SAVE_FILE
+    end
+    return "slot" .. slot .. ".json"
+end
+
+fast_ops.write_slot_summary = function(slot)
+    if not state then
+        return
+    end
+    local summary = {
+        floor = state.floor,
+        x = state.x,
+        y = state.y,
+        lv = state.lv,
+        hp = state.hp,
+        atk = state.atk,
+        def = state.def,
+        gold = state.gold,
+        exp = state.exp,
+        yk = state.yk,
+        bk = state.bk,
+        rk = state.rk,
+        time = state.time,
+        finished = state.finished,
+    }
+    local ok, encoded = pcall(json.encode, summary)
+    if ok and type(encoded) == "string" then
+        pcall(
+            fs.write,
+            fast_ops.slot_path(slot) .. ".meta",
+            encoded
+        )
+    end
 end
 
 settings_ops.new = function()
@@ -572,15 +609,16 @@ local function store_active_floor()
     end
 end
 
-local function persist()
+local function persist(path)
     if not state then
-        return
+        return false
     end
     store_active_floor()
     local ok, encoded = pcall(json.encode, state)
     if ok and type(encoded) == "string" then
-        pcall(fs.write, SAVE_FILE, encoded)
+        return pcall(fs.write, path or SAVE_FILE, encoded)
     end
+    return false
 end
 
 local function load_active_floor(floor)
@@ -703,7 +741,7 @@ local function floor_note(floor)
     elseif floor == 12 then
         return "商人愿意收购多余钥匙。"
     elseif floor == 16 then
-        return "二十五分钟内找到神秘老人。"
+        return "一小时内找到神秘老人。"
     elseif floor == 18 then
         return "修好路面，救出公主。"
     elseif floor == 19 then
@@ -764,7 +802,7 @@ local function tick_time()
         if get_cell(16, 4, 4) == 26 then
             set_cell(16, 4, 4, 1)
         end
-        message = "二十五分钟过去了，十六层的神秘老人已经不见踪影。"
+        message = "一小时过去了，十六层的神秘老人已经不见踪影。"
     end
 end
 
@@ -2089,7 +2127,7 @@ local function draw_home()
             card.w - pad * 2
         )
         draw_text_block(
-            "24 层剧情主线与 25 分钟隐藏篇章。\n"
+            "24 层剧情主线与 1 小时隐藏篇章。\n"
                 .. "十字架、三根灵杖和地下层的秘密都藏在塔中。",
             card.x + pad,
             card.y + (compact and 44 or 54),
@@ -3433,6 +3471,183 @@ local function draw_confirm_overlay()
     draw_modal_buttons("取消", "确定")
 end
 
+local function draw_menu_overlay()
+    local modal = ui.modal
+    draw_modal_frame(modal)
+    gfx.text(
+        modal.x + modal.w / 2,
+        modal.y + 24,
+        "游戏菜单",
+        32,
+        true,
+        G.INK,
+        1,
+        modal.w - 60
+    )
+    gfx.line(
+        modal.x + 28,
+        modal.y + 78,
+        modal.x + modal.w - 28,
+        modal.y + 78,
+        2,
+        G.LINE
+    )
+    draw_retro_button(ui.menu_buttons[1], "保存游戏", "primary")
+    draw_retro_button(ui.menu_buttons[2], "加载游戏", "plain")
+    draw_retro_button(ui.menu_buttons[3], "游戏说明", "plain")
+    draw_retro_button(ui.menu_buttons[4], "返回首页", "plain")
+    gfx.text(
+        modal.x + modal.w / 2,
+        modal.y + 258,
+        "槽位 1 自动保存 · 槽位 2/3 快照",
+        16,
+        true,
+        G.MUTED,
+        1,
+        modal.w - 60
+    )
+end
+
+fast_ops.draw_saves = function()
+    local modal = ui.modal
+    draw_modal_frame(modal)
+    local saving = overlay.mode == "save"
+    gfx.text(
+        modal.x + modal.w / 2,
+        modal.y + 18,
+        saving and "保存游戏" or "加载游戏",
+        30,
+        true,
+        G.INK,
+        1,
+        modal.w - 60
+    )
+    gfx.text(
+        modal.x + modal.w / 2,
+        modal.y + 56,
+        saving
+            and "槽位 1 由自动保存维护；请选择槽位 2 或 3 保存快照"
+            or "槽位 1 直接继续；选择槽位 2/3 会把快照载入槽位 1",
+        16,
+        true,
+        G.MUTED,
+        1,
+        modal.w - 60
+    )
+    for slot = 1, 3 do
+        local region = ui.save_slots[slot]
+        local data = overlay.slots[slot]
+        local usable = saving and slot > 1
+            or (not saving and data ~= nil)
+        draw_panel(region, G.PAPER, usable and G.INK or G.LINE, 8, 2)
+        local title = slot == 1
+            and "槽位 1 · 当前进度（自动）"
+            or ("槽位 " .. slot .. " · 快照")
+        gfx.text(
+            region.x + 16,
+            region.y + 10,
+            title,
+            22,
+            true,
+            data and G.INK or G.MUTED,
+            0,
+            region.w - 32
+        )
+        if data then
+            local position = data.finished and "已通关"
+                or floor_label(data.floor)
+            gfx.text(
+                region.x + 16,
+                region.y + 42,
+                position
+                    .. " · 坐标(" .. (data.x + 1) .. ","
+                    .. (data.y + 1) .. ") · 用时 "
+                    .. format_time(data.time),
+                18,
+                true,
+                G.INK,
+                0,
+                region.w - 32
+            )
+            gfx.text(
+                region.x + 16,
+                region.y + 70,
+                "等级 " .. data.lv
+                    .. " · 生命 " .. data.hp
+                    .. " · 攻击 " .. data.atk
+                    .. " · 防御 " .. data.def,
+                18,
+                false,
+                G.INK,
+                0,
+                region.w - 32
+            )
+            gfx.text(
+                region.x + 16,
+                region.y + 98,
+                "金币 " .. data.gold
+                    .. " · 经验 " .. data.exp
+                    .. " · 黄钥 " .. data.yk
+                    .. " 蓝钥 " .. data.bk
+                    .. " 红钥 " .. data.rk,
+                16,
+                false,
+                G.MUTED,
+                0,
+                region.w - 32
+            )
+        else
+            gfx.text(
+                region.x + 16,
+                region.y + 48,
+                "尚无快照",
+                21,
+                true,
+                G.MUTED,
+                0,
+                region.w - 32
+            )
+            gfx.text(
+                region.x + 16,
+                region.y + 80,
+                saving
+                    and "点击将当前进度保存为快照"
+                    or "此槽位还没有快照",
+                16,
+                false,
+                G.MUTED,
+                0,
+                region.w - 32
+            )
+        end
+        if slot == 1 and saving then
+            gfx.text(
+                region.x + region.w - 16,
+                region.y + 12,
+                "自动维护",
+                15,
+                true,
+                G.MUTED,
+                2,
+                140
+            )
+        end
+    end
+    if overlay.note and overlay.note ~= "" then
+        gfx.text(
+            modal.x + modal.w / 2,
+            modal.y + modal.h - 104,
+            overlay.note,
+            17,
+            true,
+            G.INK,
+            1,
+            modal.w - 60
+        )
+    end
+    draw_retro_button(ui.saves_close, "返回", "plain")
+end
+
 local function draw_list_buttons()
     draw_retro_button(ui.list_close, "返回", "plain")
     draw_retro_button(
@@ -4090,6 +4305,10 @@ local function draw_overlay()
         draw_shop_overlay()
     elseif overlay.kind == "confirm" then
         draw_confirm_overlay()
+    elseif overlay.kind == "menu" then
+        draw_menu_overlay()
+    elseif overlay.kind == "saves" then
+        fast_ops.draw_saves()
     elseif overlay.kind == "bestiary" then
         draw_bestiary_overlay()
     elseif overlay.kind == "jump" then
@@ -4570,6 +4789,51 @@ local function layout_overlay()
         local height = 340
         ui.modal = centered_modal(width, height)
         modal_buttons(ui.modal, "取消", "确定")
+    elseif kind == "menu" then
+        local width = math.min(560, ui.W - 60)
+        local height = 310
+        ui.modal = centered_modal(width, height)
+        local gap = 14
+        local button_w = math.floor((ui.modal.w - 52 - gap) / 2)
+        local top = ui.modal.y + 100
+        ui.menu_buttons = {
+            box(ui.modal.x + 26, top, button_w, 64),
+            box(
+                ui.modal.x + ui.modal.w - 26 - button_w,
+                top,
+                button_w,
+                64
+            ),
+            box(ui.modal.x + 26, top + 78, button_w, 64),
+            box(
+                ui.modal.x + ui.modal.w - 26 - button_w,
+                top + 78,
+                button_w,
+                64
+            ),
+        }
+    elseif kind == "saves" then
+        local width = ui.landscape
+            and math.min(1000, ui.W - 60)
+            or math.min(640, ui.W - 40)
+        local height = ui.landscape and 660 or 700
+        ui.modal = centered_modal(width, height)
+        ui.save_slots = {}
+        local top = ui.modal.y + 88
+        for slot = 1, 3 do
+            ui.save_slots[slot] = box(
+                ui.modal.x + 20,
+                top + (slot - 1) * 150,
+                ui.modal.w - 40,
+                140
+            )
+        end
+        ui.saves_close = box(
+            ui.modal.x + math.floor((ui.modal.w - 220) / 2),
+            ui.modal.y + ui.modal.h - 74,
+            220,
+            54
+        )
     elseif kind == "shop" then
         local width = ui.landscape and math.min(780, ui.W - 100)
             or (ui.W - 40)
@@ -5309,6 +5573,12 @@ local function update_keys()
             right_label = overlay.fullscreen
                 and "继续"
                 or (overlay.index < #overlay.pages and "继续" or "结束")
+        elseif overlay.kind == "menu" then
+            left_label = "关闭"
+            right_label = "—"
+        elseif overlay.kind == "saves" then
+            left_label = "返回"
+            right_label = "—"
         elseif overlay.kind == "info" then
             left_label = "关闭"
             right_label = "关闭"
@@ -5356,7 +5626,7 @@ local function update_keys()
         right_label = "—"
     elseif screen == "game" then
         left_label = "返回"
-        right_label = fast_ops.walk and "取消" or "说明"
+        right_label = fast_ops.walk and "取消" or "菜单"
     end
     local left_key, right_key = 0, 2
     if ui.landscape then
@@ -6344,16 +6614,84 @@ local function start_new_game()
     present("page")
 end
 
-local function resume_game()
+fast_ops.slot_summary = function(slot)
+    local saved
+    if slot == 1 then
+        saved = state or saved_state
+    else
+        local raw = fs.read(
+            fast_ops.slot_path(slot) .. ".meta"
+        )
+        if raw then
+            local ok, meta = pcall(json.decode, raw)
+            if ok and type(meta) == "table" then
+                saved = meta
+            end
+        end
+    end
+    if not saved then
+        return nil
+    end
+    return {
+        floor = safe_int(saved.floor, 0, 0, LAST_FLOOR),
+        x = safe_int(saved.x, 5, 0, GRID - 1),
+        y = safe_int(saved.y, 9, 0, GRID - 1),
+        lv = safe_int(saved.lv, 1, 1, 1000000),
+        hp = safe_int(saved.hp, 1000, 1, 1000000000),
+        atk = safe_int(saved.atk, 10, 0, 100000000),
+        def = safe_int(saved.def, 10, 0, 100000000),
+        gold = safe_int(saved.gold, 0, 0, 100000000),
+        exp = safe_int(saved.exp, 0, 0, 100000000),
+        yk = safe_int(saved.yk, 0, 0, 100000),
+        bk = safe_int(saved.bk, 0, 0, 100000),
+        rk = safe_int(saved.rk, 0, 0, 100000),
+        time = safe_int(saved.time, 0, 0, 1000000000),
+        finished = saved.finished,
+    }
+end
+
+fast_ops.open_save_list = function(mode)
+    if state then
+        persist()
+        if collectgarbage then
+            pcall(collectgarbage, "collect")
+        end
+    end
+    overlay = {
+        kind = "saves",
+        mode = mode,
+        slots = {
+            fast_ops.slot_summary(1),
+            fast_ops.slot_summary(2),
+            fast_ops.slot_summary(3),
+        },
+        note = "",
+    }
+    present("page")
+end
+
+fast_ops.load_slot_game = function(slot)
+    local loaded
+    if slot == 1 then
+        loaded = state or saved_state
+    end
+    if not loaded then
+        if collectgarbage then
+            pcall(collectgarbage, "collect")
+        end
+        loaded = load_saved_state(fast_ops.slot_path(slot))
+    end
+    if not loaded then
+        return false
+    end
     battle_ops.stop_timer()
-    if not state then
-        state = saved_state
-        saved_state = nil
-    end
-    if not state then
-        start_new_game()
-        return
-    end
+    fast_ops.cancel_walk(true)
+    fast_ops.tap = nil
+    fast_ops.tapAt = -10000
+    fast_ops.walk_touch = false
+    fast_ops.walk_swipe = false
+    state = loaded
+    saved_state = nil
     active_cells = load_active_floor(state.floor)
     screen = "game"
     overlay = nil
@@ -6361,8 +6699,16 @@ local function resume_game()
     modal_note = ""
     action_counter = 0
     last_ms = current_ms()
-    message = floor_note(state.floor)
-    present("page")
+    message = slot == 1
+        and "已继续当前进度。"
+        or ("已将槽位 " .. slot .. " 的快照载入当前进度。")
+    if slot > 1 then
+        persist()
+    end
+    if collectgarbage then
+        pcall(collectgarbage, "collect")
+    end
+    return true
 end
 
 local function confirm_new_game()
@@ -6609,6 +6955,27 @@ local function hit_at(x, y)
                 return "confirm_yes"
             end
             return nil
+        elseif overlay.kind == "menu" then
+            if contains(ui.menu_buttons[1], x, y) then
+                return "menu_save"
+            elseif contains(ui.menu_buttons[2], x, y) then
+                return "menu_load"
+            elseif contains(ui.menu_buttons[3], x, y) then
+                return "menu_help"
+            elseif contains(ui.menu_buttons[4], x, y) then
+                return "menu_home"
+            end
+            return nil
+        elseif overlay.kind == "saves" then
+            for slot = 1, 3 do
+                if contains(ui.save_slots[slot], x, y) then
+                    return "save_slot:" .. slot
+                end
+            end
+            if ui.saves_close and contains(ui.saves_close, x, y) then
+                return "saves_close"
+            end
+            return nil
         elseif overlay.kind == "bestiary" or overlay.kind == "jump" then
             if ui.list_close and contains(ui.list_close, x, y) then
                 return "list_close"
@@ -6727,11 +7094,9 @@ local function activate(id)
         return
     elseif id == "home_primary" then
         if state and not state.finished then
-            resume_game()
+            fast_ops.open_save_list("load")
         elseif saved_state and not saved_state.finished then
-            state = saved_state
-            saved_state = nil
-            resume_game()
+            fast_ops.open_save_list("load")
         else
             start_new_game()
         end
@@ -6811,7 +7176,45 @@ local function activate(id)
     if not overlay then
         return
     end
-    if id == "dialogue_next" then
+    if id == "menu_save" then
+        fast_ops.open_save_list("save")
+    elseif id == "menu_load" then
+        fast_ops.open_save_list("load")
+    elseif id == "menu_help" then
+        open_help()
+    elseif id == "menu_home" then
+        return_home()
+    elseif id == "saves_close" then
+        overlay = nil
+        present("page")
+    elseif id:sub(1, 10) == "save_slot:" then
+        local slot = tonumber(id:sub(11))
+        if slot and overlay.kind == "saves" then
+            if overlay.mode == "save" then
+                if slot == 1 then
+                    overlay.note =
+                        "槽位 1 由自动保存维护，请选择槽位 2 或 3。"
+                    present("page")
+                elseif persist(fast_ops.slot_path(slot)) then
+                    fast_ops.write_slot_summary(slot)
+                    if collectgarbage then
+                        pcall(collectgarbage, "collect")
+                    end
+                    overlay = nil
+                    message = "已保存为槽位 " .. slot .. " 的快照。"
+                    present("page")
+                else
+                    overlay.note = "保存失败，请重试。"
+                    present("page")
+                end
+            elseif fast_ops.load_slot_game(slot) then
+                present("page")
+            else
+                overlay.note = "槽位 " .. slot .. " 尚无快照。"
+                present("page")
+            end
+        end
+    elseif id == "dialogue_next" then
         advance_dialogue()
     elseif id == "dialogue_skip" then
         skip_dialogue()
@@ -6889,6 +7292,12 @@ local function handle_physical_left()
     if overlay then
         if overlay.kind == "dialogue" then
             skip_dialogue()
+        elseif overlay.kind == "menu" then
+            overlay = nil
+            present("page")
+        elseif overlay.kind == "saves" then
+            overlay = nil
+            present("page")
         elseif overlay.kind == "ending" then
             return_home()
         elseif overlay.kind == "info" then
@@ -6957,7 +7366,11 @@ local function handle_physical_right()
     if screen == "home" then
         activate("home_primary")
     elseif screen == "game" then
-        open_help()
+        fast_ops.tap = nil
+        fast_ops.tapAt = -10000
+        selected = nil
+        overlay = {kind = "menu"}
+        present("page")
     end
 end
 

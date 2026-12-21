@@ -164,7 +164,7 @@ def check_manifest():
 
 def check_built_file():
     assert BUILT_FILE.exists(), "缺少构建后的 main.lua"
-    assert BUILT_FILE.stat().st_size < 130_000, "main.lua 过大"
+    assert BUILT_FILE.stat().st_size < 140_000, "main.lua 过大"
     lua = shutil.which("texluac")
     if lua:
         subprocess.run(

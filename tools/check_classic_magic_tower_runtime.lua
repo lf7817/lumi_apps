@@ -523,6 +523,12 @@ local function check_settings_and_auto_skip()
     assert(select(2, app.debug_state()) == "home")
     current_ui = ui()
     tap(current_ui.home_primary)
+    current_ui = ui()
+    assert(
+        current_ui.save_slots and #current_ui.save_slots == 3,
+        "home continue did not open the save-slot list"
+    )
+    tap(current_ui.save_slots[1])
     assert(select(2, app.debug_state()) == "game")
 
     app.debug_enter(1, 5, 5)
@@ -578,6 +584,8 @@ local function check_settings_and_auto_skip()
     tap(current_ui.settings_back)
     current_ui = ui()
     tap(current_ui.home_primary)
+    current_ui = ui()
+    tap(current_ui.save_slots[1])
 
     current_state.hp = 1000
     current_state.gold = 0
@@ -618,6 +626,8 @@ local function check_settings_and_auto_skip()
     tap(current_ui.settings_back)
     current_ui = ui()
     tap(current_ui.home_primary)
+    current_ui = ui()
+    tap(current_ui.save_slots[1])
 
     current_state.hp = 1000
     current_state.gold = 0
@@ -1764,8 +1774,8 @@ local function check_single_step_and_autopath()
             and timer_ms == 0
             and select(2, app.debug_state()) == "game"
             and not select(3, app.debug_state())
-            and last_keys[right_index] == "说明",
-        "right soft key did not cancel the walk without opening help"
+            and last_keys[right_index] == "菜单",
+        "right soft key did not cancel the walk without opening menu"
     )
     on_timer()
     assert(
@@ -1820,6 +1830,275 @@ local function check_single_step_and_autopath()
     current_settings.full_refresh_steps = 30
     on_exit()
     assert(drag_mode_state == false, "exit left drag mode enabled")
+end
+
+local function check_manual_save_and_load()
+    local current_state = start_game()
+    app.debug_enter(5, 5, 5)
+    local cells = app.debug_cells()
+    cells[index_of(5, 6)] = 0
+
+    local original_encode = json.encode
+    local original_decode = json.decode
+    local snapshots = {}
+    local next_snapshot = 0
+    local function deep_copy(value)
+        if type(value) ~= "table" then
+            return value
+        end
+        local result = {}
+        for key, item in pairs(value) do
+            result[key] = deep_copy(item)
+        end
+        return result
+    end
+    json.encode = function(value)
+        next_snapshot = next_snapshot + 1
+        local key = "snapshot:" .. next_snapshot
+        snapshots[key] = deep_copy(value)
+        return key
+    end
+    json.decode = function(raw)
+        local value = snapshots[raw]
+        if value then
+            return deep_copy(value)
+        end
+        return nil
+    end
+
+    now = now + 1000
+    text_history = {}
+    press_right()
+    local _, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "menu"
+            and all_text():find("保存游戏", 1, true)
+            and all_text():find("加载游戏", 1, true),
+        "game menu labels or layout are wrong"
+    )
+    local current_ui = ui()
+    current_state.hp = 4321
+    current_state.atk = 77
+    current_state.def = 66
+    current_state.gold = 321
+    current_state.exp = 123
+    current_state.time = 456000
+    current_state.yk = 7
+    text_history = {}
+    tap(current_ui.menu_buttons[1])
+    _, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "saves"
+            and current_overlay.mode == "save",
+        "保存游戏 did not open the save-slot list"
+    )
+    current_ui = ui()
+    assert(
+        current_ui.save_slots
+            and #current_ui.save_slots == 3
+            and current_ui.save_slots[1].h >= 44
+            and current_ui.saves_close.h >= 44,
+        "save-slot list is missing or too small"
+    )
+    local save_text = all_text()
+    assert(
+        save_text:find("槽位 1 · 当前进度（自动）", 1, true)
+            and save_text:find("槽位 2 · 快照", 1, true)
+            and save_text:find("槽位 3 · 快照", 1, true)
+            and save_text:find("第 5 层", 1, true)
+            and save_text:find("用时 07:36", 1, true)
+            and save_text:find("生命 4321", 1, true)
+            and save_text:find("攻击 77", 1, true)
+            and save_text:find("防御 66", 1, true),
+        "save-slot list missing status, location, or time metadata"
+    )
+
+    tap(current_ui.save_slots[1])
+    local _, _, note_overlay = app.debug_state()
+    assert(
+        not fs.exists("slot2.json")
+            and note_overlay
+            and note_overlay.kind == "saves"
+            and note_overlay.note:find("自动保存", 1, true),
+        "slot 1 accepted a manual save"
+    )
+    current_ui = ui()
+    tap(current_ui.save_slots[2])
+    assert(fs.exists("slot2.json"), "slot 2 save was not written")
+    assert(
+        fs.exists("slot2.json.meta"),
+        "slot 2 summary cache was not written"
+    )
+    _, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game" and not current_overlay,
+        "saving to slot 2 did not return to the game"
+    )
+
+    current_state.hp = 2222
+    current_state.atk = 55
+    current_state.def = 44
+    current_state.gold = 111
+    current_state.exp = 222
+    current_state.time = 600000
+    current_state.yk = 2
+    cells[index_of(5, 6)] = 63
+    now = now + 1000
+    press_right()
+    current_ui = ui()
+    tap(current_ui.menu_buttons[1])
+    current_ui = ui()
+    tap(current_ui.save_slots[3])
+    assert(fs.exists("slot3.json"), "slot 3 save was not written")
+    assert(
+        fs.exists("slot3.json.meta"),
+        "slot 3 summary cache was not written"
+    )
+
+    current_state.hp = 1
+    current_state.gold = 0
+    current_state.time = 1000
+    app.debug_enter(9, 0, 0)
+    now = now + 1000
+    press_right()
+    current_ui = ui()
+    tap(current_ui.menu_buttons[2])
+    _, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_overlay
+            and current_overlay.kind == "saves"
+            and current_overlay.mode == "load",
+        "加载游戏 did not open the save-slot list"
+    )
+    current_ui = ui()
+    tap(current_ui.save_slots[1])
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.floor == 9
+            and current_state.hp == 1,
+        "loading slot 1 did not resume the autosave directly"
+    )
+
+    now = now + 1000
+    press_right()
+    current_ui = ui()
+    tap(current_ui.menu_buttons[2])
+    current_ui = ui()
+    tap(current_ui.save_slots[2])
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.hp == 4321
+            and current_state.atk == 77
+            and current_state.def == 66
+            and current_state.gold == 321
+            and current_state.exp == 123
+            and current_state.time == 456000
+            and current_state.yk == 7
+            and current_state.floor == 5
+            and current_state.x == 5
+            and current_state.y == 5
+            and app.debug_cells()[index_of(5, 6)] == 0,
+        "loading slot 2 did not copy its snapshot into slot 1"
+    )
+    assert(
+        json.decode(fs.read("save.json")).hp == 4321
+            and json.decode(fs.read("slot2.json")).hp == 4321
+            and json.decode(fs.read("slot3.json")).hp == 2222,
+        "slot copy/load mutated the wrong save file"
+    )
+
+    now = now + 1000
+    press_right()
+    current_ui = ui()
+    tap(current_ui.menu_buttons[2])
+    current_ui = ui()
+    tap(current_ui.save_slots[3])
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.hp == 2222
+            and current_state.floor == 5
+            and app.debug_cells()[index_of(5, 6)] == 63,
+        "loading slot 3 did not copy its snapshot into slot 1"
+    )
+
+    fs.remove("slot3.json")
+    now = now + 1000
+    press_right()
+    current_ui = ui()
+    tap(current_ui.menu_buttons[2])
+    current_ui = ui()
+    tap(current_ui.save_slots[3])
+    local _, _, empty_overlay = app.debug_state()
+    assert(
+        empty_overlay
+            and empty_overlay.kind == "saves"
+            and empty_overlay.note:find("尚无快照", 1, true),
+        "empty slot did not show a note"
+    )
+    current_ui = ui()
+    tap(current_ui.saves_close)
+    assert(
+        select(3, app.debug_state()) == nil,
+        "save-list close button did not return to the game"
+    )
+
+    now = now + 1000
+    on_key(left_key())
+    text_history = {}
+    on_draw()
+    current_screen = select(2, app.debug_state())
+    assert(
+        current_screen == "home",
+        "left key did not return to the title page"
+    )
+    current_ui = ui()
+    assert(
+        not current_ui.home_load
+            and all_text():find("继续游戏", 1, true)
+            and not all_text():find("读取存档", 1, true),
+        "home still has a separate load button"
+    )
+    tap(current_ui.home_primary)
+    _, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "home"
+            and current_overlay
+            and current_overlay.kind == "saves"
+            and current_overlay.mode == "load",
+        "home 继续游戏 did not open the save list"
+    )
+    current_ui = ui()
+    tap(current_ui.save_slots[1])
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.hp == 2222
+            and current_state.floor == 5,
+        "home save list did not load slot 1"
+    )
+
+    json.encode = original_encode
+    json.decode = original_decode
+    fs.remove("slot2.json")
+    fs.remove("slot3.json")
+    fs.remove("slot2.json.meta")
+    fs.remove("slot3.json.meta")
+    fs.remove("save.json")
 end
 
 local function check_dialogue_skip()
@@ -2052,6 +2331,7 @@ for _, viewport in ipairs(viewports) do
     check_home_restart_confirmation()
     check_dialogue_skip()
     check_settings_and_auto_skip()
+    check_manual_save_and_load()
     check_battle_and_notice()
     check_single_step_and_autopath()
     current_state = start_game()
@@ -2070,6 +2350,19 @@ for _, viewport in ipairs(viewports) do
     end
     on_draw()
     press_right()
+    current_ui = ui()
+    assert(
+        current_ui.menu_buttons
+            and #current_ui.menu_buttons == 4,
+        "game menu was not opened by the right soft key"
+    )
+    for _, region in ipairs(current_ui.menu_buttons) do
+        assert(
+            region.w >= 52 and region.h >= 44,
+            string.format("small menu target %dx%d", region.w, region.h)
+        )
+    end
+    tap(current_ui.menu_buttons[3])
     current_ui = ui()
     assert(current_ui.help_back.w >= 52)
     if W > H then
@@ -2120,6 +2413,14 @@ for _, viewport in ipairs(viewports) do
     current_state = start_game()
     app.debug_enter(16, 0, 0)
     now = now + 1500001
+    on_touch("down", 1, 1)
+    on_touch("up", 1, 1)
+    assert(
+        not current_state.flags.timeout,
+        "hidden timer still expired at 25 minutes"
+    )
+    assert(app.debug_cells()[index_of(4, 4)] == 26)
+    now = now + 2100000
     on_touch("down", 1, 1)
     on_touch("up", 1, 1)
     assert(current_state.flags.timeout)
