@@ -560,7 +560,7 @@ local function check_settings_and_auto_skip()
     assert(
         current_overlay
             and current_overlay.kind == "battle"
-            and timer_ms == 500,
+            and timer_ms == 1000,
         "fast battle speed or normal battle was lost"
     )
     assert(beep_count == beep_before, "muted battle still beeped")
@@ -641,7 +641,7 @@ local function check_battle_and_notice()
             and current_ui.battle_log,
         "battle layout is incomplete"
     )
-    assert(timer_ms == 800, "battle timer interval mismatch")
+    assert(timer_ms == 1200, "battle timer interval mismatch")
     if W > H then
         assert(last_keys[1] == "跳过" and last_keys[2] == "—")
     else
@@ -828,7 +828,7 @@ local function check_battle_and_notice()
     cells[index_of(5, 6)] = 40
     current_ui = ui()
     swipe("right")
-    assert(timer_ms == 800)
+    assert(timer_ms == 1200)
     on_exit()
     assert(timer_ms == 0, "exit did not stop the battle timer")
     assert(current_state.hp == 1000, "exit committed battle damage")
@@ -921,7 +921,7 @@ local function check_battle_and_notice()
     cells = app.debug_cells()
     cells[index_of(5, 6)] = 40
     swipe("right")
-    assert(timer_ms == 800)
+    assert(timer_ms == 1200)
     local hp_before_pause = select(3, app.debug_state()).monster_hp
     now = now + 400
     on_touch("down", 12, 12)
@@ -1304,13 +1304,17 @@ local function check_single_step_and_autopath()
         "single floor tap did not start step walking"
     )
     flush_history = {}
-    for step = 1, 3 do
-        on_timer()
-        assert(
-            current_state.x == 5 + step,
-            "step walk did not move exactly one cell"
-        )
-    end
+    on_timer()
+    assert(
+        timer_ms == 900 and current_state.x == 7,
+        "walk did not advance the first two-cell batch"
+    )
+    on_timer()
+    assert(
+        timer_ms == 900 and current_state.x == 8,
+        "walk did not finish the remaining cell"
+    )
+    on_timer()
     assert(
         timer_ms == 0 and current_state.x == 8,
         "step walk did not stop at the target"
@@ -1319,12 +1323,17 @@ local function check_single_step_and_autopath()
     for _, entry in ipairs(flush_history) do
         if entry.mode == "fast" then
             walk_fast = walk_fast + 1
-            assert(
-                entry.w
-                    and entry.w <= 130
-                    and entry.h <= 70,
-                "step walk refreshed a non-local region"
-            )
+            if entry.h <= 70 then
+                assert(
+                    entry.w and entry.w <= 190,
+                    "batched walk refresh exceeded two-cell bounds"
+                )
+            else
+                assert(
+                    entry.h <= 200,
+                    "walk hint refresh exceeded the inspector region"
+                )
+            end
         elseif entry.mode == "page" then
             assert(
                 entry.w and entry.h <= 200,
@@ -1343,12 +1352,18 @@ local function check_single_step_and_autopath()
     end
     assert(
         walk_fast == 3,
-        "step walk did not flush once per cell"
+        "batched walk should flush once for the hint and each batch"
     )
     on_timer()
     assert(
         current_state.x == 8,
         "finished walk kept moving"
+    )
+    local x_after_walk = current_state.x
+    on_swipe(-1)
+    assert(
+        current_state.x == x_after_walk + 1 and current_state.y == 5,
+        "finished walk should not leave a post-walk input lock"
     )
 
     app.debug_enter(1, 5, 5)
@@ -1365,7 +1380,7 @@ local function check_single_step_and_autopath()
     text_history = {}
     on_timer()
     assert(
-        current_state.x == 6 and timer_ms == 110,
+        current_state.x == 7 and timer_ms == 900,
         "walk did not start stepping before hint test"
     )
     assert(
@@ -1374,41 +1389,57 @@ local function check_single_step_and_autopath()
     )
     now = now + 1200
     local flushes_before_busy = flushes
-    on_touch("down", target_x, target_y)
-    on_touch("up", target_x, target_y)
+    on_swipe(-1)
     assert(
-        current_state.x == 6 and timer_ms == 110,
-        "tap during walk should be ignored"
+        current_state.x == 7 and timer_ms == 900,
+        "swipe during walk should be ignored"
     )
     assert(
         all_text():find("自动寻路中，请稍后再试。", 1, true),
-        "ignored gesture did not show the retry hint"
+        "swipe during walk did not show the retry hint"
     )
     assert(
         flushes == flushes_before_busy + 1,
-        "busy tap refreshed more than the hint area"
+        "busy swipe refreshed more than the hint area"
     )
-    on_swipe(-1)
+    on_touch("down", target_x, target_y)
+    on_touch("move", target_x + 20, target_y)
     assert(
-        current_state.x == 6
-            and timer_ms == 110
+        current_state.x == 7
+            and timer_ms == 900
             and flushes == flushes_before_busy + 1,
-        "swipe during walk should be ignored"
+        "touch during walk should be ignored without another refresh"
     )
     on_timer()
     assert(
-        current_state.x == 7,
-        "walk did not continue after ignored gestures"
+        current_state.x == 8 and timer_ms == 900,
+        "walk did not finish the batch after ignored gestures"
     )
     text_history = {}
     on_timer()
     assert(
         current_state.x == 8 and timer_ms == 0,
-        "walk did not finish after ignored gestures"
+        "walk did not finalize after the drain interval"
     )
     assert(
         not all_text():find("自动寻路", 1, true),
         "walk hint did not clear after finishing"
+    )
+    local x_after_busy_walk = current_state.x
+    on_touch("up", target_x + 20, target_y)
+    assert(
+        current_state.x == x_after_busy_walk,
+        "touch that began during the walk should stay ignored"
+    )
+    on_swipe(-1)
+    assert(
+        current_state.x == x_after_busy_walk,
+        "system swipe from the ignored walk touch should stay ignored"
+    )
+    on_swipe(-1)
+    assert(
+        current_state.x == x_after_busy_walk + 1,
+        "input did not resume after the in-walk touch ended"
     )
 
     app.debug_enter(1, 5, 5)
@@ -1432,18 +1463,20 @@ local function check_single_step_and_autopath()
     )
     on_timer()
     assert(
-        current_state.floor == 1 and current_state.y == 4,
-        "stair walk step 1 mismatch"
+        current_state.floor == 1
+            and current_state.y == 3
+            and timer_ms == 900,
+        "stair walk first batch mismatch"
     )
     on_timer()
     assert(
-        current_state.floor == 1 and current_state.y == 3,
-        "stair walk step 2 mismatch"
+        current_state.floor == 2 and timer_ms == 900,
+        "stair walk did not enter the next floor"
     )
     on_timer()
     assert(
         current_state.floor == 2 and timer_ms == 0,
-        "stair walk did not enter the next floor"
+        "stair walk did not finalize after the drain interval"
     )
 
     app.debug_enter(1, 5, 5)
