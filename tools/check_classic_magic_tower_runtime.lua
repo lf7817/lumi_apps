@@ -1196,6 +1196,53 @@ local function check_single_step_and_autopath()
         "wall tap did not use the inspector content region"
     )
 
+    app.debug_enter(5, 5, 5)
+    current_state.flags.emblem = true
+    current_state.atk = 37
+    current_state.def = 34
+    cells = app.debug_cells()
+    cells[index_of(5, 6)] = 63
+    cells[index_of(5, 7)] = 1
+    now = now + 1000
+    current_ui = ui()
+    local monster_x = current_ui.board.x + 6 * STRIDE + CELL / 2
+    local wall_x = current_ui.board.x + 7 * STRIDE + CELL / 2
+    local row_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    flush_history = {}
+    on_touch("down", monster_x, row_y)
+    on_touch("up", monster_x, row_y)
+    local tall_inspector_flush
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "page" and entry.w and entry.h then
+            tall_inspector_flush = entry
+        end
+    end
+    assert(
+        tall_inspector_flush,
+        "monster selection did not flush the inspector content"
+    )
+    flush_history = {}
+    on_touch("down", wall_x, row_y)
+    on_touch("up", wall_x, row_y)
+    local short_inspector_flush
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "page" and entry.w and entry.h then
+            short_inspector_flush = entry
+        end
+    end
+    assert(
+        short_inspector_flush,
+        "short inspector content did not flush"
+    )
+    assert(
+        short_inspector_flush.x == tall_inspector_flush.x
+            and short_inspector_flush.y
+                <= tall_inspector_flush.y
+            and short_inspector_flush.y + short_inspector_flush.h
+                >= tall_inspector_flush.y + tall_inspector_flush.h,
+        "shorter inspector content left stale monster area behind"
+    )
+
     app.debug_enter(1, 5, 5)
     cells = app.debug_cells()
     for column = 4, 9 do

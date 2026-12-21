@@ -3048,13 +3048,23 @@ local function draw_inspector()
             5
         )
     end
-    ui.inspector_content_region = box(
+    local previous = ui.inspector_content_region
+    local current = box(
         region.x - 4,
         region.y + 28,
         region.w + 8,
         math.min(content_bottom + 6, footer_y - 14)
             - (region.y + 28)
     )
+    ui.inspector_content_region = current
+    ui.inspector_flush = current
+    if previous
+        and previous.x == current.x
+        and previous.y == current.y
+        and previous.w == current.w
+        and previous.h > current.h then
+        ui.inspector_flush = previous
+    end
     gfx.line(
         region.x + 16,
         footer_y - 13,
@@ -5577,8 +5587,8 @@ do
             return false
         end
         draw_inspector()
-        if content_changed and not skip(ui.inspector_content_region) then
-            flush_rect("page", ui.inspector_content_region)
+        if content_changed and not skip(ui.inspector_flush) then
+            flush_rect("page", ui.inspector_flush)
         end
         if buttons_changed and not skip(ui.utility_region) then
             flush_rect("page", ui.utility_region)
@@ -5821,7 +5831,7 @@ do
         if was_moving and not silent
             and screen == "game" and not overlay then
             draw_inspector()
-            flush_rect("page", ui.inspector_content_region)
+            flush_rect("page", ui.inspector_flush)
         end
         update_keys()
     end
@@ -5842,7 +5852,7 @@ do
             fast_ops.walk_msg =
                 "自动寻路中，请稍后再试。"
             draw_inspector()
-            flush_rect("fast", ui.inspector_content_region)
+            flush_rect("fast", ui.inspector_flush)
         end
         if stage == "down" or stage == "move" then
             fast_ops.walk_touch = true
@@ -5978,7 +5988,7 @@ do
             fast_ops.walk_moving = true
             selected = nil
             draw_inspector()
-            flush_rect("fast", ui.inspector_content_region)
+            flush_rect("fast", ui.inspector_flush)
         end
         local before = capture_fast_view()
         local processed = 0
@@ -6077,7 +6087,7 @@ present = function(mode)
     end
     if mode == "fast" and screen == "game" and not overlay then
         draw_inspector()
-        flush_rect("page", ui.inspector_content_region)
+        flush_rect("page", ui.inspector_flush)
         action_counter = action_counter + 1
         fast_ops.full()
         battle_ops.maybe_start_timer()
