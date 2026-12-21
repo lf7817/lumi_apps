@@ -1542,6 +1542,47 @@ local function check_single_step_and_autopath()
         "cancelled step walk kept moving"
     )
 
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 3, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    local right_index = right_key() == 0 and 1 or 2
+    local left_index = left_key() == 0 and 1 or 2
+    assert(
+        timer_ms == 300
+            and last_keys[right_index] == "取消"
+            and last_keys[left_index] == "返回",
+        "walking did not relabel the right soft key as cancel"
+    )
+    on_timer()
+    assert(
+        current_state.x == 7
+            and timer_ms == 900
+            and last_keys[right_index] == "取消",
+        "walking batch lost the cancel label"
+    )
+    on_key(right_key())
+    assert(
+        current_state.x == 7
+            and timer_ms == 0
+            and select(2, app.debug_state()) == "game"
+            and not select(3, app.debug_state())
+            and last_keys[right_index] == "说明",
+        "right soft key did not cancel the walk without opening help"
+    )
+    on_timer()
+    assert(
+        current_state.x == 7,
+        "right-key cancelled walk kept moving"
+    )
+
     current_state = start_game()
     local current_settings = app.debug_settings()
     current_settings.full_refresh_steps = 30

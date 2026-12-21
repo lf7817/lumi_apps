@@ -5328,7 +5328,7 @@ local function update_keys()
         right_label = "—"
     elseif screen == "game" then
         left_label = "返回"
-        right_label = "说明"
+        right_label = fast_ops.walk and "取消" or "说明"
     end
     local left_key, right_key = 0, 2
     if ui.landscape then
@@ -5805,6 +5805,7 @@ do
             draw_inspector()
             flush_rect("page", ui.inspector_content_region)
         end
+        update_keys()
     end
 
     fast_ops.walk_input_ignored = function(stage)
@@ -5817,8 +5818,11 @@ do
             end
             return false
         end
-        if moving and fast_ops.walk_msg ~= "自动寻路中，请稍后再试。" then
-            fast_ops.walk_msg = "自动寻路中，请稍后再试。"
+        if moving
+            and fast_ops.walk_msg
+                ~= "自动寻路中，请稍后再试。" then
+            fast_ops.walk_msg =
+                "自动寻路中，请稍后再试。"
             draw_inspector()
             flush_rect("fast", ui.inspector_content_region)
         end
@@ -5927,6 +5931,7 @@ do
         fast_ops.walk_at = 1
         fast_ops.walk_moving = false
         fast_ops.walk_msg = nil
+        update_keys()
         if sys.set_timer then
             pcall(sys.set_timer, 300)
         end
@@ -7120,18 +7125,24 @@ function on_vswipe(dir)
 end
 
 function on_key(key)
+    layout()
+    local left_key, right_key = 0, 2
+    if ui.landscape then
+        left_key, right_key = 2, 0
+    end
+    if key == right_key and fast_ops.walk then
+        fast_ops.cancel_walk()
+        fast_ops.walk_touch = false
+        fast_ops.walk_swipe = false
+        return
+    end
     if fast_ops.walk then
         fast_ops.cancel_walk(true)
     end
     fast_ops.walk_touch = false
     fast_ops.walk_swipe = false
-    layout()
     if screen == "game" then
         tick_time()
-    end
-    local left_key, right_key = 0, 2
-    if ui.landscape then
-        left_key, right_key = 2, 0
     end
     if key == left_key then
         handle_physical_left()
