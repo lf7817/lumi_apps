@@ -5933,7 +5933,7 @@ do
         fast_ops.walk_msg = nil
         update_keys()
         if sys.set_timer then
-            pcall(sys.set_timer, 300)
+            pcall(sys.set_timer, 1)
         end
         return true
     end
@@ -6990,7 +6990,22 @@ end
 
 function on_touch(ev, x, y)
     layout()
+    local tap_candidate = false
+    if screen == "game" and not overlay and fast_ops.tap then
+        if ev == "down" then
+            local id = hit_at(x, y)
+            tap_candidate = id == fast_ops.tap
+                and fast_ops.walk
+            if tap_candidate and fast_ops.walk then
+                fast_ops.walk_touch = true
+            end
+        elseif (ev == "move" or ev == "up")
+            and press_id == fast_ops.tap then
+            tap_candidate = true
+        end
+    end
     local ignored = screen == "game" and not overlay
+        and not tap_candidate
         and fast_ops.walk_input_ignored(ev)
     if ignored then
         press_id = nil
@@ -7039,6 +7054,7 @@ function on_touch(ev, x, y)
     touch_start = nil
     local pressed = press_id
     press_id = nil
+    local confirm_tap = tap_candidate
     if start and start.can_swipe then
         local dx = x - start.x
         local dy = y - start.y
@@ -7060,11 +7076,12 @@ function on_touch(ev, x, y)
             local now = current_ms()
             local row = row_text and tonumber(row_text) or nil
             local column = column_text and tonumber(column_text) or nil
-            if fast_ops.tap == pressed
-                and now - fast_ops.tapAt <= 900 then
+            if fast_ops.tap == pressed and confirm_tap then
                 fast_ops.tap = nil
                 fast_ops.tapAt = -10000
                 fast_ops.cancel_walk()
+                fast_ops.walk_touch = false
+                fast_ops.walk_swipe = false
                 if row and column then
                     fast_ops.jump(row, column)
                 end

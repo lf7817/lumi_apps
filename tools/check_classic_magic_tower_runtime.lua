@@ -1202,7 +1202,7 @@ local function check_single_step_and_autopath()
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     assert(
-        current_state.x == 5 and timer_ms == 300,
+        current_state.x == 5 and timer_ms == 1,
         "the first floor tap must schedule a step walk"
     )
     assert(
@@ -1240,6 +1240,69 @@ local function check_single_step_and_autopath()
     assert(
         small_flushes >= 2,
         "auto path did not refresh the old and new cells separately"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 5 and timer_ms == 1,
+        "single tap did not schedule immediate walking"
+    )
+    now = now + 400
+    flush_history = {}
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 8 and timer_ms == 0,
+        "double tap after 400ms did not teleport cleanly"
+    )
+    local teleport_small_flushes = 0
+    for _, entry in ipairs(flush_history) do
+        if entry.mode == "fast"
+            and entry.w and entry.w <= 66 and entry.h <= 66 then
+            teleport_small_flushes = teleport_small_flushes + 1
+        end
+    end
+    assert(
+        teleport_small_flushes == 2,
+        "double tap moved before teleporting"
+    )
+    assert(
+        not all_text():find("自动寻路中，请稍后再试。", 1, true),
+        "double tap after walk start was treated as ignored input"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 4, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    now = now + 600
+    on_timer()
+    assert(
+        current_state.x == 7 and timer_ms == 900,
+        "late-double-tap regression setup did not start the walk"
+    )
+    now = now + 1000
+    text_history = {}
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    assert(
+        current_state.x == 8 and timer_ms == 0,
+        "same-target tap during walk did not teleport"
+    )
+    assert(
+        not all_text():find("自动寻路中，请稍后再试。", 1, true),
+        "late same-target tap was treated as ignored input"
     )
 
     app.debug_enter(1, 5, 5)
@@ -1339,7 +1402,7 @@ local function check_single_step_and_autopath()
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     assert(
-        current_state.x == 5 and timer_ms == 300,
+        current_state.x == 5 and timer_ms == 1,
         "single floor tap did not start step walking"
     )
     flush_history = {}
@@ -1414,6 +1477,7 @@ local function check_single_step_and_autopath()
     current_ui = ui()
     target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
     target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    local other_x = current_ui.board.x + 2 * STRIDE + CELL / 2
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     text_history = {}
@@ -1441,8 +1505,8 @@ local function check_single_step_and_autopath()
         flushes == flushes_before_busy + 1,
         "busy swipe refreshed more than the hint area"
     )
-    on_touch("down", target_x, target_y)
-    on_touch("move", target_x + 20, target_y)
+    on_touch("down", other_x, target_y)
+    on_touch("move", other_x + 20, target_y)
     assert(
         current_state.x == 7
             and timer_ms == 900
@@ -1465,7 +1529,7 @@ local function check_single_step_and_autopath()
         "walk hint did not clear after finishing"
     )
     local x_after_busy_walk = current_state.x
-    on_touch("up", target_x + 20, target_y)
+    on_touch("up", other_x + 20, target_y)
     assert(
         current_state.x == x_after_busy_walk,
         "touch that began during the walk should stay ignored"
@@ -1497,7 +1561,7 @@ local function check_single_step_and_autopath()
         current_state.floor == 1
             and current_state.x == 5
             and current_state.y == 5
-            and timer_ms == 300,
+            and timer_ms == 1,
         "single stair tap did not start step walking"
     )
     on_timer()
@@ -1529,7 +1593,7 @@ local function check_single_step_and_autopath()
     target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
-    assert(timer_ms == 300, "walk setup failed")
+    assert(timer_ms == 1, "walk setup failed")
     now = now + 150
     on_swipe(-1)
     assert(
@@ -1556,7 +1620,7 @@ local function check_single_step_and_autopath()
     local right_index = right_key() == 0 and 1 or 2
     local left_index = left_key() == 0 and 1 or 2
     assert(
-        timer_ms == 300
+        timer_ms == 1
             and last_keys[right_index] == "取消"
             and last_keys[left_index] == "返回",
         "walking did not relabel the right soft key as cancel"
