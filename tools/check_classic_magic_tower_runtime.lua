@@ -1313,6 +1313,76 @@ local function check_single_step_and_autopath()
 
     app.debug_enter(1, 5, 5)
     cells = app.debug_cells()
+    for column = 2, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    local retarget_x = current_ui.board.x + 2 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    now = now + 600
+    on_timer()
+    assert(
+        current_state.x == 7 and timer_ms == 900,
+        "retarget test setup did not start walking"
+    )
+    text_history = {}
+    on_touch("down", retarget_x, target_y)
+    on_touch("up", retarget_x, target_y)
+    assert(
+        current_state.x == 7 and timer_ms == 1,
+        "tapping another empty tile did not retarget the walk"
+    )
+    assert(
+        not all_text():find("自动寻路中，请稍后再试。", 1, true),
+        "retarget tap was treated as ignored input"
+    )
+    now = now + 600
+    on_timer()
+    assert(
+        current_state.x == 5 and timer_ms == 900,
+        "retargeted walk did not follow the new path"
+    )
+    on_touch("down", retarget_x, target_y)
+    on_touch("up", retarget_x, target_y)
+    assert(
+        current_state.x == 2 and timer_ms == 0,
+        "second tap on retargeted destination did not teleport"
+    )
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    for column = 2, 9 do
+        cells[index_of(5, column)] = 0
+    end
+    now = now + 1000
+    current_ui = ui()
+    target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
+    target_y = current_ui.board.y + 5 * STRIDE + CELL / 2
+    retarget_x = current_ui.board.x + 2 * STRIDE + CELL / 2
+    on_touch("down", target_x, target_y)
+    on_touch("up", target_x, target_y)
+    now = now + 600
+    on_timer()
+    text_history = {}
+    on_touch("down", retarget_x, target_y)
+    on_touch("move", retarget_x + 32, target_y)
+    on_touch("up", retarget_x + 64, target_y)
+    assert(
+        current_state.x == 7 and timer_ms == 900,
+        "swiping during walk should not retarget it"
+    )
+    assert(
+        all_text():find("自动寻路中，请稍后再试。", 1, true),
+        "swipe during walk did not show the retry hint"
+    )
+    on_key(right_key())
+
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
     for column = 4, 9 do
         cells[index_of(5, column)] = 0
     end
@@ -1401,6 +1471,7 @@ local function check_single_step_and_autopath()
     for column = 3, 9 do
         cells[index_of(5, column)] = 0
     end
+    cells[index_of(5, 2)] = 1
     now = now + 1000
     current_ui = ui()
     target_x = current_ui.board.x + 8 * STRIDE + CELL / 2
@@ -1603,14 +1674,16 @@ local function check_single_step_and_autopath()
     now = now + 150
     on_swipe(-1)
     assert(
-        current_state.x == 6 and timer_ms == 0,
-        "swipe did not cancel step walking"
+        current_state.x == 5 and timer_ms == 1,
+        "swipe during walk was not ignored"
     )
     on_timer()
     assert(
-        current_state.x == 6,
-        "cancelled step walk kept moving"
+        current_state.x == 7 and timer_ms == 900,
+        "ignored swipe disturbed the walk"
     )
+    on_key(right_key())
+    assert(current_state.x == 7 and timer_ms == 0)
 
     app.debug_enter(1, 5, 5)
     cells = app.debug_cells()

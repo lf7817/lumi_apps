@@ -5828,7 +5828,7 @@ do
 
     fast_ops.walk_input_ignored = function(stage)
         local moving = fast_ops.walk_moving
-        if not moving
+        if not fast_ops.walk
             and not fast_ops.walk_touch
             and not (fast_ops.walk_swipe and stage == "swipe") then
             if stage == "down" then
@@ -6991,16 +6991,19 @@ end
 function on_touch(ev, x, y)
     layout()
     local tap_candidate = false
-    if screen == "game" and not overlay and fast_ops.tap then
+    if screen == "game" and not overlay and fast_ops.walk then
         if ev == "down" then
-            local id = hit_at(x, y)
-            tap_candidate = id == fast_ops.tap
-                and fast_ops.walk
-            if tap_candidate and fast_ops.walk then
-                fast_ops.walk_touch = true
+            local row, column = board_cell_at(x, y)
+            if row then
+                local tile = active_cells[index_of(row, column)] or 0
+                if tile == 0 or tile == 13 or tile == 14
+                    or tile == 97 or tile == 98 or tile == 99 then
+                    tap_candidate = true
+                    fast_ops.walk_touch = true
+                end
             end
         elseif (ev == "move" or ev == "up")
-            and press_id == fast_ops.tap then
+            and press_id and fast_ops.walk_touch then
             tap_candidate = true
         end
     end
@@ -7022,7 +7025,8 @@ function on_touch(ev, x, y)
     if ev == "down" then
         local id = hit_at(x, y)
         if fast_ops.walk
-            and (not id or fast_ops.tap ~= id) then
+            and (not id or fast_ops.tap ~= id)
+            and not tap_candidate then
             fast_ops.cancel_walk()
         end
         if battle_active then
