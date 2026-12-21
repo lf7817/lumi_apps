@@ -158,7 +158,6 @@ local fast_ops = {
     tapAt = -10000,
     rawAt = -10000,
     rawTouchAt = -10000,
-    intro_delay = false,
     walk_touch = false,
     walk_swipe = false,
 }
@@ -424,7 +423,7 @@ local function new_state()
         version = SAVE_VERSION,
         floor = 0,
         x = 5,
-        y = 9,
+        y = 10,
         lv = 1,
         hp = 1000,
         atk = 10,
@@ -1514,7 +1513,7 @@ local function talk_fairy0()
     if not state.flags.intro_done then
         start_dialogue("intro", function()
             state.flags.intro_done = true
-            set_cell(0, 8, 5, 0)
+                set_cell(0, 8, 5, 0)
             set_cell(0, 8, 4, 24)
             state.yk = state.yk + 1
             state.bk = state.bk + 1
@@ -5274,10 +5273,6 @@ do
 end
 
 local function update_keys()
-    if fast_ops.intro_delay then
-        sys.keys("—", "—")
-        return
-    end
     local left_label = "返回"
     local right_label = nil
     if overlay then
@@ -5792,12 +5787,6 @@ do
         flush_rect("page", old_modal)
         if context then
             present_move(context, false, old_modal)
-        end
-        if fast_ops.intro_delay and not fast_ops.intro_at then
-            fast_ops.intro_at = current_ms() + 2000
-            if sys.set_timer then
-                pcall(sys.set_timer, 2000)
-            end
         end
     end
 
@@ -6317,8 +6306,6 @@ local function start_new_game()
     start_dialogue("opening", function()
         state.time = 0
         last_ms = current_ms()
-        fast_ops.intro_delay = true
-        fast_ops.intro_at = nil
     end, true)
     persist()
     present("page")
@@ -6862,7 +6849,7 @@ local function activate(id)
 end
 
 local function gesture_move(direction, source)
-    if fast_ops.intro_delay or screen ~= "game" or overlay then
+    if screen ~= "game" or overlay then
         return
     end
     if fast_ops.walk_input_ignored("swipe") then
@@ -6965,7 +6952,6 @@ function on_init()
     fast_ops.tapAt = -10000
     fast_ops.rawAt = -10000
     fast_ops.rawTouchAt = -10000
-    fast_ops.intro_delay = false
     fast_ops.walk = nil
     fast_ops.walk_at = nil
     fast_ops.walk_moving = nil
@@ -6999,11 +6985,6 @@ end
 
 function on_touch(ev, x, y)
     layout()
-    if fast_ops.intro_delay then
-        press_id = nil
-        touch_start = nil
-        return
-    end
     local ignored = screen == "game" and not overlay
         and fast_ops.walk_input_ignored(ev)
     if ignored then
@@ -7139,9 +7120,6 @@ function on_vswipe(dir)
 end
 
 function on_key(key)
-    if fast_ops.intro_delay then
-        return
-    end
     if fast_ops.walk then
         fast_ops.cancel_walk(true)
     end
@@ -7163,20 +7141,6 @@ function on_key(key)
 end
 
 function on_timer()
-    if fast_ops.intro_delay then
-        local remaining = (fast_ops.intro_at or 0) - current_ms()
-        if remaining > 0 then
-            if sys.set_timer then
-                pcall(sys.set_timer, remaining)
-            end
-            return
-        end
-        fast_ops.intro_delay = false
-        talk_fairy0()
-        present("modal")
-        battle_ops.stop_timer()
-        return
-    end
     if fast_ops.walk then
         fast_ops.walk_tick()
         return
@@ -7201,13 +7165,6 @@ function on_wake()
     layout()
     update_keys()
     refresh_page()
-    if fast_ops.intro_delay then
-        if sys.set_timer then
-            local remaining = (fast_ops.intro_at or 0) - current_ms()
-            pcall(sys.set_timer, remaining > 0 and remaining or 1)
-        end
-        return
-    end
     if fast_ops.walk then
         if sys.set_timer then
             pcall(sys.set_timer, 900)

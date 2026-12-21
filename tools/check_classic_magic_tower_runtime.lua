@@ -293,11 +293,35 @@ local function start_game()
         "new game did not open intro"
     )
     close_dialogues()
-    if timer_ms > 0 then
-        now = now + timer_ms
-        on_timer()
-        close_dialogues()
-    end
+    current_state, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.x == 5
+            and current_state.y == 10
+            and timer_ms == 0,
+        "new game did not stop on the lower prologue cell"
+    )
+    swipe("up")
+    current_state, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.x == 5
+            and current_state.y == 9,
+        "first move did not stop in front of the fairy"
+    )
+    swipe("up")
+    current_state, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and current_overlay
+            and current_overlay.kind == "dialogue"
+            and not current_overlay.fullscreen
+            and current_overlay.index == 1,
+        "moving up did not bump into the fairy"
+    )
+    close_dialogues()
     current_state, current_screen, current_overlay = app.debug_state()
     assert(current_screen == "game" and not current_overlay)
     assert(
@@ -360,11 +384,26 @@ local function check_home_restart_confirmation()
         "confirm did not start a fresh game"
     )
     close_dialogues()
-    if timer_ms > 0 then
-        now = now + timer_ms
-        on_timer()
-        close_dialogues()
-    end
+    current_state, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.x == 5
+            and current_state.y == 10
+            and timer_ms == 0,
+        "fresh game did not stop on the lower prologue cell"
+    )
+    swipe("up")
+    current_state, current_screen, current_overlay = app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.x == 5
+            and current_state.y == 9,
+        "first move did not stop in front of the fairy"
+    )
+    swipe("up")
+    close_dialogues()
     current_state, current_screen, current_overlay = app.debug_state()
     assert(
         current_screen == "game"
@@ -1640,32 +1679,32 @@ local function check_dialogue_skip()
             and not current_state.flags.intro_done
             and current_state.yk == 0
             and current_state.time == 0
-            and timer_ms == 2000,
-        "opening completion did not show the map before dialogue"
+            and timer_ms == 0
+            and current_state.x == 5
+            and current_state.y == 10,
+        "opening completion did not stop on the lower prologue cell"
     )
     assert(
-        last_keys[1] == "—" and last_keys[2] == "—",
-        "soft keys should be disabled during the scene pause"
+        last_keys[1] ~= "—" and last_keys[2] ~= "—",
+        "game soft keys were not restored after the opening"
     )
-    local before_x, before_y = current_state.x, current_state.y
+    local cells = app.debug_cells()
+    assert(
+        cells[index_of(8, 5)] == 24
+            and cells[index_of(10, 5)] == 0,
+        "fairy was not placed one cell above the front tile"
+    )
     swipe("up")
-    on_key(left_key())
     current_state, current_screen, current_overlay =
         app.debug_state()
     assert(
         current_screen == "game"
             and not current_overlay
-            and current_state.x == before_x
-            and current_state.y == before_y,
-        "input escaped the scene pause"
+            and current_state.x == 5
+            and current_state.y == 9,
+        "first move did not stop in front of the fairy"
     )
-    on_timer()
-    assert(
-        timer_ms == 1600 and not select(3, app.debug_state()),
-        "scene pause did not wait the full two seconds"
-    )
-    now = now + 1600
-    on_timer()
+    swipe("up")
     current_state, current_screen, current_overlay =
         app.debug_state()
     assert(
@@ -1676,9 +1715,9 @@ local function check_dialogue_skip()
             and current_overlay.index == 1
             and not current_state.flags.intro_done
             and current_state.yk == 0
-            and current_state.time == 0
-            and timer_ms == 0,
-        "scene pause did not open the existing intro dialogue"
+            and current_state.x == 5
+            and current_state.y == 9,
+        "second upward swipe did not trigger the fairy dialogue"
     )
     now = now + 1000
     on_key(left_key())
@@ -1693,6 +1732,12 @@ local function check_dialogue_skip()
             and current_state.rk == 1
             and current_state.time == 0,
         "intro skip did not run the story callback"
+    )
+    cells = app.debug_cells()
+    assert(
+        cells[index_of(8, 5)] == 0
+            and cells[index_of(8, 4)] == 24,
+        "fairy did not move away after the intro dialogue"
     )
 
     current_state.flags.cross = true
@@ -1728,12 +1773,23 @@ local function check_dialogue_skip()
     assert(
         current_screen == "game"
             and not current_overlay
-            and timer_ms == 2000
-            and not current_state.flags.intro_done,
-        "skipping the opening did not enter the map pause"
+            and timer_ms == 0
+            and not current_state.flags.intro_done
+            and current_state.x == 5
+            and current_state.y == 10,
+        "skipping the opening did not stop on the lower prologue cell"
     )
-    now = now + 2000
-    on_timer()
+    swipe("up")
+    current_state, current_screen, current_overlay =
+        app.debug_state()
+    assert(
+        current_screen == "game"
+            and not current_overlay
+            and current_state.x == 5
+            and current_state.y == 9,
+        "skipping the opening did not stop in front of the fairy"
+    )
+    swipe("up")
     current_state, current_screen, current_overlay =
         app.debug_state()
     assert(
@@ -1744,7 +1800,7 @@ local function check_dialogue_skip()
             and current_overlay.index == 1
             and not current_state.flags.intro_done
             and timer_ms == 0,
-        "skipping the opening did not open the intro after the pause"
+        "skipping the opening did not wait for the fairy bump"
     )
     on_draw()
 end
