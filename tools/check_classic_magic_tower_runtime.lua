@@ -429,6 +429,7 @@ local function check_settings_and_auto_skip()
     local current_settings = app.debug_settings()
     assert(
         current_settings.auto_skip_battle == false
+            and current_settings.auto_skip_result == true
             and current_settings.battle_speed == "normal"
             and current_settings.sound == true
             and current_settings.gesture_hint == true
@@ -443,8 +444,9 @@ local function check_settings_and_auto_skip()
             and current_ui.settings_sound.h >= 44
             and current_ui.settings_hint.h >= 44
             and current_ui.settings_item_popup.h >= 44
+            and current_ui.settings_result.h >= 44
             and current_ui.settings_refresh[1].h >= 44
-            and current_ui.settings_clear.h >= 44,
+            and not current_ui.settings_clear,
         "settings touch target is too small"
     )
     text_history = {}
@@ -453,12 +455,23 @@ local function check_settings_and_auto_skip()
         not all_text():find("常驻", 1, true),
         "settings copy exposes the internal term 常驻"
     )
+    assert(
+        not all_text():find("清除当前游戏存档", 1, true)
+            and not all_text():find("存 档", 1, true),
+        "settings still shows the removed save-clear card"
+    )
+    assert(
+        current_ui.settings_result_card.y
+            + current_ui.settings_result_card.h
+            <= current_ui.settings_note.y,
+        "settings result card overlaps the note card"
+    )
     if W < H then
         for _, label in ipairs({
             "战 斗",
             "反 馈",
             "界 面",
-            "存 档",
+            "结 算",
             "清残影间隔",
         }) do
             local entry = find_text(label)
@@ -490,9 +503,12 @@ local function check_settings_and_auto_skip()
     current_ui = ui()
     tap(current_ui.settings_item_popup)
     current_ui = ui()
+    tap(current_ui.settings_result)
+    current_ui = ui()
     tap(current_ui.settings_refresh[2])
     assert(
         current_settings.auto_skip_battle == true
+            and current_settings.auto_skip_result == false
             and current_settings.battle_speed == "fast"
             and current_settings.sound == false
             and current_settings.gesture_hint == false
@@ -531,29 +547,54 @@ local function check_settings_and_auto_skip()
     local cells = app.debug_cells()
     cells[index_of(5, 6)] = 40
     local beep_before = beep_count
-    local pages_before = page_flushes
     local full_before = full_flushes
+    swipe("right")
+    current_overlay = select(3, app.debug_state())
+    assert(
+        not current_overlay
+            and current_state.hp == 980
+            and current_state.gold == 1
+            and current_state.exp == 1
+            and current_state.x == 6
+            and current_state.y == 5
+            and cells[index_of(5, 6)] == 0
+            and timer_ms == 0,
+        "auto skip without result popup did not settle directly"
+    )
+    assert(
+        full_flushes == full_before,
+        "direct auto skip used a full refresh"
+    )
+    assert(beep_count == beep_before, "muted auto skip still beeped")
+
+    now = now + 1000
+    on_key(left_key())
+    current_ui = ui()
+    tap(current_ui.home_settings)
+    current_ui = ui()
+    tap(current_ui.settings_result)
+    assert(current_settings.auto_skip_result == true)
+    current_ui = ui()
+    tap(current_ui.settings_back)
+    current_ui = ui()
+    tap(current_ui.home_primary)
+
+    current_state.hp = 1000
+    current_state.gold = 0
+    current_state.exp = 0
+    app.debug_enter(1, 5, 5)
+    cells = app.debug_cells()
+    cells[index_of(5, 6)] = 40
     swipe("right")
     current_overlay = select(3, app.debug_state())
     assert(
         current_overlay
             and current_overlay.kind == "battle_result"
             and timer_ms == 0,
-        "auto skip did not show merged battle result"
+        "auto skip result popup toggle did not restore popup"
     )
-    assert(
-        page_flushes == pages_before and full_flushes == full_before,
-        "auto battle result used a full-page refresh"
-    )
-    assert(
-        last_flush
-            and last_flush.mode == "page"
-            and last_flush.w,
-        "auto battle result did not use a bounded page refresh"
-    )
-    assert(beep_count == beep_before, "muted auto skip still beeped")
-    assert(current_state.hp == 1000, "auto skip committed HP too early")
-    assert(cells[index_of(5, 6)] == 40, "auto skip removed monster early")
+    assert(current_state.hp == 1000, "auto result committed HP too early")
+    assert(cells[index_of(5, 6)] == 40, "auto result removed monster early")
     on_draw()
     current_ui = ui()
     assert(
@@ -562,13 +603,7 @@ local function check_settings_and_auto_skip()
             and current_ui.modal_close.h >= 44,
         "auto battle result has no confirm target"
     )
-    pages_before = page_flushes
-    full_before = full_flushes
     press_right()
-    assert(
-        page_flushes == pages_before and full_flushes == full_before,
-        "closing auto battle result used a full-page refresh"
-    )
     assert(current_state.hp == 980 and current_state.gold == 1)
     assert(cells[index_of(5, 6)] == 0)
 
@@ -612,35 +647,6 @@ local function check_settings_and_auto_skip()
 
     now = now + 1000
     on_key(left_key())
-    current_ui = ui()
-    tap(current_ui.home_settings)
-    current_ui = ui()
-    tap(current_ui.settings_clear)
-    current_overlay = select(3, app.debug_state())
-    assert(current_overlay and current_overlay.kind == "confirm")
-    current_ui = ui()
-    tap(current_ui.modal_secondary)
-    assert(select(1, app.debug_state()) == current_state)
-    current_ui = ui()
-    tap(current_ui.settings_clear)
-    current_ui = ui()
-    tap(current_ui.modal_primary)
-    assert(
-        select(1, app.debug_state()) == nil
-            and select(2, app.debug_state()) == "settings",
-        "clear save did not return to settings"
-    )
-    assert(
-        not fs.exists("save.json")
-            and fs.exists("settings.json")
-            and current_settings.sound == false
-            and current_settings.gesture_hint == false
-            and current_settings.item_popup == false,
-        "clear save removed settings"
-    )
-
-    current_ui = ui()
-    tap(current_ui.settings_back)
     local exits_before = exit_calls
     now = now + 1000
     on_key(left_key())

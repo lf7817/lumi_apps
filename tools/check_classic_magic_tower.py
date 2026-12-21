@@ -139,6 +139,7 @@ def check_data(source):
     assert "local GAP = 2" in source
     assert 'local SETTINGS_FILE = "settings.json"' in source
     assert "auto_skip_battle" in source
+    assert "auto_skip_result" in source
     for forbidden in ("ui_scale", "ui_px", "design_width", "design_height"):
         assert forbidden not in source, f"不应引入全局缩放层：{forbidden}"
     assert maps[26][3 * GRID + 5] == 188

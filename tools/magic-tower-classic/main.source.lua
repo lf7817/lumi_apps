@@ -511,6 +511,7 @@ settings_ops.new = function()
     return {
         version = SETTINGS_VERSION,
         auto_skip_battle = false,
+        auto_skip_result = true,
         battle_speed = "normal",
         sound = true,
         gesture_hint = true,
@@ -525,6 +526,7 @@ settings_ops.sanitize = function(raw)
         return result
     end
     result.auto_skip_battle = raw.auto_skip_battle == true
+    result.auto_skip_result = raw.auto_skip_result ~= false
     result.battle_speed = raw.battle_speed == "fast" and "fast" or "normal"
     result.sound = raw.sound ~= false
     result.gesture_hint = raw.gesture_hint ~= false
@@ -956,6 +958,13 @@ battle_ops.auto_skip = function(floor, row, column, tile, index, monster)
         end
     end
     if overlay.phase == "victory" then
+        if settings and settings.auto_skip_result == false then
+            local context = overlay
+            overlay = nil
+            battle_ops.stop_timer()
+            battle_ops.apply(context)
+            return true
+        end
         overlay.kind = "battle_result"
         overlay.last_event = "击败 " .. monster.name
         app_beep(1600, 80)
@@ -2433,47 +2442,47 @@ local function draw_settings()
         )
         draw_refresh_row(feedback)
 
-        local save = ui.settings_save
+        local result = ui.settings_result_card
         gfx.text(
-            save.x + 22,
-            save.y + 16,
-            "清除当前游戏存档",
+            result.x + 22,
+            result.y + 16,
+            "自动跳过时显示结算",
             24,
             true,
             G.INK,
             0,
-            save.w - 190
+            result.w - 190
         )
-        draw_retro_button(ui.settings_clear, "清除", "plain")
+        draw_toggle(ui.settings_result, settings.auto_skip_result)
         gfx.text(
-            save.x + 22,
-            save.y + 60,
-            "只删除当前游戏进度，设置不会重置；点击后仍需再次确认。",
+            result.x + 22,
+            result.y + 58,
+            "开启：自动跳过战斗后仍显示合并结算卡，确认后继续。",
             16,
             false,
             G.MUTED,
             0,
-            save.w - 44
+            result.w - 44
         )
         gfx.text(
-            save.x + 22,
-            save.y + 86,
-            "清除后标题页显示“开始游戏”，下一次新局从序章重新计时。",
+            result.x + 22,
+            result.y + 84,
+            "关闭：直接回到地图，只在提示区显示战斗胜负与收获。",
             16,
             false,
             G.MUTED,
             0,
-            save.w - 44
+            result.w - 44
         )
         gfx.text(
-            save.x + 22,
-            save.y + 112,
-            "自动存档文件不会被手动编辑或绕过确认。",
+            result.x + 22,
+            result.y + 110,
+            "仅在“自动跳过战斗”开启时生效。",
             16,
             false,
             G.MUTED,
             0,
-            save.w - 44
+            result.w - 44
         )
 
         draw_panel(ui.settings_note, G.SURFACE, G.LINE, 10, 2)
@@ -2489,7 +2498,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 52,
-            "自动跳过、节奏、声音、提示、弹窗与全刷间隔独立保存。",
+            "自动跳过、结算弹窗、节奏、声音、提示与全刷间隔独立保存。",
             15,
             false,
             G.MUTED,
@@ -2499,7 +2508,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 82,
-            "重新开始、清档和通关重玩都不会改回默认值。",
+            "重新开始和通关重玩都不会改回默认值。",
             15,
             false,
             G.MUTED,
@@ -2724,37 +2733,46 @@ local function draw_settings()
             interface.w - 44
         )
 
-        local save = ui.settings_save
+        local result = ui.settings_result_card
         gfx.text(
             34,
-            save.y - 32,
-            "存 档",
+            result.y - 32,
+            "结 算",
             20,
             true,
             G.INK,
             0
         )
-        gfx.text(save.x + 22, save.y + 16, "清除当前游戏存档", 24, true, G.INK, 0)
-        draw_retro_button(ui.settings_clear, "清除", "plain")
         gfx.text(
-            save.x + 22,
-            save.y + 58,
-            "只删除当前游戏进度，设置不会重置；点击后仍需再次确认。",
+            result.x + 22,
+            result.y + 16,
+            "自动跳过时显示结算",
+            24,
+            true,
+            G.INK,
+            0,
+            result.w - 190
+        )
+        draw_toggle(ui.settings_result, settings.auto_skip_result)
+        gfx.text(
+            result.x + 22,
+            result.y + 58,
+            "关闭后不弹合并结算，直接回到地图，只在提示区显示结果。",
             16,
             false,
             G.MUTED,
             0,
-            save.w - 44
+            result.w - 44
         )
         gfx.text(
-            save.x + 22,
-            save.y + 84,
-            "清除后标题页显示“开始游戏”，下一次新局从序章重新计时。",
+            result.x + 22,
+            result.y + 82,
+            "仅在“自动跳过战斗”开启时生效。",
             16,
             false,
             G.MUTED,
             0,
-            save.w - 44
+            result.w - 44
         )
 
         draw_panel(ui.settings_note, G.SURFACE, G.LINE, 10, 2)
@@ -2770,7 +2788,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 40,
-            "自动跳过、节奏、声音、提示、弹窗与全刷间隔独立保存。",
+            "自动跳过、结算弹窗、节奏、声音、提示与全刷间隔独立保存。",
             15,
             false,
             G.INK,
@@ -2782,7 +2800,7 @@ local function draw_settings()
             ui.settings_note.y + 68,
             settings_status ~= ""
                 and settings_status
-                or "重新开始、清档和通关重玩都不会改回默认值。",
+                or "重新开始和通关重玩都不会改回默认值。",
             15,
             false,
             G.MUTED,
@@ -4128,7 +4146,7 @@ local function layout_settings()
         ui.settings_battle = box(left_x, 100, column_w, 270)
         ui.settings_interface = box(left_x, 386, column_w, 276)
         ui.settings_feedback = box(right_x, 100, column_w, 188)
-        ui.settings_save = box(right_x, 304, column_w, 174)
+        ui.settings_result_card = box(right_x, 304, column_w, 174)
         ui.settings_note = box(right_x, 494, column_w, 168)
         local battle = ui.settings_battle
         ui.settings_auto = box(
@@ -4165,17 +4183,17 @@ local function layout_settings()
             130,
             44
         )
-        ui.settings_clear = box(
-            ui.settings_save.x + ui.settings_save.w - 146,
-            ui.settings_save.y + 8,
-            128,
-            48
+        ui.settings_result = box(
+            ui.settings_result_card.x + ui.settings_result_card.w - 148,
+            ui.settings_result_card.y + 12,
+            130,
+            44
         )
     else
         ui.settings_battle = box(28, 140, ui.W - 56, 250)
         ui.settings_feedback = box(28, 440, ui.W - 56, 160)
         ui.settings_interface = box(28, 638, ui.W - 56, 242)
-        ui.settings_save = box(28, 920, ui.W - 56, 132)
+        ui.settings_result_card = box(28, 920, ui.W - 56, 132)
         ui.settings_note = box(28, 1066, ui.W - 56, 106)
         local right = ui.W - 28 - 18
         ui.settings_auto = box(
@@ -4212,11 +4230,11 @@ local function layout_settings()
             130,
             44
         )
-        ui.settings_clear = box(
-            right - 128,
-            ui.settings_save.y + 8,
-            128,
-            48
+        ui.settings_result = box(
+            right - 130,
+            ui.settings_result_card.y + 8,
+            130,
+            44
         )
     end
     ui.settings_refresh = {}
@@ -6365,29 +6383,6 @@ settings_ops.close = function()
     present("page")
 end
 
-settings_ops.clear_save = function()
-    battle_ops.stop_timer()
-    state = nil
-    saved_state = nil
-    active_cells = nil
-    selected = nil
-    last_ms = nil
-    if fs.remove then
-        pcall(fs.remove, SAVE_FILE)
-    end
-    settings_status = "游戏进度已清除，设置已保留。"
-end
-
-settings_ops.confirm_clear = function()
-    overlay = {
-        kind = "confirm",
-        title = "清除当前游戏存档",
-        body = "这会删除当前游戏进度，但不会改变任何设置。\n确定要继续吗？",
-        callback = settings_ops.clear_save,
-    }
-    present("page")
-end
-
 local function open_bestiary()
     if not state.flags.emblem then
         message = "尚未取得圣光徽，无法查看怪物图鉴。"
@@ -6653,8 +6648,8 @@ local function hit_at(x, y)
             return "settings_hint"
         elseif contains(ui.settings_item_popup, x, y) then
             return "settings_item_popup"
-        elseif contains(ui.settings_clear, x, y) then
-            return "settings_clear"
+        elseif contains(ui.settings_result, x, y) then
+            return "settings_result"
         end
         for index, region in ipairs(ui.settings_speed) do
             if contains(region, x, y) then
@@ -6773,8 +6768,13 @@ local function activate(id)
         settings_ops.save()
         present("page")
         return
-    elseif id == "settings_clear" then
-        settings_ops.confirm_clear()
+    elseif id == "settings_result" then
+        settings.auto_skip_result = not settings.auto_skip_result
+        settings_status = settings.auto_skip_result
+            and "自动跳过后显示结算弹窗已开启。"
+            or "自动跳过后显示结算弹窗已关闭。"
+        settings_ops.save()
+        present("page")
         return
     elseif id:sub(1, 14) == "settings_speed" then
         local index = tonumber(id:sub(16))

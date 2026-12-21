@@ -778,7 +778,7 @@
     <section class="settings-section">
       <div class="section-head">
         <h2>设置页</h2>
-        <p>设置独立于游戏存档保存，重新开始或清除存档不会改回默认值。所有开关使用明确的“开 / 关”文字，不用仅靠灰阶猜测状态。</p>
+        <p>设置独立于游戏存档保存，重新开始不会改回默认值。所有开关使用明确的“开 / 关”文字，不用仅靠灰阶猜测状态。</p>
       </div>
 
       <div class="settings-grid">
@@ -810,7 +810,7 @@
         </article>
         <article class="flow-row">
           <strong>自动跳过：开</strong>
-          <div class="flow-steps">撞向怪物 → 不拉起战斗画面，直接显示合并结算卡（损血、金币、经验） → 确认后清格；首领剧情不跳过</div>
+          <div class="flow-steps">撞向怪物 → 不拉起战斗画面，按同一公式结算；显示结算弹窗时确认后清格，隐藏结算弹窗时直接回地图并在提示区显示结果；首领剧情不跳过</div>
         </article>
       </div>
 
@@ -829,7 +829,7 @@
         </article>
         <article class="settings-note">
           <strong>设置独立保存</strong>
-          <span>建议写入独立 <code>settings.json</code>；重新开始、清档、通关重玩都不会重置偏好。</span>
+          <span>写入独立 <code>settings.json</code>；重新开始和通关重玩都不会重置偏好。</span>
         </article>
       </div>
     </section>
@@ -1516,21 +1516,21 @@
       text(svg, 50, 831, "关闭后只在提示区显示；特殊宝物说明仍保留。",
         16, C.muted, { weight: 650 });
 
-      text(svg, 34, 881, "存 档", 15, C.muted,
+      text(svg, 34, 881, "结 算", 15, C.muted,
         { weight: 850, spacing: 1.5 });
       rect(svg, 28, 904, 628, 132, C.paper, C.ink, 3, 12);
-      text(svg, 50, 934, "清除当前游戏存档", 24, C.ink, { weight: 850 });
-      drawActionButton(svg, 510, 912, 128, 48, "清除");
-      text(svg, 50, 971, "只删除当前游戏进度，设置不会重置；点击后仍需再次确认。",
+      text(svg, 50, 934, "自动跳过时显示结算", 24, C.ink, { weight: 850 });
+      drawToggle(svg, 508, 912, true);
+      text(svg, 50, 971, "开启：自动跳过战斗后仍显示合并结算卡。",
         16, C.muted, { weight: 650 });
-      text(svg, 50, 997, "清除后标题页显示“开始游戏”，下一次新局从序章重新计时。",
+      text(svg, 50, 997, "关闭：直接回地图，只在提示区显示战斗结果。",
         16, C.muted, { weight: 650 });
 
       rect(svg, 28, 1054, 628, 106, C.surface, C.lineSoft, 2, 12);
       text(svg, 50, 1077, "设置独立保存", 19, C.ink, { weight: 850 });
-      text(svg, 50, 1103, "自动跳过、战斗节奏、声音、提示与拾取弹窗独立保存。",
+      text(svg, 50, 1103, "自动跳过、结算弹窗、节奏、声音与提示独立保存。",
         15, C.ink, { weight: 650 });
-      text(svg, 50, 1131, "重新开始、清档和通关重玩都不会改回默认值。",
+      text(svg, 50, 1131, "重新开始和通关重玩都不会改回默认值。",
         15, C.muted, { weight: 650 });
       drawSystemBar(svg, false, { left: "返回", right: null });
     }
@@ -1580,20 +1580,20 @@
         16, C.muted, { weight: 650 });
 
       rect(svg, 601, 304, 553, 174, C.paper, C.ink, 3, 12);
-      text(svg, 623, 334, "清除当前游戏存档", 24, C.ink, { weight: 850 });
-      drawActionButton(svg, 1008, 312, 128, 48, "清除");
-      text(svg, 623, 373, "只删除当前游戏进度，设置不会重置；点击后仍需再次确认。",
+      text(svg, 623, 334, "自动跳过时显示结算", 24, C.ink, { weight: 850 });
+      drawToggle(svg, 1006, 312, true);
+      text(svg, 623, 373, "开启：自动跳过战斗后仍显示合并结算卡，确认后继续。",
         16, C.muted, { weight: 650 });
-      text(svg, 623, 399, "清除后标题页显示“开始游戏”，下一次新局从序章重新计时。",
+      text(svg, 623, 399, "关闭：直接回到地图，只在提示区显示战斗胜负与收获。",
         16, C.muted, { weight: 650 });
-      text(svg, 623, 425, "自动存档文件不会被手动编辑或绕过确认。",
+      text(svg, 623, 425, "仅在自动跳过战斗开启时生效。",
         16, C.muted, { weight: 650 });
 
       rect(svg, 601, 494, 553, 168, C.surface, C.lineSoft, 2, 12);
       text(svg, 623, 526, "设置独立保存", 19, C.ink, { weight: 850 });
-      text(svg, 623, 555, "自动跳过、战斗节奏、声音、提示与拾取弹窗独立保存。",
+      text(svg, 623, 555, "自动跳过、结算弹窗、节奏、声音与提示独立保存。",
         15, C.muted, { weight: 650 });
-      text(svg, 623, 585, "重新开始、清档和通关重玩都不会改回默认值。",
+      text(svg, 623, 585, "重新开始和通关重玩都不会改回默认值。",
         15, C.muted, { weight: 650 });
       text(svg, 623, 619, "所有修改会立即生效并自动保存。",
         15, C.ink, { weight: 700 });
