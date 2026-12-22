@@ -1875,7 +1875,12 @@ local function check_manual_save_and_load()
             and current_overlay
             and current_overlay.kind == "menu"
             and all_text():find("保存游戏", 1, true)
-            and all_text():find("加载游戏", 1, true),
+            and all_text():find("加载游戏", 1, true)
+            and all_text():find(
+                "当前进度自动保存 · 存档 1/2 手动保存",
+                1,
+                true
+            ),
         "game menu labels or layout are wrong"
     )
     local current_ui = ui()
@@ -1901,20 +1906,39 @@ local function check_manual_save_and_load()
         current_ui.save_slots
             and #current_ui.save_slots == 3
             and current_ui.save_slots[1].h >= 44
-            and current_ui.saves_close.h >= 44,
-        "save-slot list is missing or too small"
+            and current_ui.saves_close.h >= 44
+            and current_ui.save_slots[1].y
+                + current_ui.save_slots[1].h
+                < current_ui.save_divider_y
+            and current_ui.save_divider_y
+                < current_ui.save_heading_y
+            and current_ui.save_heading_y
+                < current_ui.save_slots[2].y
+            and current_ui.save_slots[2].y
+                + current_ui.save_slots[2].h
+                < current_ui.save_slots[3].y
+            and current_ui.save_slots[3].y
+                + current_ui.save_slots[3].h
+                < current_ui.saves_close.y,
+        "save list is missing sections, spacing, or touch targets"
     )
     local save_text = all_text()
     assert(
-        save_text:find("槽位 1 · 当前进度（自动）", 1, true)
-            and save_text:find("槽位 2 · 快照", 1, true)
-            and save_text:find("槽位 3 · 快照", 1, true)
+        find_text("当前进度")
+            and find_text("自动保存")
+            and find_text("存档")
+            and find_text("手动保存")
+            and find_text("存档 1")
+            and find_text("存档 2")
+            and save_text:find("尚无存档", 1, true)
+            and not save_text:find("槽位", 1, true)
+            and not save_text:find("快照", 1, true)
             and save_text:find("第 5 层", 1, true)
             and save_text:find("用时 07:36", 1, true)
             and save_text:find("生命 4321", 1, true)
             and save_text:find("攻击 77", 1, true)
             and save_text:find("防御 66", 1, true),
-        "save-slot list missing status, location, or time metadata"
+        "save list missing sections, labels, or metadata"
     )
 
     tap(current_ui.save_slots[1])
@@ -1923,8 +1947,10 @@ local function check_manual_save_and_load()
         not fs.exists("slot2.json")
             and note_overlay
             and note_overlay.kind == "saves"
-            and note_overlay.note:find("自动保存", 1, true),
-        "slot 1 accepted a manual save"
+            and note_overlay.note:find("自动保存", 1, true)
+            and note_overlay.note:find("存档 1", 1, true)
+            and note_overlay.note:find("存档 2", 1, true),
+        "current progress accepted a manual save"
     )
     current_ui = ui()
     tap(current_ui.save_slots[2])
@@ -1935,8 +1961,10 @@ local function check_manual_save_and_load()
     )
     _, current_screen, current_overlay = app.debug_state()
     assert(
-        current_screen == "game" and not current_overlay,
-        "saving to slot 2 did not return to the game"
+        current_screen == "game"
+            and not current_overlay
+            and all_text():find("已保存到存档 1。", 1, true),
+        "saving to save 1 did not return to the game or show status"
     )
 
     current_state.hp = 2222
@@ -1966,13 +1994,24 @@ local function check_manual_save_and_load()
     now = now + 1000
     press_right()
     current_ui = ui()
+    text_history = {}
     tap(current_ui.menu_buttons[2])
+    local load_text = all_text()
+    assert(
+        find_text("加载游戏")
+            and find_text("当前进度")
+            and find_text("存档 1")
+            and find_text("存档 2")
+            and not load_text:find("槽位", 1, true)
+            and not load_text:find("快照", 1, true),
+        "load list wording still uses old slot terminology"
+    )
     _, current_screen, current_overlay = app.debug_state()
     assert(
         current_overlay
             and current_overlay.kind == "saves"
             and current_overlay.mode == "load",
-        "加载游戏 did not open the save-slot list"
+        "加载游戏 did not open the save list"
     )
     current_ui = ui()
     tap(current_ui.save_slots[1])
@@ -2007,7 +2046,12 @@ local function check_manual_save_and_load()
             and current_state.floor == 5
             and current_state.x == 5
             and current_state.y == 5
-            and app.debug_cells()[index_of(5, 6)] == 0,
+            and app.debug_cells()[index_of(5, 6)] == 0
+            and all_text():find(
+                "已将存档 1 载入为当前进度。",
+                1,
+                true
+            ),
         "loading slot 2 did not copy its snapshot into slot 1"
     )
     assert(
@@ -2030,7 +2074,12 @@ local function check_manual_save_and_load()
             and not current_overlay
             and current_state.hp == 2222
             and current_state.floor == 5
-            and app.debug_cells()[index_of(5, 6)] == 63,
+            and app.debug_cells()[index_of(5, 6)] == 63
+            and all_text():find(
+                "已将存档 2 载入为当前进度。",
+                1,
+                true
+            ),
         "loading slot 3 did not copy its snapshot into slot 1"
     )
 
@@ -2045,8 +2094,9 @@ local function check_manual_save_and_load()
     assert(
         empty_overlay
             and empty_overlay.kind == "saves"
-            and empty_overlay.note:find("尚无快照", 1, true),
-        "empty slot did not show a note"
+            and empty_overlay.note:find("存档 2", 1, true)
+            and empty_overlay.note:find("还没有保存进度", 1, true),
+        "empty save did not show a note"
     )
     current_ui = ui()
     tap(current_ui.saves_close)

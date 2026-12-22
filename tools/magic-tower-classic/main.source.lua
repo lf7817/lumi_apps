@@ -3499,7 +3499,7 @@ local function draw_menu_overlay()
     gfx.text(
         modal.x + modal.w / 2,
         modal.y + 258,
-        "槽位 1 自动保存 · 槽位 2/3 快照",
+        "当前进度自动保存 · 存档 1/2 手动保存",
         16,
         true,
         G.MUTED,
@@ -3526,13 +3526,41 @@ fast_ops.draw_saves = function()
         modal.x + modal.w / 2,
         modal.y + 56,
         saving
-            and "槽位 1 由自动保存维护；请选择槽位 2 或 3 保存快照"
-            or "槽位 1 直接继续；选择槽位 2/3 会把快照载入槽位 1",
+            and "当前进度自动保存；选择存档 1/2 保存当前进度"
+            or "当前进度直接继续；选择存档 1/2 载入为当前进度",
         16,
         true,
         G.MUTED,
         1,
         modal.w - 60
+    )
+    gfx.line(
+        modal.x + 20,
+        ui.save_divider_y,
+        modal.x + modal.w - 20,
+        ui.save_divider_y,
+        2,
+        G.LINE
+    )
+    gfx.text(
+        modal.x + 36,
+        ui.save_heading_y,
+        "存档",
+        18,
+        true,
+        G.INK,
+        0,
+        modal.w - 220
+    )
+    gfx.text(
+        modal.x + modal.w - 36,
+        ui.save_heading_y + 2,
+        "手动保存",
+        15,
+        true,
+        G.MUTED,
+        2,
+        160
     )
     for slot = 1, 3 do
         local region = ui.save_slots[slot]
@@ -3541,24 +3569,36 @@ fast_ops.draw_saves = function()
             or (not saving and data ~= nil)
         draw_panel(region, G.PAPER, usable and G.INK or G.LINE, 8, 2)
         local title = slot == 1
-            and "槽位 1 · 当前进度（自动）"
-            or ("槽位 " .. slot .. " · 快照")
+            and "当前进度"
+            or ("存档 " .. (slot - 1))
         gfx.text(
             region.x + 16,
-            region.y + 10,
+            region.y + 8,
             title,
             22,
             true,
             data and G.INK or G.MUTED,
             0,
-            region.w - 32
+            slot == 1 and region.w - 150 or region.w - 32
         )
+        if slot == 1 then
+            gfx.text(
+                region.x + region.w - 16,
+                region.y + 12,
+                "自动保存",
+                15,
+                true,
+                G.MUTED,
+                2,
+                130
+            )
+        end
         if data then
             local position = data.finished and "已通关"
                 or floor_label(data.floor)
             gfx.text(
                 region.x + 16,
-                region.y + 42,
+                region.y + 38,
                 position
                     .. " · 坐标(" .. (data.x + 1) .. ","
                     .. (data.y + 1) .. ") · 用时 "
@@ -3571,7 +3611,7 @@ fast_ops.draw_saves = function()
             )
             gfx.text(
                 region.x + 16,
-                region.y + 70,
+                region.y + 65,
                 "等级 " .. data.lv
                     .. " · 生命 " .. data.hp
                     .. " · 攻击 " .. data.atk
@@ -3584,7 +3624,7 @@ fast_ops.draw_saves = function()
             )
             gfx.text(
                 region.x + 16,
-                region.y + 98,
+                region.y + 91,
                 "金币 " .. data.gold
                     .. " · 经验 " .. data.exp
                     .. " · 黄钥 " .. data.yk
@@ -3599,8 +3639,8 @@ fast_ops.draw_saves = function()
         else
             gfx.text(
                 region.x + 16,
-                region.y + 48,
-                "尚无快照",
+                region.y + 46,
+                slot == 1 and "尚无进度" or "尚无存档",
                 21,
                 true,
                 G.MUTED,
@@ -3609,27 +3649,19 @@ fast_ops.draw_saves = function()
             )
             gfx.text(
                 region.x + 16,
-                region.y + 80,
+                region.y + 82,
                 saving
-                    and "点击将当前进度保存为快照"
-                    or "此槽位还没有快照",
+                    and (slot == 1
+                        and "自动保存会在游玩时更新当前进度"
+                        or "点击将当前进度保存到此存档")
+                    or (slot == 1
+                        and "还没有可以继续的进度"
+                        or "此存档还没有进度"),
                 16,
                 false,
                 G.MUTED,
                 0,
                 region.w - 32
-            )
-        end
-        if slot == 1 and saving then
-            gfx.text(
-                region.x + region.w - 16,
-                region.y + 12,
-                "自动维护",
-                15,
-                true,
-                G.MUTED,
-                2,
-                140
             )
         end
     end
@@ -4819,15 +4851,31 @@ local function layout_overlay()
         local height = ui.landscape and 660 or 700
         ui.modal = centered_modal(width, height)
         ui.save_slots = {}
+        local card_h = ui.landscape and 128 or 136
         local top = ui.modal.y + 88
-        for slot = 1, 3 do
-            ui.save_slots[slot] = box(
-                ui.modal.x + 20,
-                top + (slot - 1) * 150,
-                ui.modal.w - 40,
-                140
-            )
-        end
+        ui.save_slots[1] = box(
+            ui.modal.x + 20,
+            top,
+            ui.modal.w - 40,
+            card_h
+        )
+        local divider_y = top + card_h + (ui.landscape and 12 or 14)
+        ui.save_divider_y = divider_y
+        ui.save_heading_y = divider_y + (ui.landscape and 6 or 8)
+        local saves_top = divider_y + (ui.landscape and 32 or 38)
+        local gap = ui.landscape and 8 or 10
+        ui.save_slots[2] = box(
+            ui.modal.x + 20,
+            saves_top,
+            ui.modal.w - 40,
+            card_h
+        )
+        ui.save_slots[3] = box(
+            ui.modal.x + 20,
+            saves_top + card_h + gap,
+            ui.modal.w - 40,
+            card_h
+        )
         ui.saves_close = box(
             ui.modal.x + math.floor((ui.modal.w - 220) / 2),
             ui.modal.y + ui.modal.h - 74,
@@ -6701,7 +6749,7 @@ fast_ops.load_slot_game = function(slot)
     last_ms = current_ms()
     message = slot == 1
         and "已继续当前进度。"
-        or ("已将槽位 " .. slot .. " 的快照载入当前进度。")
+        or ("已将存档 " .. (slot - 1) .. " 载入为当前进度。")
     if slot > 1 then
         persist()
     end
@@ -6715,7 +6763,7 @@ local function confirm_new_game()
     overlay = {
         kind = "confirm",
         title = "重新开始",
-        body = "当前自动存档会被覆盖。\n确定要从序章重新踏上魔塔吗？",
+        body = "当前进度会被覆盖。\n确定要从序章重新踏上魔塔吗？",
         callback = function()
             start_new_game()
         end,
@@ -7193,7 +7241,7 @@ local function activate(id)
             if overlay.mode == "save" then
                 if slot == 1 then
                     overlay.note =
-                        "槽位 1 由自动保存维护，请选择槽位 2 或 3。"
+                        "当前进度会自动保存，请选择存档 1 或存档 2。"
                     present("page")
                 elseif persist(fast_ops.slot_path(slot)) then
                     fast_ops.write_slot_summary(slot)
@@ -7201,7 +7249,7 @@ local function activate(id)
                         pcall(collectgarbage, "collect")
                     end
                     overlay = nil
-                    message = "已保存为槽位 " .. slot .. " 的快照。"
+                    message = "已保存到存档 " .. (slot - 1) .. "。"
                     present("page")
                 else
                     overlay.note = "保存失败，请重试。"
@@ -7210,7 +7258,8 @@ local function activate(id)
             elseif fast_ops.load_slot_game(slot) then
                 present("page")
             else
-                overlay.note = "槽位 " .. slot .. " 尚无快照。"
+                overlay.note =
+                    "存档 " .. (slot - 1) .. " 还没有保存进度。"
                 present("page")
             end
         end
