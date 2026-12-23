@@ -1,0 +1,205 @@
+/// <reference types="bun" />
+
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { LuaFactory } from "wasmoon";
+import { VirtualFileSystem } from "../src/file-system";
+import { LuaSession } from "../src/lua-session";
+
+const projectRoot = path.resolve(import.meta.dir, "..");
+const repoRoot = path.resolve(projectRoot, "../..");
+const runtimeSource = readFileSync(
+  path.join(repoRoot, "tools", "simulator_runtime.lua"),
+  "utf8",
+);
+const wasmPath = path.join(
+  projectRoot,
+  "node_modules",
+  "wasmoon",
+  "dist",
+  "glue.wasm",
+);
+const SWIPES = [
+  { cmd: "swipe", dir: 1 },
+  { cmd: "vswipe", dir: -1 },
+  { cmd: "swipe", dir: -1 },
+  { cmd: "vswipe", dir: 1 },
+] as const;
+
+async function bootApp(
+  appId: string,
+  name: string,
+  initialFiles: Record<string, string> = {},
+) {
+  const main = readFileSync(
+    path.join(repoRoot, "apps", appId, "payload", "main.lua"),
+    "utf8",
+  );
+  const writes: string[] = [];
+  const files = new VirtualFileSystem(
+    {
+      [`/apps/${appId}/payload/main.lua`]: main,
+      ...initialFiles,
+    },
+    (filePath, data) => {
+      if (data !== null && filePath === `/data/${appId}/save.json`) {
+        writes.push(data);
+      }
+    },
+  );
+  const session = await LuaSession.create({
+    factory: new LuaFactory(wasmPath),
+    runtimeSource,
+    app: { id: appId, name, main },
+    files,
+    width: 684,
+    height: 1216,
+  });
+  return { session, files, writes };
+}
+
+describe("application save throttling", () => {
+  test("2048 batches moves and flushes on timer, checkpoint, and exit", async () => {
+    const { session, files, writes } = await bootApp("2048", "2048");
+    let now = 1000;
+    session.dispatch({ cmd: "key", key: 0, now_ms: now });
+    expect(session.error).toBeNull();
+    expect(writes.length).toBe(1);
+    expect(JSON.parse(writes[0]!).game.size).toBe(4);
+
+    for (let index = 0; index < 12; index += 1) {
+      now += 200;
+      session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });
+    }
+    expect(session.error).toBeNull();
+    expect(writes.length).toBe(1);
+
+    now += 31000;
+    session.dispatch({ cmd: "timer", now_ms: now });
+    expect(writes.length).toBe(2);
+    expect(JSON.parse(writes.at(-1)!).game.elapsed_ms).toBeGreaterThan(30000);
+
+    session.dispatch({ cmd: "key", key: 0, now_ms: now + 200 });
+    expect(writes.length).toBe(3);
+    const saved = JSON.parse(files.read("/data/2048/save.json")!);
+    expect(saved.game).toBeDefined();
+
+    session.dispatch({ cmd: "exit", now_ms: now + 400 });
+    expect(writes.length).toBe(3);
+    session.close();
+  });
+
+  test("2048 flushes after the dirty-change limit without writing every move", async () => {
+    const { session, writes } = await bootApp("2048", "2048");
+    let now = 1000;
+    session.dispatch({ cmd: "key", key: 0, now_ms: now });
+    for (let index = 0; index < 120; index += 1) {
+      now += 200;
+      session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });
+    }
+    expect(session.error).toBeNull();
+    expect(writes.length).toBeGreaterThanOrEqual(2);
+    expect(writes.length).toBeLessThan(12);
+    expect(JSON.parse(writes.at(-1)!).records).toBeDefined();
+    session.close();
+  });
+
+  test("2048 keeps autosave off by omitting the game block", async () => {
+    const seed = {
+      "/data/2048/save.json": JSON.stringify({
+        settings: {
+          board_size: 4,
+          confirm_new: true,
+          show_hint: true,
+          autosave: false,
+          sound: true,
+        },
+        records: {
+          "4": { best: 100, tile: 16, games: 2, wins: 0 },
+        },
+      }),
+    };
+    const { session, files, writes } = await bootApp("2048", "2048", seed);
+    let now = 1000;
+    session.dispatch({ cmd: "key", key: 0, now_ms: now });
+    for (let index = 0; index < 8; index += 1) {
+      now += 200;
+      session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });
+    }
+    session.dispatch({ cmd: "key", key: 0, now_ms: now + 200 });
+    session.dispatch({ cmd: "exit", now_ms: now + 400 });
+    const saved = JSON.parse(files.read("/data/2048/save.json")!);
+    expect(saved.settings.autosave).toBe(false);
+    expect(saved.game).toBeUndefined();
+    expect(writes.length).toBe(2);
+    session.close();
+  });
+
+  test("sokoban batches moves and restores a residual level state", async () => {
+    const first = await bootApp("sokoban", "推箱子");
+    let now = 1000;
+    first.session.dispatch({ cmd: "key", key: 2, now_ms: now });
+    expect(first.session.error).toBeNull();
+    expect(first.writes.length).toBe(0);
+
+    for (let index = 0; index < 12; index += 1) {
+      now += 200;
+      first.session.dispatch({
+        ...SWIPES[index % SWIPES.length]!,
+        now_ms: now,
+      });
+    }
+    expect(first.writes.length).toBe(0);
+
+    first.session.dispatch({ cmd: "key", key: 0, now_ms: now + 200 });
+    expect(first.writes.length).toBe(1);
+    let saved = JSON.parse(first.files.read("/data/sokoban/save.json")!);
+    const firstMoves = saved.series.warehouse.records["1"].state.moves;
+    expect(firstMoves).toBeGreaterThan(0);
+    first.session.dispatch({ cmd: "exit", now_ms: now + 400 });
+    expect(first.writes.length).toBe(1);
+    first.session.close();
+
+    const second = await bootApp("sokoban", "推箱子", {
+      "/data/sokoban/save.json": first.files.read(
+        "/data/sokoban/save.json",
+      )!,
+    });
+    let resumeNow = 50000;
+    second.session.dispatch({ cmd: "key", key: 2, now_ms: resumeNow });
+    for (let index = 0; index < 8; index += 1) {
+      resumeNow += 200;
+      second.session.dispatch({
+        ...SWIPES[index % SWIPES.length]!,
+        now_ms: resumeNow,
+      });
+    }
+    second.session.dispatch({
+      cmd: "key",
+      key: 0,
+      now_ms: resumeNow + 200,
+    });
+    expect(second.writes.length).toBe(1);
+    saved = JSON.parse(second.files.read("/data/sokoban/save.json")!);
+    expect(saved.series.warehouse.records["1"].state.moves).toBeGreaterThan(
+      firstMoves,
+    );
+    second.session.close();
+  });
+
+  test("sokoban flushes after the dirty-change limit without writing every move", async () => {
+    const { session, writes } = await bootApp("sokoban", "推箱子");
+    let now = 1000;
+    session.dispatch({ cmd: "key", key: 2, now_ms: now });
+    for (let index = 0; index < 120; index += 1) {
+      now += 200;
+      session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });
+    }
+    expect(session.error).toBeNull();
+    expect(writes.length).toBeGreaterThanOrEqual(2);
+    expect(writes.length).toBeLessThan(12);
+    expect(JSON.parse(writes.at(-1)!).version).toBe(4);
+    session.close();
+  });
+});

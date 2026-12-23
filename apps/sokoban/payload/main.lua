@@ -2,6 +2,8 @@ local G = gfx.G
 local SAVE_FILE = "save.json"
 local MAX_UNDO = 50
 local FULL_REFRESH_AFTER = 30
+local SAVE_THROTTLE_MS = 30000
+local SAVE_DIRTY_LIMIT = 20
 
 local is_zh = true
 if sys.lang then
@@ -799,6 +801,9 @@ local pushes = 0
 local won = false
 local undo_stack = {}
 local actions_since_full = 0
+local save_dirty = false
+local save_dirty_at = nil
+local save_dirty_count = 0
 
 local hits = {}
 local ui = {}
@@ -1340,7 +1345,10 @@ local function sync_current_record()
     end
 end
 
-local function save_state()
+local function save_state(force)
+    if not force and not save_dirty then
+        return true
+    end
     sync_current_record()
     stash_active_series()
     local saved_series = {}
@@ -1363,10 +1371,43 @@ local function save_state()
         active_series = active_series_id,
         series = saved_series,
     }
-    local ok, raw = pcall(json.encode, data)
-    if ok and raw then
-        pcall(fs.write, SAVE_FILE, raw)
+    local encoded, raw = pcall(json.encode, data)
+    if encoded and type(raw) == "string" then
+        local written, result, write_err = pcall(fs.write, SAVE_FILE, raw)
+        if written and result ~= false
+            and not (result == nil and write_err ~= nil) then
+            save_dirty = false
+            save_dirty_at = nil
+            save_dirty_count = 0
+            return true
+        end
     end
+    save_dirty = true
+    if save_dirty_at == nil then
+        save_dirty_at = current_ms()
+    end
+    return false
+end
+
+local function mark_dirty()
+    save_dirty = true
+    save_dirty_count = save_dirty_count + 1
+    if save_dirty_at == nil then
+        save_dirty_at = current_ms()
+    end
+end
+
+local function maybe_save()
+    if not save_dirty then
+        return true
+    end
+    local now = current_ms()
+    local since = save_dirty_at or now
+    if save_dirty_count >= SAVE_DIRTY_LIMIT
+        or (now > 0 and now - since >= SAVE_THROTTLE_MS) then
+        return save_state(false)
+    end
+    return true
 end
 
 local function complete_current_level()
@@ -4142,7 +4183,12 @@ local function perform_move(direction)
     if won then
         complete_current_level()
     end
-    save_state()
+    mark_dirty()
+    if won then
+        save_state(true)
+    else
+        maybe_save()
+    end
     draw_all()
     actions_since_full = actions_since_full + 1
 
@@ -4184,7 +4230,8 @@ local function perform_undo(from_overlay)
     pushes = entry.pushes
     won = entry.won
     local after = snapshot_state()
-    save_state()
+    mark_dirty()
+    maybe_save()
     draw_all()
     actions_since_full = actions_since_full + 1
 
@@ -4215,7 +4262,8 @@ end
 local function restart_level()
     stop_sound()
     reset_state()
-    save_state()
+    mark_dirty()
+    save_state(false)
     draw_all()
     gfx.flush("page")
 end
@@ -4232,7 +4280,10 @@ local function select_level(index)
 
     current_level = target
     level_definition = LEVELS[target]
-    last_level = target
+    if last_level ~= target then
+        last_level = target
+        mark_dirty()
+    end
     reset_state()
 
     local record = ensure_record(target)
@@ -4244,6 +4295,7 @@ local function select_level(index)
             record.completed = true
             record.state = nil
             update_record_best(record, moves, pushes)
+            mark_dirty()
             reset_state()
         end
     end
@@ -4292,6 +4344,7 @@ local function select_series(series_id)
         save_state()
     end
     stash_active_series()
+    local previous_series = active_series_id
     bind_active_series(series_id)
     current_level = last_level
     level_definition = LEVELS[current_level]
@@ -4301,6 +4354,9 @@ local function select_series(series_id)
     screen = "select"
     press_id = nil
     swipe_from = nil
+    if previous_series ~= series_id then
+        mark_dirty()
+    end
     save_state()
     draw_all()
     gfx.flush("page")
@@ -4373,6 +4429,9 @@ end
 
 function on_init()
     load_state()
+    save_dirty = false
+    save_dirty_at = nil
+    save_dirty_count = 0
     current_level = last_level
     level_definition = LEVELS[current_level]
     reset_state()

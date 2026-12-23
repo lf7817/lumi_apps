@@ -3,6 +3,8 @@ local SIZES = {3, 4, 5}
 local SAVE_FILE = "save.json"
 local MAX_UNDO = 20
 local TIMER_INTERVAL_MS = 10000
+local SAVE_THROTTLE_MS = 30000
+local SAVE_DIRTY_LIMIT = 20
 
 local is_zh = true
 if sys.lang then
@@ -41,6 +43,10 @@ local win_recorded = false
 local elapsed_ms = 0
 local timer_running = false
 local timer_anchor_ms = 0
+local save_dirty = false
+local save_dirty_at = nil
+local save_dirty_count = 0
+local exit_saved = false
 
 local screen = "home"
 local settings_back = "home"
@@ -237,7 +243,18 @@ local function add_random_tile()
     return true
 end
 
-local function save_state()
+local function mark_dirty()
+    save_dirty = true
+    save_dirty_count = save_dirty_count + 1
+    if save_dirty_at == nil then
+        save_dirty_at = current_ms()
+    end
+end
+
+local function save_state(force)
+    if not force and not save_dirty then
+        return true
+    end
     local data = {
         settings = {
             board_size = settings.board_size,
@@ -260,10 +277,35 @@ local function save_state()
             win_recorded = win_recorded,
         }
     end
-    local ok, raw = pcall(json.encode, data)
-    if ok and raw then
-        pcall(fs.write, SAVE_FILE, raw)
+    local encoded, raw = pcall(json.encode, data)
+    if encoded and type(raw) == "string" then
+        local written, result, write_err = pcall(fs.write, SAVE_FILE, raw)
+        if written and result ~= false
+            and not (result == nil and write_err ~= nil) then
+            save_dirty = false
+            save_dirty_at = nil
+            save_dirty_count = 0
+            return true
+        end
     end
+    save_dirty = true
+    if save_dirty_at == nil then
+        save_dirty_at = current_ms()
+    end
+    return false
+end
+
+local function maybe_save()
+    if not save_dirty then
+        return true
+    end
+    local now = current_ms()
+    local since = save_dirty_at or now
+    if save_dirty_count >= SAVE_DIRTY_LIMIT
+        or (now > 0 and now - since >= SAVE_THROTTLE_MS) then
+        return save_state(false)
+    end
+    return true
 end
 
 local function load_state()
@@ -535,7 +577,12 @@ local function move(dir)
     over = not can_move()
     sync_timer()
     moves_since_full = moves_since_full + 1
-    save_state()
+    mark_dirty()
+    if just_won or over then
+        save_state(true)
+    else
+        maybe_save()
+    end
 
     if settings.sound and sys.beep then
         if just_won then
@@ -572,7 +619,8 @@ local function undo_move()
     game_counted = item.game_counted == true
     win_recorded = item.win_recorded == true
     sync_timer()
-    save_state()
+    mark_dirty()
+    maybe_save()
     return true
 end
 
@@ -2507,17 +2555,22 @@ end
 
 local function leave_app()
     stop_timer()
-    save_state()
+    save_state(
+        save_dirty
+            or (settings.autosave and game_active and screen == "game")
+    )
     if sys.beep_stop then
         pcall(sys.beep_stop)
     end
     if sys.exit then
+        exit_saved = true
         sys.exit()
     end
 end
 
 local function go_home()
-    if screen == "game" then
+    local leaving_game = screen == "game"
+    if leaving_game then
         stop_timer()
     end
     screen = "home"
@@ -2525,7 +2578,7 @@ local function go_home()
     press_id = nil
     swipe_from = nil
     sync_timer()
-    save_state()
+    save_state(leaving_game or save_dirty)
     redraw_page()
 end
 
@@ -2541,12 +2594,13 @@ local function go_back()
     press_id = nil
     swipe_from = nil
     sync_timer()
-    save_state()
+    save_state(false)
     redraw_page()
 end
 
 local function open_settings(from_screen)
-    if screen == "game" then
+    local leaving_game = screen == "game"
+    if leaving_game then
         stop_timer()
     end
     settings_back = from_screen or "home"
@@ -2555,12 +2609,13 @@ local function open_settings(from_screen)
     press_id = nil
     swipe_from = nil
     sync_timer()
-    save_state()
+    save_state(leaving_game or save_dirty)
     redraw_page()
 end
 
 local function open_subpage(name, from_screen)
-    if screen == "game" then
+    local leaving_game = screen == "game"
+    if leaving_game then
         stop_timer()
     end
     sub_back = from_screen or "home"
@@ -2569,7 +2624,7 @@ local function open_subpage(name, from_screen)
     press_id = nil
     swipe_from = nil
     sync_timer()
-    save_state()
+    save_state(leaving_game or save_dirty)
     redraw_page()
 end
 
@@ -2579,7 +2634,7 @@ local function continue_game()
     press_id = nil
     swipe_from = nil
     sync_timer()
-    save_state()
+    save_state(false)
     redraw_page()
 end
 
@@ -2590,14 +2645,16 @@ local function start_new_game(size_override)
     press_id = nil
     swipe_from = nil
     sync_timer()
-    save_state()
+    mark_dirty()
+    save_state(true)
     redraw_page()
 end
 
 local function select_board_size(size_override)
     reset_game(size_override)
     game_active = false
-    save_state()
+    mark_dirty()
+    save_state(true)
     redraw_page()
 end
 
@@ -2627,7 +2684,8 @@ local function toggle_setting(key)
     if key == "sound" and not settings.sound and sys.beep_stop then
         pcall(sys.beep_stop)
     end
-    save_state()
+    mark_dirty()
+    save_state(true)
     redraw_page()
 end
 
@@ -2638,7 +2696,8 @@ local function acknowledge_win()
     local had_overlay = overlay_active()
     won_ack = true
     sync_timer()
-    save_state()
+    mark_dirty()
+    save_state(true)
     draw_all()
     after_draw()
     if had_overlay then
@@ -2812,6 +2871,10 @@ function on_init()
     end
     math.randomseed(seed % 2147483647)
     load_state()
+    save_dirty = false
+    save_dirty_at = nil
+    save_dirty_count = 0
+    exit_saved = false
     screen = "home"
     modal = nil
     press_id = nil
@@ -2828,7 +2891,14 @@ end
 
 function on_exit()
     stop_timer()
-    save_state()
+    if not exit_saved then
+        save_state(
+            save_dirty
+                or (settings.autosave and game_active and screen == "game")
+        )
+    elseif save_dirty then
+        save_state(true)
+    end
     if sys.beep_stop then
         pcall(sys.beep_stop)
     end
@@ -2847,6 +2917,7 @@ function on_timer()
     draw_all()
     after_draw()
     flush_fast(expand_rect(ui.time, 2))
+    maybe_save()
 end
 
 function on_key(key)
