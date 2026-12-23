@@ -160,6 +160,8 @@ local fast_ops = {
     rawTouchAt = -10000,
     walk_touch = false,
     walk_swipe = false,
+    save_dirty = false,
+    save_dirty_at = nil,
 }
 local state = nil
 local saved_state = nil
@@ -616,9 +618,35 @@ local function persist(path)
     store_active_floor()
     local ok, encoded = pcall(json.encode, state)
     if ok and type(encoded) == "string" then
-        return pcall(fs.write, path or SAVE_FILE, encoded)
+        local written = pcall(fs.write, path or SAVE_FILE, encoded)
+        if written and (not path or path == SAVE_FILE) then
+            fast_ops.save_dirty = false
+            fast_ops.save_dirty_at = nil
+        end
+        return written
     end
     return false
+end
+
+fast_ops.mark_dirty = function()
+    if not state then
+        return
+    end
+    fast_ops.save_dirty = true
+    if not fast_ops.save_dirty_at then
+        fast_ops.save_dirty_at = current_ms()
+    end
+end
+
+fast_ops.maybe_persist = function()
+    if not state or not fast_ops.save_dirty then
+        return
+    end
+    local now = current_ms()
+    local since = fast_ops.save_dirty_at or now
+    if now - since >= 30000 then
+        persist()
+    end
 end
 
 local function load_active_floor(floor)
@@ -804,6 +832,7 @@ local function tick_time()
         end
         message = "一小时过去了，十六层的神秘老人已经不见踪影。"
     end
+    fast_ops.maybe_persist()
 end
 
 local function tile_monster_index(tile)
@@ -1409,10 +1438,10 @@ local function buy_shop(index)
         set_cell(cell.floor, cell.row, cell.column, 0)
         message = modal_note
         modal_note = ""
-        persist()
+        fast_ops.mark_dirty()
         return "close"
     end
-    persist()
+    fast_ops.mark_dirty()
     return "modal"
 end
 
@@ -1864,7 +1893,7 @@ local function attempt_move(dx, dy)
         state.y = row
         selected = nil
         message = floor_note(floor)
-        persist()
+        fast_ops.mark_dirty()
         return "fast"
     elseif tile == 2 or tile == 3 or tile == 4 then
         local key, label
@@ -1882,7 +1911,7 @@ local function attempt_move(dx, dy)
         else
             message = label .. "紧闭着，你还缺少对应的钥匙。"
         end
-        persist()
+        fast_ops.mark_dirty()
         return "fast"
     elseif tile == 5 then
         if floor == 24 and row == 6 and column == 5 then
@@ -6076,7 +6105,7 @@ do
         state.x = column
         state.y = row
         tick_time()
-        persist()
+        fast_ops.mark_dirty()
         present_move(before, true)
     end
 
@@ -7447,6 +7476,8 @@ function on_init()
     modal_note = ""
     last_ms = nil
     screen_before_help = "home"
+    fast_ops.save_dirty = false
+    fast_ops.save_dirty_at = nil
     if sys.drag_mode then
         pcall(sys.drag_mode, false)
     end
@@ -7693,9 +7724,6 @@ function on_exit()
     if state then
         store_active_floor()
         persist()
-    end
-    if settings then
-        settings_ops.save()
     end
     if sys.drag_mode then
         pcall(sys.drag_mode, false)

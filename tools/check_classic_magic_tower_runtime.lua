@@ -7,6 +7,7 @@ local timer_ms = 0
 local beep_count = 0
 local exit_calls = 0
 local calls = 0
+local write_count = 0
 local flushes = 0
 local page_flushes = 0
 local full_flushes = 0
@@ -155,6 +156,7 @@ fs = {
         return saved[path]
     end,
     write = function(path, value)
+        write_count = write_count + 1
         saved[path] = value
     end,
     exists = function(path)
@@ -2365,12 +2367,56 @@ local function check_dialogue_skip()
     on_draw()
 end
 
+local function check_autosave_frequency()
+    local current_state = start_game()
+    app.debug_enter(1, 4, 5)
+    local before_move = write_count
+    now = now + 1000
+    swipe("up")
+    swipe("up")
+    swipe("down")
+    assert(
+        current_state.x == 4 and current_state.y == 4,
+        "autosave test movement failed"
+    )
+    assert(
+        write_count == before_move,
+        "ordinary movement wrote save.json"
+    )
+
+    now = now + 30001
+    swipe("left")
+    assert(
+        write_count == before_move + 1,
+        "30-second autosave did not write dirty progress"
+    )
+
+    current_state.gold = 100
+    app.debug_enter(3, 5, 1)
+    swipe("up")
+    local shop_before = write_count
+    local current_ui = ui()
+    tap(current_ui.shop_options[1])
+    tap(current_ui.shop_options[1])
+    assert(
+        write_count == shop_before,
+        "shop purchase writes save on every click"
+    )
+    press_right()
+    assert(
+        write_count == shop_before + 1,
+        "closing shop did not persist purchases"
+    )
+end
+
 local viewports = {
     {684, 1182},
     {1182, 684},
     {684, 1216},
     {1216, 684},
 }
+
+check_autosave_frequency()
 
 for _, viewport in ipairs(viewports) do
     W, H = viewport[1], viewport[2]
