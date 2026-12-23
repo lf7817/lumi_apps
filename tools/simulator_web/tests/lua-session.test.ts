@@ -154,4 +154,44 @@ end
       nextSession.close();
     }
   });
+
+  test("exposes DAP manifest version and capabilities through sys.app_info", async () => {
+    const main = `
+local info = sys.app_info()
+assert(info.id == "demo.app", "id: " .. tostring(info.id))
+assert(info.name == "Demo", "name: " .. tostring(info.name))
+assert(info.version == "2.3.4", "version: " .. tostring(info.version))
+assert(#info.capabilities == 2, "capabilities: " .. tostring(#info.capabilities))
+assert(info.capabilities[1] == "STORAGE.FILES", "cap1")
+assert(info.capabilities[2] == "LOCK.CAPTURE", "cap2")
+function on_init()
+  gfx.clear(255)
+  gfx.text(20, 20, info.version, 24, gfx.G.INK)
+  gfx.flush("page")
+end
+`;
+    const files = new VirtualFileSystem({
+      "/apps/demo.app/payload/main.lua": main,
+    });
+    const session = await LuaSession.create({
+      factory: createFactory(),
+      runtimeSource,
+      app: {
+        id: "demo.app",
+        name: "Demo",
+        main,
+        version: "2.3.4",
+        capabilities: ["STORAGE.FILES", "LOCK.CAPTURE"],
+      },
+      files,
+      width: 684,
+      height: 1216,
+    });
+    try {
+      expect(session.initialError).toBeNull();
+      expect(session.initialExited).toBe(false);
+    } finally {
+      session.close();
+    }
+  });
 });

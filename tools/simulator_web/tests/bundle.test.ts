@@ -3,23 +3,131 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { LuaFactory } from "wasmoon";
 import { buildDapArchive, scanApps } from "../build/apps";
 import { buildBrowserLua } from "../build/lua-bundle";
-import { crc32 } from "../build/zip";
+import { crc32, createZip, readZip } from "../build/zip";
+import { parseDapPackage } from "../src/dap-package";
 import { VirtualFileSystem } from "../src/file-system";
+import { LuaSession } from "../src/lua-session";
 
 const projectRoot = path.resolve(import.meta.dir, "..");
 const repoRoot = path.resolve(projectRoot, "../..");
+const decoder = new TextDecoder();
+
+async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const buffer = new ArrayBuffer(data.byteLength);
+  new Uint8Array(buffer).set(data);
+  const stream = new Blob([buffer])
+    .stream()
+    .pipeThrough(new CompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function createTestZip(
+  entries: Array<{ name: string; data: Uint8Array; deflate?: boolean }>,
+): Promise<Uint8Array> {
+  const prepared = [];
+  for (const entry of entries) {
+    const name = new TextEncoder().encode(entry.name);
+    const compressed = entry.deflate
+      ? await deflateRaw(entry.data)
+      : entry.data;
+    prepared.push({
+      name,
+      compressed,
+      uncompressed: entry.data,
+      method: entry.deflate ? 8 : 0,
+      crc: crc32(entry.data),
+    });
+  }
+  let localSize = 0;
+  let centralSize = 0;
+  for (const entry of prepared) {
+    localSize += 30 + entry.name.length + entry.compressed.length;
+    centralSize += 46 + entry.name.length;
+  }
+  const output = new Uint8Array(localSize + centralSize + 22);
+  const view = new DataView(output.buffer);
+  let offset = 0;
+  const u16 = (value: number) => {
+    view.setUint16(offset, value, true);
+    offset += 2;
+  };
+  const u32 = (value: number) => {
+    view.setUint32(offset, value >>> 0, true);
+    offset += 4;
+  };
+  const bytes = (value: Uint8Array) => {
+    output.set(value, offset);
+    offset += value.length;
+  };
+  const localOffsets: number[] = [];
+  for (const entry of prepared) {
+    localOffsets.push(offset);
+    u32(0x04034b50);
+    u16(20);
+    u16(0);
+    u16(entry.method);
+    u16(0);
+    u16(0x0021);
+    u32(entry.crc);
+    u32(entry.compressed.length);
+    u32(entry.uncompressed.length);
+    u16(entry.name.length);
+    u16(0);
+    bytes(entry.name);
+    bytes(entry.compressed);
+  }
+  const centralOffset = offset;
+  prepared.forEach((entry, index) => {
+    u32(0x02014b50);
+    u16(20);
+    u16(20);
+    u16(0);
+    u16(entry.method);
+    u16(0);
+    u16(0x0021);
+    u32(entry.crc);
+    u32(entry.compressed.length);
+    u32(entry.uncompressed.length);
+    u16(entry.name.length);
+    u16(0);
+    u16(0);
+    u16(0);
+    u16(0);
+    u32(0);
+    u32(localOffsets[index] ?? 0);
+    bytes(entry.name);
+  });
+  const centralEnd = offset;
+  u32(0x06054b50);
+  u16(0);
+  u16(0);
+  u16(prepared.length);
+  u16(prepared.length);
+  u32(centralEnd - centralOffset);
+  u32(centralOffset);
+  u16(0);
+  return output;
+}
 
 describe("bundled web assets", () => {
   test("scans apps with their source, manifest, and icon", async () => {
     const scanned = await scanApps(path.join(repoRoot, "apps"));
     const app = scanned.publicApps.find((candidate) => candidate.id === "2048");
     expect(app).toBeDefined();
+    expect(app?.key).toBe("2048");
+    expect(app?.origin).toBe("source");
     expect(app?.name).toBe("2048");
     expect(app?.manifestError).toBeNull();
     expect(app?.iconDataUrl?.startsWith("data:image/png;base64,")).toBe(true);
-    expect(scanned.sources["2048"]?.main).toContain("function on_init()");
+    expect(scanned.sources["2048"]?.main).toBe(
+      readFileSync(
+        path.join(repoRoot, "apps", "2048", "payload", "main.lua"),
+        "utf8",
+      ),
+    );
   });
 
   test("replaces the stdin transport in the shared Lua runtime", () => {
@@ -94,6 +202,139 @@ describe("bundled web assets", () => {
       "payload/main.lua",
     ]);
     expect(names.some((name) => name.includes("data/"))).toBe(false);
+
+    const entries = await readZip(archive);
+    expect([...entries.keys()]).toEqual(names);
+    const manifest = JSON.parse(
+      decoder.decode(entries.get("manifest.json")!),
+    ) as { appId: string; device: Array<{ icon: string }> };
+    expect(manifest.appId).toBe("2048");
+    expect(manifest.device[0]?.icon).toBe("payload/icons/read_0.png");
+    const main = decoder.decode(entries.get("payload/main.lua")!);
+    expect(main).toContain("function on_init()");
+
+    const scanned = await scanApps(path.join(repoRoot, "apps"));
+    expect(scanned.sources["2048"]?.main).toBe(main);
+
+    const parsed = await parseDapPackage(archive, "2048.dap");
+    expect(parsed.appId).toBe("2048");
+    expect(parsed.name).toBe("2048");
+    expect(parsed.version).toBe("1.0.0");
+    expect(parsed.capabilities).toEqual(["STORAGE.FILES"]);
+    expect(parsed.main).toBe(main);
+    expect(parsed.fileName).toBe("2048.dap");
+    expect(parsed.iconDataUrl?.startsWith("data:image/png;base64,")).toBe(
+      true,
+    );
+  });
+
+  test("reads deflated local DAP packages and rejects invalid ones", async () => {
+    const archive = await buildDapArchive(
+      path.join(repoRoot, "apps"),
+      "2048",
+    );
+    expect(archive).not.toBeNull();
+    if (!archive) {
+      return;
+    }
+    const entries = await readZip(archive);
+    const deflated = await createTestZip(
+      [...entries.entries()].map(([name, data]) => ({
+        name,
+        data,
+        deflate: true,
+      })),
+    );
+    const parsed = await parseDapPackage(deflated, "2048-deflated.dap");
+    expect(parsed.appId).toBe("2048");
+    expect(parsed.main).toContain("function on_init()");
+
+    const missingManifest = createZip([
+      {
+        name: "payload/main.lua",
+        data: new TextEncoder().encode("function on_init() end"),
+      },
+    ]);
+    await expect(
+      parseDapPackage(missingManifest, "broken.dap"),
+    ).rejects.toThrow("manifest.json");
+
+    const lmc1Archive = createZip([
+      {
+        name: "manifest.json",
+        data: entries.get("manifest.json")!,
+      },
+      {
+        name: "payload/i18n.json",
+        data: entries.get("payload/i18n.json")!,
+      },
+      {
+        name: "payload/icons/read_0.png",
+        data: entries.get("payload/icons/read_0.png")!,
+      },
+      {
+        name: "payload/main.lua",
+        data: new TextEncoder().encode("LMC1encrypted"),
+      },
+    ]);
+    await expect(parseDapPackage(lmc1Archive, "old.dap")).rejects.toThrow(
+      "LMC1",
+    );
+  });
+
+  test("runs a parsed local DAP package in the Lua runtime", async () => {
+    const archive = await buildDapArchive(
+      path.join(repoRoot, "apps"),
+      "2048",
+    );
+    expect(archive).not.toBeNull();
+    if (!archive) {
+      return;
+    }
+    const entries = await readZip(archive);
+    const deflated = await createTestZip(
+      [...entries.entries()].map(([name, data]) => ({
+        name,
+        data,
+        deflate: true,
+      })),
+    );
+    const pkg = await parseDapPackage(deflated, "2048-deflated.dap");
+    const files = new VirtualFileSystem({
+      [`/apps/${pkg.appId}/payload/main.lua`]: pkg.main,
+    });
+    const session = await LuaSession.create({
+      factory: new LuaFactory(
+        path.join(
+          projectRoot,
+          "node_modules",
+          "wasmoon",
+          "dist",
+          "glue.wasm",
+        ),
+      ),
+      runtimeSource: readFileSync(
+        path.join(repoRoot, "tools", "simulator_runtime.lua"),
+        "utf8",
+      ),
+      app: {
+        id: pkg.appId,
+        name: pkg.name,
+        main: pkg.main,
+        version: pkg.version,
+        capabilities: pkg.capabilities,
+      },
+      files,
+      width: 684,
+      height: 1216,
+    });
+    try {
+      expect(session.initialError).toBeNull();
+      expect(session.initialExited).toBe(false);
+      expect(session.initialState.keys).toEqual(["开始", "退出"]);
+    } finally {
+      session.close();
+    }
   });
 });
 

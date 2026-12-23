@@ -1,4 +1,5 @@
 import type {
+  LocalDapSource,
   SimCommand,
   SimSnapshot,
   WorkerRequest,
@@ -61,6 +62,7 @@ export class SimulatorClient {
     width: number,
     height: number,
     sessionId: string,
+    localApp?: LocalDapSource,
   ): Promise<SimSnapshot> {
     return this.request({
       type: "launch",
@@ -68,6 +70,7 @@ export class SimulatorClient {
       width,
       height,
       sessionId,
+      ...(localApp ? { localApp } : {}),
     });
   }
 

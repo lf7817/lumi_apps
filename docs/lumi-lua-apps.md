@@ -160,7 +160,8 @@ bun run dev
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`），均在新标签页打开
 - 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
-- `apps/` 与 `simulator_runtime.lua` 在构建时嵌入，没有本地文件自动重载；修改后需重新构建或重启开发服务器
+- 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
+- 支持把本地 `.dap` 包（包括刚下载的 `downloads/<应用ID>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
 - `net` 固定返回离线状态（`nil, "no_wifi"`）；中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
 
 可用 `bun run build` 生成 `dist/`，`bun run preview` 本地预览，`bun test` 运行 Lua 会话测试。项目内已包含 Vercel 配置和 GitHub Pages 工作流；部署时静态托管服务只分发不可变文件，不会在服务器上执行 Lua 或保存用户状态。

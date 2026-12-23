@@ -36,13 +36,21 @@
           <select id="appSelect" aria-label="选择应用"></select>
         </div>
         <div class="app-meta">
-          <div id="appName" class="app-name">—</div>
+          <div class="app-name-row">
+            <div id="appName" class="app-name">—</div>
+            <span id="appOrigin" class="origin-badge hidden"></span>
+          </div>
           <div id="appDescription" class="app-desc">正在准备浏览器内 Lua 运行时…</div>
         </div>
         <a id="downloadAppLink" class="download-button disabled" aria-disabled="true" download>
           <span class="download-button-label">下载应用</span>
           <span class="download-button-hint">DAP · /sdcard/apps/</span>
         </a>
+        <button id="openDapBtn" class="dap-dropzone" type="button">
+          <span class="dap-dropzone-label">拖入本地 .dap 包预览</span>
+          <span class="dap-dropzone-hint">或点击选择 DAP 文件</span>
+        </button>
+        <input id="dapFileInput" type="file" accept=".dap,application/zip,application/x-zip-compressed" hidden>
         <div id="manifestWarning" class="inline-warning hidden"></div>
       </section>
 
@@ -152,6 +160,13 @@
         <button id="inputConfirm" type="submit" class="primary">确定</button>
       </div>
     </form>
+  </div>
+
+  <div id="dapDropOverlay" class="drop-overlay hidden" aria-hidden="true">
+    <div class="drop-card">
+      <strong>松开以预览 DAP 包</strong>
+      <span>.dap（ZIP）· 校验 manifest、i18n、图标与 payload/main.lua</span>
+    </div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

@@ -2,12 +2,16 @@ export type LuaItem = Record<string, any>;
 
 export interface BundledApp {
   id: string;
+  key: string;
+  origin: "source" | "dap";
   name: string;
   author: string;
   description: string;
   hasIcon: boolean;
   iconDataUrl: string | null;
   manifestError: string | null;
+  version?: string;
+  fileName?: string;
 }
 
 export interface SimUiState {
@@ -51,6 +55,15 @@ export interface LaunchRequest {
   width: number;
   height: number;
   sessionId: string;
+  localApp?: LocalDapSource;
+}
+
+export interface LocalDapSource {
+  id: string;
+  name: string;
+  main: string;
+  version?: string;
+  capabilities?: string[];
 }
 
 export interface CommandRequest {

@@ -1,12 +1,32 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { BundledApp } from "../src/protocol";
+import {
+  DAP_APP_ID_PATTERN,
+  DAP_ICON_NAME,
+  DAP_ENTRY_NAME,
+  DAP_I18N_NAME,
+  DAP_LOCALES,
+  DAP_MAX_APP_ID_BYTES,
+  DAP_MAX_CAPABILITIES,
+  DAP_MAX_CAPABILITY_BYTES,
+  DAP_MAX_METADATA_BYTES,
+  DAP_MAX_NAME_BYTES,
+  DAP_MAX_VERSION_BYTES,
+  dapIconPath,
+  dapLocalizedName,
+  dapManifestError,
+  dapUtf8Length,
+  isSafeDapPath,
+} from "./dap-format.ts";
 import { createZip, type ZipEntry } from "./zip.ts";
 
 export interface AppSourceRecord {
   id: string;
   name: string;
   main: string;
+  version: string;
+  capabilities: string[];
 }
 
 export interface ScannedApps {
@@ -20,28 +40,7 @@ const ICON_MIME_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
 };
-const LOCALES = ["zh-Hans-CN", "zh-Hant-TW", "en-US"] as const;
-const APP_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
-const ENTRY_NAME = "payload/main.lua";
-const I18N_NAME = "payload/i18n.json";
-const ICON_NAME = "payload/icons/read_0.png";
 const encoder = new TextEncoder();
-
-function utf8Length(value: string): number {
-  return encoder.encode(value).length;
-}
-
-function safeRelativePath(value: unknown): value is string {
-  if (typeof value !== "string" || !value || value.startsWith("/")) {
-    return false;
-  }
-  if (value.includes("\\") || value.includes("\0")) {
-    return false;
-  }
-  return value
-    .split("/")
-    .every((part) => part !== "" && part !== "." && part !== "..");
-}
 
 async function readJsonObject(
   filePath: string,
@@ -61,63 +60,6 @@ async function readJsonObject(
       error: error instanceof Error ? error.message : String(error),
     };
   }
-}
-
-function localizedName(i18n: Record<string, unknown> | null, fallback: string) {
-  if (!i18n) {
-    return fallback;
-  }
-  for (const locale of LOCALES) {
-    const value = i18n[locale];
-    if (typeof value === "string" && value) {
-      return value;
-    }
-  }
-  return fallback;
-}
-
-function sourceIcon(manifest: Record<string, unknown>): string {
-  const devices = manifest.device;
-  if (Array.isArray(devices)) {
-    for (const device of devices) {
-      if (device && typeof device === "object" && !Array.isArray(device)) {
-        const icon = (device as Record<string, unknown>).icon;
-        if (safeRelativePath(icon)) {
-          return icon;
-        }
-      }
-    }
-  }
-  return ICON_NAME;
-}
-
-function manifestErrorFor(manifest: Record<string, unknown>): string | null {
-  if (manifest.formatVersion !== 1) {
-    return "manifest.json must use formatVersion 1";
-  }
-  if (typeof manifest.appId !== "string" || !manifest.appId) {
-    return "manifest.json is missing appId";
-  }
-  if (typeof manifest.version !== "string" || !manifest.version) {
-    return "manifest.json is missing version";
-  }
-  const devices = manifest.device;
-  const matched =
-    Array.isArray(devices) &&
-    devices.some(
-      (device) =>
-        device &&
-        typeof device === "object" &&
-        !Array.isArray(device) &&
-        (device as Record<string, unknown>).series === "read" &&
-        (device as Record<string, unknown>).model === "read_0" &&
-        (device as Record<string, unknown>).edition === 1 &&
-        (device as Record<string, unknown>).icon === ICON_NAME,
-    );
-  if (!matched) {
-    return "manifest.json has no Lumi read_0 device entry";
-  }
-  return null;
 }
 
 export async function scanApps(appsDir: string): Promise<ScannedApps> {
@@ -145,7 +87,7 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
     const appDir = path.join(appsDir, directory.name);
     let main: string;
     try {
-      main = await readFile(path.join(appDir, ENTRY_NAME), "utf8");
+      main = await readFile(path.join(appDir, DAP_ENTRY_NAME), "utf8");
     } catch {
       continue;
     }
@@ -154,15 +96,15 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
       path.join(appDir, "manifest.json"),
     );
     const manifest = manifestResult.value ?? {};
-    const i18nResult = await readJsonObject(path.join(appDir, I18N_NAME));
+    const i18nResult = await readJsonObject(path.join(appDir, DAP_I18N_NAME));
     const manifestError =
       manifestResult.error ??
-      manifestErrorFor(manifest) ??
+      dapManifestError(manifest) ??
       i18nResult.error;
 
     let iconDataUrl: string | null = null;
-    const icon = sourceIcon(manifest);
-    if (safeRelativePath(icon)) {
+    const icon = dapIconPath(manifest);
+    if (isSafeDapPath(icon)) {
       const iconPath = path.resolve(appDir, icon);
       const appRoot = path.resolve(appDir);
       if (
@@ -182,9 +124,21 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
     }
 
     const id = directory.name;
-    const name = localizedName(i18nResult.value, id);
+    const name = dapLocalizedName(i18nResult.value, id);
+    const version =
+      typeof manifest.version === "string" && manifest.version
+        ? manifest.version
+        : "1.0.0";
+    const capabilities = Array.isArray(manifest.capabilities)
+      ? manifest.capabilities.filter(
+          (capability): capability is string =>
+            typeof capability === "string" && capability.length > 0,
+        )
+      : [];
     publicApps.push({
       id,
+      key: id,
+      origin: "source",
       name,
       author: "",
       description: "",
@@ -192,7 +146,7 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
       iconDataUrl,
       manifestError,
     });
-    sources[id] = { id, name, main };
+    sources[id] = { id, name, main, version, capabilities };
   }
 
   return { publicApps, sources };
@@ -234,17 +188,17 @@ export async function buildDapArchive(
   appsDir: string,
   appDirName: string,
 ): Promise<Uint8Array | null> {
-  if (!safeRelativePath(appDirName) || appDirName.includes("/")) {
+  if (!isSafeDapPath(appDirName) || appDirName.includes("/")) {
     return null;
   }
   const appDir = path.join(appsDir, appDirName);
   const manifestResult = await readJsonObject(
     path.join(appDir, "manifest.json"),
   );
-  const i18nResult = await readJsonObject(path.join(appDir, I18N_NAME));
+  const i18nResult = await readJsonObject(path.join(appDir, DAP_I18N_NAME));
   const manifest = manifestResult.value;
   const i18n = i18nResult.value;
-  if (!manifest || !i18n || manifestErrorFor(manifest)) {
+  if (!manifest || !i18n || dapManifestError(manifest)) {
     return null;
   }
 
@@ -252,21 +206,21 @@ export async function buildDapArchive(
   const version = manifest.version;
   if (
     typeof appId !== "string" ||
-    !APP_ID_PATTERN.test(appId) ||
-    utf8Length(appId) > 32 ||
+    !DAP_APP_ID_PATTERN.test(appId) ||
+    dapUtf8Length(appId) > DAP_MAX_APP_ID_BYTES ||
     typeof version !== "string" ||
     !version ||
-    utf8Length(version) > 31
+    dapUtf8Length(version) > DAP_MAX_VERSION_BYTES
   ) {
     return null;
   }
   const localized: Record<string, string> = {};
-  for (const locale of LOCALES) {
+  for (const locale of DAP_LOCALES) {
     const value = i18n[locale];
     if (typeof value !== "string" || !value) {
       return null;
     }
-    if (utf8Length(value) > 63) {
+    if (dapUtf8Length(value) > DAP_MAX_NAME_BYTES) {
       return null;
     }
     localized[locale] = value;
@@ -275,7 +229,7 @@ export async function buildDapArchive(
   if (rawCapabilities !== undefined && !Array.isArray(rawCapabilities)) {
     return null;
   }
-  if ((rawCapabilities ?? []).length > 12) {
+  if ((rawCapabilities ?? []).length > DAP_MAX_CAPABILITIES) {
     return null;
   }
   const capabilities: string[] = [];
@@ -283,7 +237,7 @@ export async function buildDapArchive(
     if (
       typeof value !== "string" ||
       !value ||
-      utf8Length(value) > 31
+      dapUtf8Length(value) > DAP_MAX_CAPABILITY_BYTES
     ) {
       return null;
     }
@@ -294,8 +248,8 @@ export async function buildDapArchive(
   let icon: Uint8Array;
   try {
     [main, icon] = await Promise.all([
-      readFile(path.join(appDir, ENTRY_NAME)),
-      readFile(path.join(appDir, ICON_NAME)),
+      readFile(path.join(appDir, DAP_ENTRY_NAME)),
+      readFile(path.join(appDir, DAP_ICON_NAME)),
     ]);
   } catch {
     return null;
@@ -327,10 +281,13 @@ export async function buildDapArchive(
   entries.push(
     ...(await collectExtraPayloadFiles(
       appDir,
-      new Set(["payload/i18n.json", "payload/icons/read_0.png", ENTRY_NAME]),
+      new Set([DAP_I18N_NAME, DAP_ICON_NAME, DAP_ENTRY_NAME]),
     )),
   );
-  if (entries[0]!.data.length > 1024 || entries[1]!.data.length > 1024) {
+  if (
+    entries[0]!.data.length > DAP_MAX_METADATA_BYTES ||
+    entries[1]!.data.length > DAP_MAX_METADATA_BYTES
+  ) {
     return null;
   }
   return createZip(entries);

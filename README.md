@@ -333,7 +333,8 @@ bun run dev
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开
 - 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<应用ID>.dap`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
-- 应用源码和图标在构建时从仓库根目录的 `apps/` 生成；修改应用后需要重新构建或重启开发服务器
+- 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
+- 支持把本地 `.dap` 包（包括刚下载的 `downloads/<应用ID>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
 - 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4 `sys.app_info` 字段、`quotes` 空实现和应用退出
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 联网仍固定为离线模拟；没有本地文件监听和自动重载

@@ -949,13 +949,20 @@ sys.caps = function()
 end
 
 sys.app_info = function()
+    local capabilities = array()
+    if arg[9] then
+        local ok, decoded = pcall(decode_json, arg[9])
+        if ok and type(decoded) == "table" then
+            capabilities = decoded
+        end
+    end
     return {
         id = APP_ID,
         name = APP_NAME,
-        version = "1.0.0",
+        version = arg[8] or "1.0.0",
         from_sd = true,
         signed = false,
-        capabilities = {},
+        capabilities = capabilities,
     }
 end
 

@@ -2,9 +2,11 @@ import "./simulator.css";
 import "./web.css";
 import { apps as bundledApps } from "virtual:lumi-apps";
 import { AudioController } from "./audio";
+import { parseDapPackage, type ParsedDapPackage } from "./dap-package";
 import {
   defaultUiState,
   type BundledApp,
+  type LocalDapSource,
   type LuaItem,
   type SimCommand,
   type SimSnapshot,
@@ -25,9 +27,13 @@ const dom = {
   appSelect: element<HTMLSelectElement>("appSelect"),
   appIcon: element<HTMLDivElement>("appIcon"),
   appName: element<HTMLDivElement>("appName"),
+  appOrigin: element<HTMLSpanElement>("appOrigin"),
   appDescription: element<HTMLDivElement>("appDescription"),
   manifestWarning: element<HTMLDivElement>("manifestWarning"),
   downloadAppLink: element<HTMLAnchorElement>("downloadAppLink"),
+  openDapBtn: element<HTMLButtonElement>("openDapBtn"),
+  dapFileInput: element<HTMLInputElement>("dapFileInput"),
+  dapDropOverlay: element<HTMLDivElement>("dapDropOverlay"),
   refreshAppsBtn: element<HTMLButtonElement>("refreshAppsBtn"),
   orientationGroup: element<HTMLDivElement>("orientationGroup"),
   reloadBtn: element<HTMLButtonElement>("reloadBtn"),
@@ -84,6 +90,7 @@ interface SnapshotOptions {
 }
 
 let apps: BundledApp[] = [...bundledApps];
+const localDapSources = new Map<string, LocalDapSource>();
 let currentApp: BundledApp | null = null;
 let uiState: SimUiState = defaultUiState();
 let generation = -1;
@@ -228,19 +235,29 @@ function updateAppChrome(app: BundledApp | null): void {
     return;
   }
   currentApp = app;
-  dom.appSelect.value = app.id;
+  dom.appSelect.value = app.key;
   dom.appName.textContent = app.name || app.id;
+  dom.appOrigin.textContent = app.origin === "dap" ? "DAP 包" : "源码";
+  dom.appOrigin.classList.toggle("dap", app.origin === "dap");
+  dom.appOrigin.classList.remove("hidden");
   dom.appDescription.textContent =
     app.description || (app.author ? `作者：${app.author}` : "暂无描述");
-  const downloadUrl = new URL(
-    `./downloads/${encodeURIComponent(app.id)}.dap`,
-    window.location.href,
-  );
-  dom.downloadAppLink.href = downloadUrl.href;
-  dom.downloadAppLink.download = `${app.id}.dap`;
-  dom.downloadAppLink.title = `下载 ${app.name || app.id}（DAP，复制到 /sdcard/apps/）`;
-  dom.downloadAppLink.classList.remove("disabled");
-  dom.downloadAppLink.removeAttribute("aria-disabled");
+  if (app.origin === "dap") {
+    dom.downloadAppLink.removeAttribute("href");
+    dom.downloadAppLink.classList.add("disabled");
+    dom.downloadAppLink.setAttribute("aria-disabled", "true");
+    dom.downloadAppLink.title = "本地 DAP 包已直接用于模拟器预览";
+  } else {
+    const downloadUrl = new URL(
+      `./downloads/${encodeURIComponent(app.id)}.dap`,
+      window.location.href,
+    );
+    dom.downloadAppLink.href = downloadUrl.href;
+    dom.downloadAppLink.download = `${app.id}.dap`;
+    dom.downloadAppLink.title = `下载 ${app.name || app.id}（DAP，复制到 /sdcard/apps/）`;
+    dom.downloadAppLink.classList.remove("disabled");
+    dom.downloadAppLink.removeAttribute("aria-disabled");
+  }
   dom.appIcon.replaceChildren();
   if (app.hasIcon && app.iconDataUrl) {
     const image = document.createElement("img");
@@ -268,12 +285,15 @@ function populateAppSelect(): void {
   dom.appSelect.replaceChildren();
   for (const app of apps) {
     const option = document.createElement("option");
-    option.value = app.id;
-    option.textContent = app.name || app.id;
+    option.value = app.key;
+    option.textContent =
+      app.origin === "dap"
+        ? `${app.name || app.id} · DAP`
+        : app.name || app.id;
     dom.appSelect.append(option);
   }
-  if (currentApp && apps.some((app) => app.id === currentApp?.id)) {
-    dom.appSelect.value = currentApp.id;
+  if (currentApp && apps.some((app) => app.key === currentApp?.key)) {
+    dom.appSelect.value = currentApp.key;
   }
 }
 
@@ -507,7 +527,7 @@ function applySnapshot(
     audio.stop();
     clearLog();
     uiState = normalizedState(snapshot.state, defaultUiState());
-    const app = apps.find((candidate) => candidate.id === snapshot.appId);
+    const app = apps.find((candidate) => candidate.key === snapshot.appId);
     if (app) {
       updateAppChrome(app);
     }
@@ -528,9 +548,13 @@ function applySnapshot(
     scheduleChromeUpdate();
     const reason = options.reason || "launch";
     if (reason === "launch") {
+      const previewLabel =
+        currentApp?.origin === "dap"
+          ? `DAP 包预览${currentApp.fileName ? `：${currentApp.fileName}` : ""}`
+          : "源码预览";
       appendLog(
         "event",
-        `已启动 ${currentApp?.name || snapshot.appId}（浏览器内 Lua 5.4 · 当前标签页独立会话）`,
+        `已启动 ${currentApp?.name || snapshot.appId}（${previewLabel} · 浏览器内 Lua 5.4 · 当前标签页独立会话）`,
       );
     } else if (reason === "reload") {
       appendLog("event", "应用已重新加载");
@@ -563,10 +587,10 @@ function currentOrientationSize(
 }
 
 async function launchApp(
-  appId: string,
+  appKey: string,
   orientation: string | null = null,
 ): Promise<void> {
-  const app = apps.find((candidate) => candidate.id === appId);
+  const app = apps.find((candidate) => candidate.key === appKey);
   if (!app) {
     return;
   }
@@ -576,16 +600,21 @@ async function launchApp(
   setConnection("connecting");
   const size = currentOrientationSize(orientation);
   try {
+    const localApp =
+      app.origin === "dap" ? localDapSources.get(app.key) : undefined;
     const snapshot = await client.launch(
-      appId,
+      app.key,
       size.width,
       size.height,
       sessionId,
+      localApp,
     );
     if (epoch !== stateEpoch) {
       return;
     }
-    saveString("lumi-sim-app", appId);
+    if (app.origin === "source") {
+      saveString("lumi-sim-app", app.key);
+    }
     saveString(
       "lumi-sim-orientation",
       size.width > size.height ? "landscape" : "portrait",
@@ -599,6 +628,64 @@ async function launchApp(
     const message = error instanceof Error ? error.message : String(error);
     appendLog("error", `启动失败：${message}`);
     showToast(`启动失败：${message}`);
+  }
+}
+
+function addLocalDapApp(pkg: ParsedDapPackage): BundledApp {
+  const key = `dap:${pkg.appId}`;
+  localDapSources.set(key, {
+    id: pkg.appId,
+    name: pkg.name,
+    main: pkg.main,
+    version: pkg.version,
+    capabilities: pkg.capabilities,
+  });
+  const app: BundledApp = {
+    id: pkg.appId,
+    key,
+    origin: "dap",
+    name: pkg.name,
+    author: "",
+    description: `本地 DAP 包：${pkg.fileName} · v${pkg.version}`,
+    hasIcon: pkg.iconDataUrl !== null,
+    iconDataUrl: pkg.iconDataUrl,
+    manifestError: null,
+    version: pkg.version,
+    fileName: pkg.fileName,
+  };
+  const index = apps.findIndex((candidate) => candidate.key === key);
+  if (index >= 0) {
+    apps[index] = app;
+  } else {
+    apps.push(app);
+  }
+  populateAppSelect();
+  dom.appSelect.value = key;
+  return app;
+}
+
+async function loadDapFile(file: File): Promise<void> {
+  if (!file.name.toLowerCase().endsWith(".dap")) {
+    const message = `请选择 .dap 文件（收到 ${file.name}）`;
+    appendLog("error", `DAP 预览失败：${message}`);
+    showToast(`DAP 预览失败：${message}`);
+    return;
+  }
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const pkg = await parseDapPackage(bytes, file.name);
+    const app = addLocalDapApp(pkg);
+    appendLog(
+      "info",
+      `已载入 DAP 包：${file.name}（appId=${pkg.appId}，v${pkg.version}）`,
+    );
+    const orientation =
+      renderer.panelWidth > renderer.panelHeight ? "landscape" : "portrait";
+    await launchApp(app.key, orientation);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    appendLog("error", `DAP 预览失败：${message}`);
+    showToast(`DAP 预览失败：${message}`);
   }
 }
 
@@ -680,7 +767,7 @@ function enqueueEvent(command: SimCommand): Promise<void> {
 
 function sendResize(orientation: string): void {
   if (appExited) {
-    void launchApp(currentApp?.id ?? "", orientation);
+    void launchApp(currentApp?.key ?? "", orientation);
     return;
   }
   const size = currentOrientationSize(orientation);
@@ -889,11 +976,21 @@ function resolveSessionId(): string {
 
 function bindEvents(): void {
   dom.appSelect.addEventListener("change", () => {
-    const appId = dom.appSelect.value;
+    const appKey = dom.appSelect.value;
     focusPlayArea();
     const orientation =
       renderer.panelWidth > renderer.panelHeight ? "landscape" : "portrait";
-    void launchApp(appId, orientation);
+    void launchApp(appKey, orientation);
+  });
+  dom.openDapBtn.addEventListener("click", () => {
+    dom.dapFileInput.click();
+  });
+  dom.dapFileInput.addEventListener("change", () => {
+    const file = dom.dapFileInput.files?.[0];
+    dom.dapFileInput.value = "";
+    if (file) {
+      void loadDapFile(file);
+    }
   });
   dom.refreshAppsBtn.addEventListener("click", () => {
     populateAppSelect();
@@ -962,6 +1059,59 @@ function bindEvents(): void {
     if (event.target === dom.inputModal) {
       finishInput(false);
     }
+  });
+
+  let dragDepth = 0;
+  const hasFiles = (event: DragEvent): boolean =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files");
+  window.addEventListener("dragenter", (event) => {
+    if (!hasFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    dragDepth += 1;
+    dom.dapDropOverlay.classList.remove("hidden");
+  });
+  window.addEventListener("dragover", (event) => {
+    if (!hasFiles(event)) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "copy";
+    }
+  });
+  window.addEventListener("dragleave", (event) => {
+    if (dragDepth === 0) {
+      return;
+    }
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0 || event.relatedTarget === null) {
+      dragDepth = 0;
+      dom.dapDropOverlay.classList.add("hidden");
+    }
+  });
+  window.addEventListener("drop", (event) => {
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    dragDepth = 0;
+    dom.dapDropOverlay.classList.add("hidden");
+    const dapFile = files.find((candidate) =>
+      candidate.name.toLowerCase().endsWith(".dap"),
+    );
+    if (!dapFile) {
+      const message = "请拖入 .dap 文件";
+      appendLog("error", `DAP 预览失败：${message}`);
+      showToast(`DAP 预览失败：${message}`);
+      return;
+    }
+    if (files.length > 1) {
+      showToast("一次预览一个 DAP 包，已选择第一个 .dap 文件");
+    }
+    void loadDapFile(dapFile);
   });
 
   window.addEventListener("keydown", (event) => {
@@ -1035,7 +1185,7 @@ function initialize(): void {
   sessionId = resolveSessionId();
   client = new SimulatorClient();
   client.onEvent((snapshot) => {
-    if (!currentApp || snapshot.appId !== currentApp.id) {
+    if (!currentApp || snapshot.appId !== currentApp.key) {
       return;
     }
     if (snapshot.generation < generation) {
@@ -1057,9 +1207,11 @@ function initialize(): void {
   const requestedApp = query.get("app");
   const rememberedApp = loadString("lumi-sim-app", "");
   const preferred =
-    apps.find((app) => app.id === requestedApp)?.id ??
-    apps.find((app) => app.id === rememberedApp)?.id ??
-    apps[0]!.id;
+    apps.find((app) => app.key === requestedApp || app.id === requestedApp)
+      ?.key ??
+    apps.find((app) => app.key === rememberedApp || app.id === rememberedApp)
+      ?.key ??
+    apps[0]!.key;
   const orientation = loadString("lumi-sim-orientation", "portrait");
   void launchApp(preferred, orientation);
 }

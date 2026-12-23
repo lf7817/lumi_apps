@@ -3,7 +3,7 @@ import wasmUrl from "wasmoon/dist/glue.wasm?url";
 import runtimeSource from "virtual:lumi-runtime";
 import { appSources } from "virtual:lumi-app-sources";
 import { VirtualFileSystem } from "./file-system";
-import { LuaSession } from "./lua-session";
+import { LuaSession, type LuaApp } from "./lua-session";
 import {
   type CommandRequest,
   type LaunchRequest,
@@ -26,7 +26,8 @@ let requestQueue: Promise<void> = Promise.resolve();
 let session: LuaSession | null = null;
 let files: VirtualFileSystem | null = null;
 let store: IndexedDbFileStore | null = null;
-let currentAppId = "";
+let currentSourceKey = "";
+let currentApp: LuaApp | null = null;
 let currentSessionId = "";
 let generation = 0;
 let timerMs = 0;
@@ -129,7 +130,7 @@ function makeSnapshot(
     throw new Error("No Lua session is running");
   }
   return {
-    appId: currentAppId,
+    appId: currentSourceKey,
     generation,
     items,
     state: session.currentState,
@@ -150,23 +151,35 @@ function closeSession(): void {
   }
 }
 
-function findApp(appId: string): { id: string; name: string; main: string } {
-  const source = appSources[appId];
+function resolveLaunchApp(request: LaunchRequest): LuaApp {
+  if (request.localApp) {
+    const local = request.localApp;
+    if (!local.id || !local.main) {
+      throw new Error("Invalid local DAP package");
+    }
+    return {
+      id: local.id,
+      name: local.name || local.id,
+      main: local.main,
+      version: local.version,
+      capabilities: local.capabilities,
+    };
+  }
+  const source = appSources[request.appId];
   if (!source) {
-    throw new Error(`Unknown app: ${appId}`);
+    throw new Error(`Unknown app: ${request.appId}`);
   }
   return source;
 }
 
 async function createSession(
-  appId: string,
+  app: LuaApp,
   width: number,
   height: number,
 ): Promise<SimSnapshot> {
   if (!files) {
     throw new Error("Virtual filesystem is not ready");
   }
-  const app = findApp(appId);
   const appPath = `/apps/${app.id}/payload/main.lua`;
   files.write(appPath, app.main);
   sessionStartedAt = performance.now();
@@ -186,9 +199,10 @@ async function createSession(
 
 async function createVirtualFilesystem(
   sessionId: string,
-  appId: string,
+  storageKey: string,
+  runtimeAppId: string,
 ): Promise<void> {
-  const storedStore = new IndexedDbFileStore(sessionId, appId);
+  const storedStore = new IndexedDbFileStore(sessionId, storageKey);
   let stored: Record<string, string> = {};
   try {
     stored = await storedStore.load();
@@ -197,7 +211,7 @@ async function createVirtualFilesystem(
     store = null;
   }
 
-  const dataPrefix = `/data/${appId}/`;
+  const dataPrefix = `/data/${runtimeAppId}/`;
   const initialFiles: Record<string, string> = {};
   for (const [filePath, data] of Object.entries(stored)) {
     if (filePath.startsWith(dataPrefix)) {
@@ -221,19 +235,25 @@ async function createVirtualFilesystem(
 }
 
 async function handleLaunch(request: LaunchRequest): Promise<SimSnapshot> {
+  const app = resolveLaunchApp(request);
   closeSession();
   generation += 1;
   timerMs = 0;
-  currentAppId = request.appId;
+  currentSourceKey = request.appId;
+  currentApp = app;
   currentSessionId = request.sessionId;
   files = null;
   store = null;
-  await createVirtualFilesystem(currentSessionId, currentAppId);
-  return createSession(currentAppId, request.width, request.height);
+  await createVirtualFilesystem(
+    currentSessionId,
+    currentSourceKey,
+    app.id,
+  );
+  return createSession(app, request.width, request.height);
 }
 
 async function handleReload(): Promise<SimSnapshot> {
-  if (!session || !files || !currentAppId) {
+  if (!session || !files || !currentApp) {
     throw new Error("No app is running");
   }
   const width = session.currentState.panel_width;
@@ -241,11 +261,11 @@ async function handleReload(): Promise<SimSnapshot> {
   closeSession();
   generation += 1;
   timerMs = 0;
-  return createSession(currentAppId, width, height);
+  return createSession(currentApp, width, height);
 }
 
 async function handleClear(): Promise<SimSnapshot> {
-  if (!session || !files || !currentAppId) {
+  if (!session || !files || !currentApp) {
     throw new Error("No app is running");
   }
   const width = session.currentState.panel_width;
@@ -253,11 +273,11 @@ async function handleClear(): Promise<SimSnapshot> {
   closeSession();
   generation += 1;
   timerMs = 0;
-  files.clearDirectory(`/data/${currentAppId}`);
+  files.clearDirectory(`/data/${currentApp.id}`);
   if (store) {
     await store.clear();
   }
-  return createSession(currentAppId, width, height);
+  return createSession(currentApp, width, height);
 }
 
 function handleCommand(request: CommandRequest): SimSnapshot {

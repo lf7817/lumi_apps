@@ -6,6 +6,8 @@ export interface BrowserLuaConfig {
   appId: string;
   appName: string;
   lang?: string;
+  version?: string;
+  capabilities?: string[];
 }
 
 const INPUT_LOOP_MARKER = "\nfor line in host_io.lines() do";
@@ -141,6 +143,8 @@ export function buildBrowserLua(
     config.appId,
     config.appName,
     config.lang ?? "zh",
+    config.version ?? "1.0.0",
+    JSON.stringify(config.capabilities ?? []),
   ]
     .map(luaValue)
     .join(", ");

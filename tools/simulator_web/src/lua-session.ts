@@ -11,6 +11,8 @@ export interface LuaApp {
   id: string;
   name: string;
   main: string;
+  version?: string;
+  capabilities?: string[];
 }
 
 export interface LuaSessionOptions {
@@ -158,6 +160,8 @@ export class LuaSession {
         panelHeight: options.height,
         appId: options.app.id,
         appName: options.app.name,
+        version: options.app.version,
+        capabilities: options.app.capabilities,
       });
       engine.doStringSync(runtime);
       const takeOutput = engine.global.get("__lumi_take_output") as () => string;
