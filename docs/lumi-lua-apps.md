@@ -1,6 +1,6 @@
 # lumi_apps — Lumi for Pico Lua 应用开发指引
 
-`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南基于 `lumi_ui_read_pico.bin`（固件 1.0.2）的静态逆向、固件内置的 7 个 Lua 应用源码，以及 `apps/2048/`、`apps/sokoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
+`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南以固件 1.0.4 为唯一目标，基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/sokoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
 
 当前 `lumi_apps` 集合包含 `2048`、`推箱子` 和 `魔塔·经典` 三个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
 
@@ -17,16 +17,18 @@
 适用于：
 
 - 小纸 Pico / Lumi（ESP32-S3，684×1216 电子墨水屏，横屏 1216×684）
-- 固件 1.0.2，内置 Lua 5.4.7
-- 在 TF 卡 `apps/` 下直接运行的第三方 Lua 应用
+- 固件 1.0.4，内置 Lua 5.4.7
+- 在 TF 卡 `/sdcard/apps/` 下运行的第三方 `.dap` 应用包
 
 > 固件未公开正式的第三方 Lua SDK，下文接口来自运行时注册表的逆向结果。升级固件后请重新做真机验证，并在关键路径上使用 `pcall` 或能力判断。
+>
+> **1.0.4 必须注意：**固件改为扫描 `/sdcard/apps/*.dap`，不再识别 `/sdcard/apps/<应用ID>/main.lua` 目录式应用。应用名称、版本、图标和入口由 DAP 内的 `manifest.json` 与 `payload/i18n.json` 提供；未签名的外部 DAP 还需要在「设置 → 未知来源应用」中开启后才能启动。
 
 ## 目录
 
 1. [最快上手](#1-最快上手)
 2. [固件与运行模型](#2-固件与运行模型)
-3. [应用目录与 manifest](#3-应用目录与-manifest)
+3. [源目录、DAP 与 manifest](#3-源目录dap-与-manifest)
 4. [生命周期与事件](#4-生命周期与事件)
 5. [屏幕、旋转与布局](#5-屏幕旋转与布局)
 6. [输入、点击与手势](#6-输入点击与手势)
@@ -38,7 +40,7 @@
 12. [固件内置应用参考](#12-固件内置应用参考)
 13. [图标与发布检查](#13-图标与发布检查)
 14. [排错清单](#14-排错清单)
-15. [LMC1 与接口附录](#15-lmc1-与接口附录)
+15. [DAP 与接口附录](#15-dap-与接口附录)
 
 ---
 
@@ -46,25 +48,29 @@
 
 ### 应用集合结构
 
-`lumi_apps` 的 `apps/` 目录对应设备 TF 卡根目录的 `/sdcard/apps/`。每个子目录就是一个独立应用，目录名即应用 ID。
+仓库的 `apps/<应用ID>/` 是开发源目录，并直接采用标准 DAP 目录布局；设备上的应用是 `/sdcard/apps/<名称>.dap` 文件。打包器读取该目录并生成内容相同的 ZIP 包。
 
 ```text
 lumi_apps/
   apps/
     2048/                    # 数字合成游戏
-      main.lua
       manifest.json
-      icon.png
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
     sokoban/                 # Game Boy 风推箱子
-      main.lua
       manifest.json
-      icon.png
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
   docs/
     lumi-lua-apps.md
   tools/
     simulator_runtime.lua
     simulator_web/           # Bun + TypeScript 静态网页模拟器
-    unpack_lmc.py
+    build_dap.py             # 生成 Lumi 1.0.4 DAP 应用包
 ```
 
 新增应用时在 `apps/` 下建立新的应用目录，例如 `apps/calculator/`、`apps/notes/`。
@@ -72,31 +78,38 @@ lumi_apps/
 ### 安装应用：2048（示例）
 
 1. 用 FAT32 或 exFAT 格式化 microSD 卡。
-2. 把仓库里的 `apps/2048/` 整个目录复制到 TF 卡根目录的 `apps/` 下。
-3. 最终路径应为：
+2. 在仓库根目录生成 DAP：
 
-```text
-/sdcard/apps/2048/main.lua
-/sdcard/apps/2048/manifest.json
-/sdcard/apps/2048/icon.png
+```bash
+python3 tools/build_dap.py apps/2048 -o dist/2048.dap
 ```
 
-4. 插卡并重启设备，打开“应用”列表即可看到 `2048`。
+3. 把 `dist/2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下，最终路径应为：
+
+```text
+/sdcard/apps/2048.dap
+```
+
+4. 插卡并重启设备。外部 DAP 会被标记为未签名，首次使用前请在「设置 → 未知来源应用」中开启开关，然后打开“应用”列表中的 `2048`。
 
 应用运行时，相对路径会落在自己的数据目录：
 
 ```text
-/sdcard/apps/2048/data/save.json
+/sdcard/apps/data/2048/save.json
 ```
 
 ### 最小可运行应用
 
-第三方应用直接放明文 `.lua` 即可，不需要重刷固件，也不需要把源码加密成 `LMC1`。
+第三方应用使用明文 Lua 5.4，不需要重刷固件。在源目录准备好文件后，用打包器生成 DAP：
 
 ```text
 apps/
   hello/
-    main.lua
+    manifest.json
+    payload/
+      main.lua
+      i18n.json
+      icons/read_0.png
 ```
 
 ```lua
@@ -119,7 +132,11 @@ function on_key(key)
 end
 ```
 
-固件先检查入口文件是否以 `LMC1` 开头；不是 `LMC1` 就按普通 Lua 源码加载。
+```bash
+python3 tools/build_dap.py apps/hello -o dist/hello.dap
+```
+
+打包器会按该目录生成 DAP，并保持 `manifest.json` 与 `payload/` 结构不变。
 
 ### 模拟器（Bun + TypeScript）
 
@@ -138,11 +155,11 @@ bun run dev
 - `on_init` / `on_draw` / `on_touch` / `on_swipe` / `on_vswipe` / `on_key` / `on_timer` / `on_wake` / `on_input` / `on_exit`
 - 684×1216 与 1216×684 旋转；34px 系统软键栏；软键可见时 `gfx.size()` 为竖屏 `684×1182` / 横屏 `1182×684`，隐藏后恢复 `684×1216` / `1216×684`
 - `gfx` 基础绘图、0–255 灰阶与真实 `G` 色值、1.15 倍行高文字排版、`flush("fast"/"page"/"full", ...)`、`du` / `du_end`
-- `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit`；`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`
+- `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit`、1.0.4 `app_info` 字段；`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`；`quotes` 提供空列表/打开失败桩
 - 触摸回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`），均在新标签页打开
-- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.zip`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；解压到 TF 卡 `/sdcard/apps/` 即可使用，运行数据目录 `data/` 不会打包
+- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
 - `apps/` 与 `simulator_runtime.lua` 在构建时嵌入，没有本地文件自动重载；修改后需重新构建或重启开发服务器
 - `net` 固定返回离线状态（`nil, "no_wifi"`）；中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
 
@@ -164,100 +181,127 @@ bun run dev
 
 ### 应用扫描规则
 
-- 仓库 `lumi_apps/apps/` 与设备上的 `/sdcard/apps/` 一一对应；当前集合中有 `2048`、`sokoban` 与 `magic-tower-classic`。
-- 扫描目录：`/sdcard/apps/`
-- 每个子目录是一个应用，子目录名就是应用 ID。
-- 应用 ID 最长 31 字节，不要以 `.` 开头。
-- 最多加载 32 个应用。
-- 默认入口文件是 `main.lua`，可选 `manifest.json` 设置显示名、图标、作者和描述。
-- `main.lua` 不是返回模块表，而是在顶层定义全局回调函数，例如 `on_init`、`on_draw`、`on_touch`。
+- 1.0.4 扫描 `/sdcard/apps/` 下的普通文件，只接受小写 `.dap` 后缀；文件应直接位于该目录，不再解压到子目录。
+- DAP 是 ZIP 容器，默认入口为 `payload/main.lua`，manifest 为 `manifest.json`，本地化名称为 `payload/i18n.json`。
+- 应用标识来自 DAP manifest 的 `appId`，不是 `.dap` 文件名；长度 1–32 字节，只允许小写字母、数字、`.`、`_`、`-`。
+- 最多 32 个应用槽位（含内置 8 个），外部 DAP 按 `appId` 去重。
+- 扫描流程：打开 `/sdcard/apps` → 过滤 `.dap` 普通文件 → 打开 ZIP → 验证 `manifest.json`、`payload/i18n.json` 与入口脚本 → 写入应用记录并按 `appId` 去重。
+- `payload/main.lua` 在顶层定义全局回调函数，例如 `on_init`、`on_draw`、`on_touch`，不是返回模块表。
 - 顶层 `local` 变量的生命周期等于应用运行期间，可用于保存游戏状态。
+- 仓库 `apps/<应用ID>/` 是开发源目录，不是设备目录；安装前先执行 `python3 tools/build_dap.py` 生成 `.dap`。
 
-### 明文源码与内置应用
+### 明文源码、DAP 与内置应用
 
-- 外部应用直接使用明文 Lua。
-- 固件内置的 7 个应用使用 `LMC1` 加密封装，启动时由固件解密后加载。
-- 运行时同样支持明文 Lua，因此第三方开发无需处理 `LMC1`。
+- 外部 DAP 内的 `payload/main.lua` 使用明文 Lua。
+- 1.0.4 固件内置 8 个应用，全部以 DAP ZIP 形式内嵌；启动时直接读取其中的 `manifest.json`、`i18n.json` 与入口脚本。
+- 固件把内部包标记为 `from_sd = false, signed = true`；从 `/sdcard/apps/` 扫描到的包标记为 `from_sd = true, signed = false`，所以首次启动外部 DAP 需开启「设置 → 未知来源应用」。
+- DAP ZIP 中没有签名成员或包尾签名区，SD 扫描和 manifest 解析也不读取第三方签名材料；外部应用需要开启未知来源开关。
 
-### 关键固件位置（1.0.2）
+### 关键固件位置（1.0.4）
 
 | 内容 | 地址/字符串 |
 | --- | --- |
-| 应用目录 | `/sdcard/apps/%s`，`0x3c23d788` |
-| 应用数据目录 | `/sdcard/apps/%s/data`，`0x3c23d798` |
-| manifest | `%s/manifest.json`，`0x3c23df98` |
-| 默认入口 | `main.lua`，`0x3c23dfd0` |
-| 应用扫描与 manifest 解析 | 约 `0x420e34a0`–`0x420e3a40` |
-| LMC1 解密与加载 | 约 `0x420ddf98`–`0x420de230` |
+| 应用目录 | `/sdcard/apps`，`0x3c24e818` |
+| DAP 后缀 | `.dap`，`0x3c24e828` |
+| 应用文件路径 | `/sdcard/apps/%s`，`0x3c24e830` |
+| 应用数据目录 | `/sdcard/apps/data/%s`，`0x3c24df64` |
+| DAP manifest | `manifest.json`，`0x3c24e730` |
+| DAP 本地化 | `payload/i18n.json`，`0x3c24e778` |
+| 默认入口 | `payload/main.lua`，`0x3c24df40` |
+| 预装与 SD 应用扫描 | `0x420e97dc`，SD 分支 `0x420e9a87` |
+| DAP manifest / i18n 解析 | `0x420e92b0` |
+| 内置 DAP 描述表 | `0x3c600084`（数量 8）/ `0x3c600088` |
 
 ---
 
-## 3. 应用目录与 manifest
+## 3. 源目录、DAP 与 manifest
 
-### 最小结构
+### 开发源目录
 
-下面以通用目录为例；`lumi_apps` 中的 `apps/2048/`、`apps/sokoban/` 和 `apps/magic-tower-classic/` 都沿用这套结构。
-
-```text
-apps/
-  myapp/
-    main.lua
-```
-
-### 推荐结构
+仓库源目录直接采用标准 DAP 结构：
 
 ```text
 apps/
   myapp/
-    main.lua
     manifest.json
-    icon.png
+    payload/
+      main.lua
+      i18n.json
+      icons/read_0.png
+      ...            # 可选的其他包内资源
 ```
 
-### manifest.json 字段
-
-1.0.2 的解析器实际识别以下字段：
-
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| `name` | string | 应用列表显示名，最长 31 字节 |
-| `author` | string | 作者，最长 31 字节 |
-| `description` | string | 描述，最长 95 字节 |
-| `icon` | string | 内置图标名，或相对应用目录的图片路径 |
-| `entry` | string | 可选入口文件名，默认 `main.lua`，最长 47 字节 |
-| `min_api` | number | 可选最低 API 版本，正整数 |
-
-注意：
-
-- 使用 UTF-8，不要带 BOM。
-- `description` 的限制是 **95 字节**，中文通常占 3 字节，实际约 30 个汉字。
-- 1.0.2 的解析器里 `entry` 和 `version` 会写入同一段临时缓冲。为规避兼容问题，不要写 `version`，直接使用默认入口 `main.lua`。
-- `icon` 如果包含 `.`，会被当成应用目录下的相对路径。路径不能含 `..`、不能以 `/` 开头、不能含 `\`，并且文件必须存在。
-
-内置图标名可直接用于 `manifest.json` 的 `icon` 字段：
-
-```text
-apps, calculator, gomoku, alarm, pomodoro, tomato, flipclock,
-pixelpad, plus, star, bell, clock, timer, image, pen, wifi, play
-```
-
-示例：
+`manifest.json` 使用 1.0.4 DAP schema，`device[].icon` 固定写 `payload/icons/read_0.png`。打包器直接读取该目录并生成 ZIP。
 
 ```json
 {
-  "name": "2048",
-  "author": "Lumi",
-  "description": "支持 3×3/4×4/5×5 棋盘，滑动合并、计时、撤销、记录与自动存档。",
-  "icon": "icon.png"
+  "formatVersion": 1,
+  "appId": "example.app",
+  "version": "1.0.0",
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "payload/icons/read_0.png"
+    }
+  ],
+  "capabilities": ["STORAGE.FILES"]
 }
+```
+
+字段约束：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `formatVersion` | number | 固定为 `1` |
+| `appId` | string | 1–32 字节，小写字母、数字、`.`、`_`、`-` |
+| `version` | string | 非空，最长 31 字节 |
+| `device` | array | 至少含一个匹配 Lumi for Pico 的设备项 |
+| `device[].series` | string | `read` |
+| `device[].model` | string | `read_0` |
+| `device[].edition` | number | `1` |
+| `device[].icon` | string | 固定为 `payload/icons/read_0.png` |
+| `entry` | string | 可选，默认 `payload/main.lua` |
+| `capabilities` | array | 可选，最多 12 项，每项最长约 31 字节 |
+
+`manifest.json` 与 `payload/i18n.json` 在固件中各有约 1024 字节读取上限。
+
+### `payload/i18n.json`
+
+三个语言项均为 1–63 字节 UTF-8：
+
+```json
+{
+  "zh-Hans-CN": "我的应用",
+  "zh-Hant-TW": "我的應用",
+  "en-US": "My App"
+}
+```
+
+### DAP 包布局
+
+DAP 是普通 ZIP，建议与内置包一样使用无压缩存储（`ZIP_STORED`）。打包结果固定为：
+
+```text
+manifest.json
+payload/i18n.json
+payload/icons/read_0.png
+payload/main.lua
+```
+
+```bash
+python3 tools/build_dap.py apps/myapp -o dist/myapp.dap
+python3 tools/build_dap.py --all apps -o dist
 ```
 
 ### 自定义图标
 
 - 推荐 256×256、8-bit RGBA PNG。
+- 图标直接放在 `payload/icons/read_0.png`；外部 DAP 当前推荐只使用 PNG。
 - 图标会显示在应用列表中，建议用大色块、粗轮廓和高对比，不要依赖很细的线条或小字。
 - 同时缩到 64×64 检查可读性。
-- 仓库中的 `apps/2048/icon.png` 就是按此规格制作的，四个方块按阅读顺序组成“2048”。
+- 仓库中的 `apps/2048/payload/icons/read_0.png` 就是按此规格制作的，四个方块按阅读顺序组成“2048”。
 
 ---
 
@@ -265,7 +309,7 @@ pixelpad, plus, star, bell, clock, timer, image, pen, wifi, play
 
 ### 回调表
 
-在 `main.lua` 顶层定义这些全局函数。用不到的可以不定义。
+在 `payload/main.lua` 顶层定义这些全局函数。用不到的可以不定义。
 
 | 回调 | 触发时机与用途 |
 | --- | --- |
@@ -282,7 +326,7 @@ pixelpad, plus, star, bell, clock, timer, image, pen, wifi, play
 | `on_net(req_id, ok, status, payload)` | `net.request(...)` 的异步结果；`payload` 为响应体、下载保存路径或错误文本 |
 | `on_wifi(connected, ssid)` | Wi-Fi 连接可用时固件尝试触发；`connected` 为布尔值，`ssid` 为当前网络名 |
 
-固件字符串中还注册了 `on_ble`，但 7 个内置应用没有使用它，不建议依赖。`on_wifi(connected, ssid)` 虽然可用，但 7 个内置应用也都没有依赖它；关键联网流程应主动查询 `sys.wifi_status()` / `net.status()`，不能只等待该回调。
+固件字符串中还注册了 `on_ble`，但内置应用没有使用它，不建议依赖。`on_wifi(connected, ssid)` 虽然可用，但内置应用也都没有依赖它；关键联网流程应主动查询 `sys.wifi_status()` / `net.status()`，不能只等待该回调。
 
 ### 生命周期要点
 
@@ -303,7 +347,7 @@ sys.keys("撤销", "退出")
 - 横屏时系统栏位于右侧，`0` 显示在上方、`2` 显示在下方；若界面约定“返回永远在物理左侧”，需要按 `W > H` 交换参数与 `on_key` 分支。
 - 传 `nil` 可以清掉对应标签。
 - 中部“首页”由系统处理。
-- 标签不会根据应用状态自动更新；如果状态变化后文案要变，应在 `on_draw()` 或每个事件末尾调用 `update_keys()`。7 个内置应用都采用包装回调的方式在事件后刷新标签。
+- 标签不会根据应用状态自动更新；如果状态变化后文案要变，应在 `on_draw()` 或每个事件末尾调用 `update_keys()`。1.0.4 的 8 个内置应用都采用包装回调的方式在事件后刷新标签。
 
 ---
 
@@ -643,7 +687,7 @@ gfx.flush("fast", time_box.x, time_box.y, time_box.w, time_box.h)
 
 - 先在帧缓冲里把所有变化画完，再按区域 flush；不要只 flush 一小块却期望其他区域也更新。
 - 传给 `gfx.flush` 的矩形要裁剪到屏幕范围内，避免负数或越界。
-- 固件 1.0.2 的 `sys.tick()` 会触发系统点击音（受固件全局静音控制），不是通用 yield；不要在每次重绘后自动调用。耗时任务应拆到多个回调或定时器中完成。
+- 固件的 `sys.tick()` 会触发系统点击音（受固件全局静音控制），不是通用 yield；不要在每次重绘后自动调用。耗时任务应拆到多个回调或定时器中完成。
 - 大量 `"fast"` 不清理会积累残影，尤其深色大块反复变化时；定期 `"full"` 很重要。
 - 魔塔·经典的普通移动只重画旧/新角色格和本步变化格，再对包围这些小格的矩形发一次 `"fast"`；连续滑动不再被动作锁阻塞，仅用 120ms 混合路径去重防止同一次滑动被触摸回退与系统回调重复结算，撞墙文案未变化时也不会重复刷新提示区。单击空地/楼梯后立即按 BFS 路径自动寻路：每拍逻辑前进最多 2 格，并只做一次覆盖旧/新位置的 `"fast"` 刷新，完成后约 900ms 再调度下一拍；最后一步后保留一个 900ms 收尾拍，给真机墨水屏刷新结束后的输入派发留出窗口。只要本次寻路尚未结束，再次点击同一目标就会取消行走并直接瞬移；寻路期间点击另一块可达空地或楼梯会取消旧路径并重新寻路，系统滑动与触摸单步则一律忽略，只在常驻提示区显示“自动寻路中，请稍候…”，首次被滑动等不可执行操作打断时改为“自动寻路中，请稍后再试。”（提示区改用局部 `"fast"` 刷新）；寻路中到达的触摸序列会被忽略并吞掉对应系统滑动回调，结束后不设置额外输入锁；寻路时右键标签改为“取消”，按下只取消行走并恢复“菜单”，不打开菜单；左键仍为返回。HUD 按变化项分块刷新：属性变化只刷 `ui.hud_top_region`（高 114px）、钥匙变化只刷 `ui.keys_region`（高 42px）、整秒只刷 `ui.clock_region`（200×40）；常驻提示按 `ui.inspector_content_region` 记录新内容高度，`draw_inspector()` 同时生成 `ui.inspector_flush`：内容缩短时取旧/新内容的较大区域，清掉之前多行怪物属性/说明的残留，图鉴/楼层按钮解锁时另刷 `ui.utility_region`；横屏左侧提示区不再绘制重复的“最近消息”卡片。双击瞬移仅刷新旧/新两格并保留当前选择，不触发提示区 `"page"` 刷新。战斗面板、战斗结果、物品获得、信息、对话、商店、图鉴与楼层弹窗改用限定矩形的 `"page"` 刷新，避免大面积 `"fast"` 的棋盘格过渡，也不会刷整屏；物品获得弹窗收窄为横屏 540px / 竖屏 `W-90`，战斗结果卡收窄为横屏 620px，战斗进行中横屏面板宽 860px，战斗胜利/战利品/战败面板收窄为横屏 620×400、竖屏高 430；从战斗状态切换到胜利或战败时 `present("modal")` 会清一次旧战斗大面板，之后的胜利→战利品切换只刷小面板。战斗非终局进度步进必须使用限定矩形的 `"fast"`，`"page"` 阻塞过久会让真机跳过按钮收不到触摸。关闭弹窗时恢复旧弹窗矩形，再只刷新真正变化的底层格、HUD 分块与常驻提示内容区，且已完全包含在旧弹窗矩形内的变化区域会被跳过，不再重复刷新。只有换层、标题页、设置页和结局使用整屏 `"page"`。清残影由应用自己的计数器触发 `gfx.flush("full")`，间隔可在设置中选择 30 / 60 / 90 / 120 步（默认 30），不是固件强制。
 - 寻路输入与提速：真机日志确认单次 `"fast"` 刷新返回后，墨水屏控制器仍会忙约 700ms；`50ms` 定时器实际约 720ms 后才触发，寻路期间输入也被积压到寻路结束。因此 `fast_ops.walk_tick()` 每拍先调用 `sys.set_timer(0)` 停表，一次逻辑推进最多 2 格、只做一次局部刷新，再以 900ms 调度下一拍；首拍提示也用 `"fast"` 刷新，最后一步后多留一个 900ms 收尾拍，确保约 200ms 输入窗口能接收并丢弃寻路中的触摸。单击目标后立即启动寻路，不再设确认等待；`on_touch()` 在寻路尚未结束时放行对同一目标（闪现）及另一块可达空地/楼梯（改道重新寻路）的点击，`fast_ops.walk_input_ignored(stage)` 则接管其余触摸和全部滑动单步。寻路中开始的滑动触摸会记下 `walk_touch`，即使路径先结束，后续移动/抬起仍被吞掉；抬起后以 `walk_swipe` 消费对应的系统滑动回调。该状态只属于寻路中开始的那串触摸，不会在寻路结束后额外锁住新的输入；`update_keys()` 在 `fast_ops.walk` 存在时把右键标签改为“取消”，`on_key()` 对右键先执行取消并直接返回，因此不会打开菜单；左键仍执行返回。
@@ -651,7 +695,7 @@ gfx.flush("fast", time_box.x, time_box.y, time_box.w, time_box.h)
 
 ### 逆向内置像素画板的增量刷新
 
-从 1.0.2 固件的 `LMC1` 块提取出的像素画板实现可确认以下调用链：
+内置像素画板的实现可确认以下调用链：
 
 1. `on_init()` 调用 `sys.drag_mode(true)`，退出时调用 `sys.drag_mode(false)`。
 2. `on_touch("down"/"move"/"up")` 接收连续坐标；`"move"` 时用 Bresenham 直线补齐上一个格到当前格之间的所有格，避免快速拖动漏格。
@@ -733,7 +777,7 @@ sys.beep(1800, 120)
 
 ### `fs` 文件接口
 
-相对路径位于当前应用的数据目录 `/sdcard/apps/<应用ID>/data/`。
+1.0.4 中相对路径位于当前应用的数据目录 `/sdcard/apps/data/<appId>/`。例如 `appId = "2048"` 时，`fs.write("save.json", raw)` 写入 `/sdcard/apps/data/2048/save.json`。
 
 ```lua
 local raw = fs.read("save.json")
@@ -790,6 +834,7 @@ kv.set("server", server)
 | `library` | `count/current/get/list`、`hash`、`find_by_file`、`import_book` | 书架数据，KOReader 同步示例使用 |
 | `reader` | `get_progress`、`set_progress`、`open`、`bookmarks` | 阅读进度与打开书籍 |
 | `lock` | `status`、`set_image`、`capture`、`set_overlay`、`clear` | 锁屏功能，像素画板用到 `lock.capture` |
+| `quotes` | `count`、`list`、`delete`、`open` | 1.0.4 书摘列表、删除和打开原书 |
 
 写普通小游戏通常只需要 `gfx`、`sys`、`fs`、`json`、`math`、`table`、`string`、`utf8`。不要把标准 `io`、`os` 或 C 扩展当作可用能力。
 
@@ -853,7 +898,7 @@ end
 | `net.status()` | 无参时返回状态表：`wifi_on`、`connected`、`ssid`、`level`（信号档位 0–3，以 `connected` 为准）、`active`（当前请求数）、`max_slots`（4） |
 | `net.status(req_id)` | 查询单个请求，返回 `"pending"`、`"done"` 或 `nil`（不存在/已回收） |
 
-`on_wifi(connected, ssid)` 会在固件判断 Wi-Fi 可用时尝试回调，但 7 个内置应用都没有依赖它。需要稳定重试时，建议同时用 `sys.set_timer(ms)` 轮询 `sys.wifi_status()` 作为兜底。
+`on_wifi(connected, ssid)` 会在固件判断 Wi-Fi 可用时尝试回调，但内置应用都没有依赖它。需要稳定重试时，建议同时用 `sys.set_timer(ms)` 轮询 `sys.wifi_status()` 作为兜底。
 
 #### `net.request` 的连接行为（重点）
 
@@ -1167,9 +1212,10 @@ end
 `apps/2048/` 是当前功能最完整的参考应用。文件：
 
 ```text
-apps/2048/main.lua
 apps/2048/manifest.json
-apps/2048/icon.png
+apps/2048/payload/main.lua
+apps/2048/payload/i18n.json
+apps/2048/payload/icons/read_0.png
 ```
 
 界面预览见 [`docs/design/2048/`](design/2048/README.md)。
@@ -1201,7 +1247,7 @@ apps/2048/icon.png
 - 应用提示音开关（仅控制胜负提示音）
 - 达成 2048 后可继续挑战；无解时显示结束提示并可再来一局
 - 按尺寸独立的最高分、最大方块、局数、达成次数记录
-- 自定义 `icon.png`、局部刷新与每 30 步完整刷新
+- 自定义图标、局部刷新与每 30 步完整刷新
 
 #### 验证方式
 
@@ -1216,16 +1262,17 @@ apps/2048/icon.png
 - 胜利提示、继续挑战、结束提示、再来一局、每 30 步 `"full"` 清残影
 - `684×1182` / `1182×684`（软键可见）与 `684×1216` / `1216×684`（软键隐藏）下的真机像素布局绘制边界、刷新区域和点击区
 - 横竖屏 `on_key(0/2)` 与 `sys.keys()` 文案映射：物理左侧始终为返回，游戏/二级页/弹窗分支一致
-- `texluac -p` 语法检查、manifest UTF-8 JSON 与长度限制检查
+- `texluac -p` 语法检查、`manifest.json`/`i18n.json` 校验，以及 `tools/build_dap.py` 的 DAP 结构检查
 
 ### 推箱子（四系列 48 关）
 
 `apps/sokoban/` 是第二款应用，用 Game Boy 风单色像素界面实现仓库、工厂、闸门、分拣四个系列共 48 关、系列/选关页、常驻触控方向键和分系列存档。文件：
 
 ```text
-apps/sokoban/main.lua
 apps/sokoban/manifest.json
-apps/sokoban/icon.png
+apps/sokoban/payload/main.lua
+apps/sokoban/payload/i18n.json
+apps/sokoban/payload/icons/read_0.png
 ```
 
 界面预览见 [`docs/design/sokoban/`](design/sokoban/README.md)。
@@ -1250,7 +1297,7 @@ apps/sokoban/icon.png
 - 使用 mock `gfx / sys / fs / json` 覆盖四种视口，检查所有绘制、文字、刷新区域和触控区都在当前 `W, H` 内。
 - 回归四系列 48 关参考解法、传送带滑行/阻挡、压力板与闸门开合/阻挡、分拣错配与箱子种类、撤销/重做、系列切换、继续卡、分系列残局恢复、最佳记录、版本 1/2/3 到版本 4 迁移、损坏记录回退与全部完成后的重玩流程。
 - 回归方向键点击、原始触摸滑动、系统手势和 120ms 混用去重。
-- 通过 `texluac -p`、manifest UTF-8 JSON、字段字节长度与图标文件检查。
+- 通过 `texluac -p`、`manifest.json`/`i18n.json` 校验，以及 `tools/build_dap.py` 的 DAP 结构检查。
 
 ### 魔塔·经典（胖老鼠 V1.12 复刻）
 
@@ -1259,9 +1306,10 @@ apps/sokoban/icon.png
 完整流程、商店速查与隐藏线步骤见 [魔塔·经典通关指南](magic-tower-classic-walkthrough.md)。
 
 ```text
-apps/magic-tower-classic/main.lua
 apps/magic-tower-classic/manifest.json
-apps/magic-tower-classic/icon.png
+apps/magic-tower-classic/payload/main.lua
+apps/magic-tower-classic/payload/i18n.json
+apps/magic-tower-classic/payload/icons/read_0.png
 tools/magic-tower-classic/main.source.lua
 tools/build_classic_magic_tower.py
 tools/check_classic_magic_tower.py
@@ -1280,7 +1328,7 @@ tools/check_classic_magic_tower_runtime.lua
 7. **玩家辅助**：一层圣光徽取得后解锁本层怪物图鉴，九层风之罗盘取得后解锁已访问楼层传送。图鉴显示当前生命、攻防、金币、经验与预计损血；楼层传送以 12 个楼层按钮分页。两者收进常驻提示区底部的“图鉴 / 楼层”按钮，未解锁时弱化显示，点击仍给出原因提示。
 8. **四视口、单步手势与灰阶像素布局**：棋盘使用 58px 格与 2px 间距，总尺寸 658px；竖屏 HUD 为 `12×12 / 660×156`、棋盘起点 `13×178`、提示区 `12×846 / 660×324`；横屏棋盘贴右，左侧 HUD 与提示区随当前 `W` 计算宽度。移除方向键、顶部返回/帮助和四个动作按钮，棋盘与 HUD/提示区之外空白处滑动严格走一格；单击可达空地或楼梯后立即按 BFS 最短路径自动行走（每拍最多前进 2 格、约 900ms 刷新一次），单击其他格子查看详情；只要本次自动寻路尚未结束，再次点击同一目标就会取消行走并直接瞬移，寻路中点击另一块可达空地或楼梯会取消旧路径并重新寻路；楼梯需先到达其相邻可达空格再触发上下楼。寻路期间滑动单步一律忽略，常驻提示区显示“自动寻路中，请稍候…”，首次被滑动等不可执行操作打断时改为“自动寻路中，请稍后再试。”；寻路时右键标签改为“取消”，按下只中止行走并恢复“菜单”，左键仍返回。游戏内右键“菜单”提供“保存游戏 / 加载游戏 / 游戏说明 / 返回首页”；标题页点击“继续游戏”或菜单“加载游戏”打开存档列表：上方单独显示“当前进度（自动保存）”，下方两个手动存档为“存档 1 / 存档 2”（不再使用“槽位”文案）。HUD、提示区、标题页、设置、对话、商店、战斗、图鉴、传送和结局统一采用纸色/浅灰卡片、粗墨描边与黑底状态标签；墙体改为浅灰砖面、深灰错缝与墨色外框，外塔墙使用中灰填充，避免大面积墨黑压住棋盘；地砖使用浅灰边框与双定位点；设置说明、规则正文、HUD 标签、钥匙条和战斗数值按真机可读性放大。竖屏设置页的“战斗 / 反馈 / 界面 / 结算”分区标题放大为 20px 墨色文字，原存档卡片改为“自动跳过时显示结算”开关，反馈卡片容纳提示音与清残影间隔两行，底部说明卡不越出视口，标题与卡片不再重叠。所有坐标和点击区直接写真实像素，无 `ui_scale` / `ui_px()`，按 `gfx.size()` 适配 `684×1182 / 1182×684 / 684×1216 / 1216×684`。
 9. **刷新、提示、设置与存档**：`on_init()` 固定 `drag_mode(false)`，忽略 `"move"`，只由 `"up"` 或系统手势触发一次移动；连续滑动按事件时间逐次结算，仅对 120ms 内同一手势做混合路径去重。单击空地/楼梯时 `fast_ops.begin_walk()` 用 BFS 记录路径并立即调度寻路；`on_timer()` 每拍先停表，最多处理 2 格后统一局部刷新，再以 900ms 调度下一拍，最后一步后保留 900ms 收尾拍。首拍显示“自动寻路中，请稍候…”；只要寻路未结束，再次点击同一目标会取消行走并立即闪现，点击另一块可达空地或楼梯会取消旧路径并重新寻路；寻路期间滑动单步由 `walk_input_ignored` 忽略并提示“请稍后再试”。右键可取消行走，`on_key`/`on_wake` 会清理路径。游戏页右键打开“菜单”覆盖层，提供“保存游戏 / 加载游戏 / 游戏说明 / 返回首页”；存档列表以分隔线和“存档 · 手动保存”标题把上方“当前进度（自动保存）”与下方两个手动存档“存档 1 / 存档 2”分开：当前进度为 `save.json` 自动运行档，自动保存只更新它；存档 1/2 内部对应 `slot2.json`、`slot3.json`，只能由用户在“保存游戏”中指定写入或覆盖。标题页移除独立读取入口，点击“继续游戏”打开同一列表；选择“当前进度”直接加载，选择“存档 1 / 存档 2”把对应存档载入为当前进度并同步写回 `save.json`，存档文件保留不变。列表条目显示游戏用时、当前位置（层数与坐标）、等级、生命、攻击、防御、金币、经验与三色钥匙，空存档显示“尚无存档”。为避免真机打开列表时内存溢出，当前进度直接取内存中的数据，存档 1/2 另存 `slotN.json.meta` 轻量摘要缓存，打开列表不解码整份存档；保存或加载后主动执行一次垃圾回收。不读取旧版存档格式。自动存档用 `fast_ops.save_dirty` / `save_dirty_at` 做低写入节流：普通移动、自动寻路、开门与商店连续购买只标记内存待保存，`tick_time()` 在改动超过 30 秒后兜底 `persist()`；换层、战斗结算、物品拾取、关闭对话/商店、回首页/退出与手动存档立即写入，设置只在变更时写入。普通移动和双击瞬移只重画变化格，保留当前选择；HUD 按顶部属性、钥匙条和计时分块刷新，常驻提示只刷实际内容区并在内容缩短时覆盖旧/新最大高度，清掉此前多行怪物属性/说明的残留，横屏不再显示重复的“最近消息”。弹窗改用限定矩形 `"page"`，关闭时只恢复旧弹窗矩形并补刷变化的底层格、HUD 和提示区；战斗非终局步进限定在战斗内容矩形内用 `"fast"`，保证“跳过战斗”触摸可响应。应用按设置的清残影间隔主动调用 `"full"`；换层、结局、标题页和设置页仍用整屏 `"page"`。对话左键为“跳过”，右键逐页继续。`save.json` 保存地图修改、坐标、属性、钥匙、计时、完成标记与剧情布尔值；`settings.json` 独立保存自动跳过、自动跳过后显示结算、战斗节奏、提示音、手势提示、物品弹窗与清残影间隔；重新开始和通关重玩不重置设置，设置页不再提供清档入口；战斗快照只存在内存，退出、返回标题或重开后必须调用 `sys.set_timer(0)`。
-10. **384 KiB Lua 堆控制**：可读源文件约 244 KB，经 `tools/build_classic_magic_tower.py` 复用 `tools/lua_minify.py` 的去空白与局部变量短名流程生成约 136 KB 的 `apps/magic-tower-classic/main.lua`，仍低于调整后的 `140 KB` 仓库检查阈值，也远低于固件 384 KiB Lua 堆限制。静态地图只占 27 条短字符串，运行时只展开当前楼层，避免加载期同时保存大表的峰值问题；开场回调直接内联进 `start_new_game()`，暂停与自动行走状态挂在 `fast_ops` 表字段上，避免增加顶层局部变量触发 Lua 主块 200 个局部变量上限；后续修改须编辑源文件后重新运行构建脚本。
+10. **384 KiB Lua 堆控制**：可读源文件约 244 KB，经 `tools/build_classic_magic_tower.py` 复用 `tools/lua_minify.py` 的去空白与局部变量短名流程生成约 136 KB 的 `apps/magic-tower-classic/payload/main.lua`，仍低于调整后的 `140 KB` 仓库检查阈值，也远低于固件 384 KiB Lua 堆限制。静态地图只占 27 条短字符串，运行时只展开当前楼层，避免加载期同时保存大表的峰值问题；开场回调直接内联进 `start_new_game()`，暂停与自动行走状态挂在 `fast_ops` 表字段上，避免增加顶层局部变量触发 Lua 主块 200 个局部变量上限；后续修改须编辑源文件后重新运行构建脚本。
 11. **标题页精简**：去掉独立的 `(ver 1.12)` 行与底部说明卡，版本信息并入存档卡右上角；存档卡在竖屏 / 横屏分别使用 126px / 108px 高度容纳楼层、属性、钥匙与隐藏线三行内容；操作区保留继续/开始、重新开始、游戏说明与设置四个入口，首页整组元素按当前 `H` 垂直居中。退出提示由系统软键栏的“退出”保留，不再重复占用卡片。
 
 #### 验证方式
@@ -1297,23 +1345,24 @@ tools/check_classic_magic_tower_runtime.lua
 - 对话回归断言：新局首先进入全屏纸白底墨色字开场（`ui.modal` 为整屏、无 `modal_secondary` / `modal_primary` 按钮），4 页文案包含截图中的原文；轻点屏幕与右键逐页推进，第 4 页结束后直接回到无遮罩的序章地图，无 `intro_delay` / 2000ms 计时器；玩家位于 `5,10`，仙子保持原图 `5,8`，第 9 行第 5 列为前方一格，HUD 用时为 `00:00`；玩家先向上一步走到仙子面前，再上滑一次撞到仙子后才打开 16 页序章对话，跳过开场或序章同样保持这一流程。竖屏对话软键为“跳过 / 继续”、横屏为“继续 / 跳过”，点击左侧“跳过”按钮或按物理左键都会直接完成整段对话并执行剧情回调（例如序章发放三把钥匙或仙子强化十字架），不返回标题页；右键与点击对话框仍保持逐页推进。
 - 设置页竖屏回归断言：“战斗 / 反馈 / 界面 / 结算”分区标题与“清残影间隔”字号不小于 20px，反馈卡片与界面分组之间留足间距，新增的结算弹窗开关卡片与底部说明卡不超出 `684×1182` 与 `684×1216` 视口，且不再提供“清除当前游戏存档”。
 - 另用 `tools/simulator_runtime.lua` 和浏览器模拟器在竖屏 `684×1182` 与横屏 `1182×684` 下驱动真实应用，确认开场 4 页旁白、玩家从最下方中央格先走到仙子面前再上滑撞仙子触发序章 16 页对话、658px 棋盘与手势移动、标题页/设置页（无清档入口、含结算弹窗开关）/游戏菜单/分区后的当前进度与双存档列表/对话/战斗的新版灰阶界面、浅灰砖墙、`save.json` 自动保存与续玩、`slot2.json`/`slot3.json` 手动存档、`settings.json` 独立持久化、关闭拾取弹窗后直接拾取、自动跳过按设置显示或隐藏合并结算，以及战斗内“跳过战斗”保留；同时核对放大后的文字绘制宽度不超过各自 `max_width`。
-- 运行 `texluac -p` 检查 `apps/magic-tower-classic/main.lua`，并核对 manifest 为 UTF-8 JSON、无 `version` 字段，图标为 256×256 RGBA PNG。
+- 运行 `texluac -p` 检查 `apps/magic-tower-classic/payload/main.lua`，核对 DAP manifest、PNG 图标，并用 `tools/build_dap.py` 检查生成的 DAP。
 
 ---
 
 ## 12. 固件内置应用参考
 
-设备固件自带以下 7 个应用，它们不属于 `lumi_apps`，但可作为学习官方实现方式的参考。
+1.0.4 固件自带以下 8 个 DAP 应用，它们不属于 `lumi_apps`，但可作为学习 DAP manifest、capabilities 和平台接口用法的参考。内置包在扫描时标记为 `from_sd = false, signed = true`。
 
 | 应用 | 主要接口/做法 | 可借鉴点 |
 | --- | --- | --- |
-| 计算器 | `gfx.rrect`、点击网格、数值格式化 | 规则网格布局、数字显示格式化 |
-| 五子棋 | `gfx.flush("fast", 棋盘)` + `"fast"` 状态栏；结束时 `"page"`；`sys.beep(2200,100)`；`prefs.json` | 电子墨水局部刷新、结束提示音、简单配置存档 |
-| 闹钟 | `alarm.list/add/update/remove/next/ring/set_ring`；`sys.time`；`sys.chime`；`sys.toast` | 系统模块调用、时间校验、列表/编辑双页面 |
-| 番茄钟 | `sys.set_timer`、`sys.keep_awake`、`sys.doze`、`sys.chime`、`stats.json` | 定时任务、休眠控制、少量局部刷新 |
-| 翻页桌钟 | `sys.time`、`sys.set_timer`、`sys.keys_visible`、`sys.dark`、定时局部刷新 | 时钟/秒表类刷新策略、深浅色适配、隐藏软键栏 |
-| 像素画板 | `sys.drag_mode(true/false)`、连续 `down/move/up`、Bresenham 补格、`gfx.du/du_end`、`lock.capture({activate=true, clear_overlay=true})` | 原始拖动轨迹、单格直接增量更新、锁屏壁纸捕获；连续绘制不启动周期定时器 |
-| KOReader 同步 | `kv`、`crypto.md5`、`ui.input`、`net.request`、`on_net`、`library.hash`、`reader.get_progress/set_progress`、`on_swipe` | `net.request` 自动触发 Wi-Fi ensure；`no_wifi` 时提示用户重试；GET 拉取、PUT 推送的异步同步流程 |
+| `mindreset.calculator` / 计算器 | `gfx.rrect`、点击网格、数值格式化；`STORAGE.PREFERENCES` | 规则网格布局、数字显示格式化 |
+| `mindreset.gomoku` / 五子棋 | `gfx.flush("fast", 棋盘)` + `"fast"` 状态栏；结束时 `"page"`；`sys.beep(2200,100)`；`STORAGE.PREFERENCES` | 电子墨水局部刷新、结束提示音、简单配置存档 |
+| `mindreset.alarm` / 闹钟 | `alarm.list/add/update/remove/next/ring/set_ring`；`sys.time`；`sys.chime`；`sys.toast`；`STORAGE.PREFERENCES`、`AUDIO.BUZZER`、`POWER.KEEP_AWAKE` | 系统模块调用、时间校验、列表/编辑双页面 |
+| `mindreset.pomodoro` / 番茄钟 | `sys.set_timer`、`sys.keep_awake`、`sys.doze`、`sys.chime`；`STORAGE.PREFERENCES`、`AUDIO.BUZZER`、`POWER.KEEP_AWAKE` | 定时任务、休眠控制、少量局部刷新 |
+| `mindreset.flipclock` / 翻页桌钟 | `sys.time`、`sys.set_timer`、`sys.keys_visible`、`sys.dark`；`STORAGE.PREFERENCES`、`POWER.KEEP_AWAKE` | 时钟/秒表类刷新策略、深浅色适配、隐藏软键栏 |
+| `mindreset.pixelpad` / 像素画板 | `sys.drag_mode(true/false)`、连续 `down/move/up`、`gfx.du/du_end`、`lock.capture({activate=true, clear_overlay=true})`；`STORAGE.FILES` | 原始拖动轨迹、单格直接增量更新、锁屏壁纸捕获；连续绘制不启动周期定时器 |
+| `mindreset.quotes` / 书摘 | `quotes.list/delete/open`、`lock.capture`、本地化卡片列表；无 capability | 1.0.4 新增 `quotes` 模块、按 `book_hash` 分组和直达原书 |
+| `mindreset.koreader_sync` / KOReader 同步 | `kv`、`crypto.md5`、`ui.input`、`net.request`、`on_net`、`library.hash`、`reader.get_progress/set_progress`；`STORAGE.FILES`、`NETWORK.HTTP`、`READER.PROGRESS` | 异步网络同步与 Reader/Library 模块调用 |
 
 这些内置应用共同使用的习惯：
 
@@ -1333,18 +1382,20 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 - 推荐 256×256、8-bit RGBA PNG。
 - 背景与图案要有明确对比；电子墨水屏上细线和小字容易糊。
 - 同时缩到 64×64 预览；应用列表中的图标通常比原图小很多。
-- 路径写相对路径，例如 `"icon": "icon.png"`。
+- 源 manifest 的 `device[].icon` 固定为 `payload/icons/read_0.png`。
 - 不要使用内置图标名再加 `.png` 这种混合写法。
 
 ### 发布前检查
 
-- [ ] 目录是 `/sdcard/apps/<应用ID>/`，没有多套一层目录。
-- [ ] 应用 ID 不以 `.` 开头，长度不超过 31 字节。
-- [ ] 入口文件为 `main.lua`，未依赖有风险的 `version` 字段。
-- [ ] 应用总数不超过 32。
-- [ ] `manifest.json` 为合法 UTF-8 JSON，无 BOM。
-- [ ] `name` ≤ 31 字节、`description` ≤ 95 字节。
-- [ ] 图标路径合法、文件存在，缩到小尺寸仍能辨认。
+- [ ] 已执行 `python3 tools/build_dap.py apps/<应用ID> -o dist/<应用ID>.dap`，输出 DAP 是合法 ZIP。
+- [ ] 已包含 `manifest.json`、`payload/i18n.json`、`payload/icons/read_0.png`、`payload/main.lua`。
+- [ ] `appId` 为 1–32 字节，仅含小写字母、数字、`.`、`_`、`-`，且不与内置 `mindreset.*` 冲突。
+- [ ] `version` 非空且不超过 31 字节；`manifest.json` 与 `payload/i18n.json` 各不超过 1024 字节。
+- [ ] `device` 含 `series=read`、`model=read_0`、`edition=1` 的条目，图标路径合法且文件存在。
+- [ ] `zh-Hans-CN`、`zh-Hant-TW`、`en-US` 名称均不超过 63 字节；`capabilities` 不超过 12 项。
+- [ ] 安装时把 DAP 直接复制到 `/sdcard/apps/<名称>.dap`，没有解压成目录；未签名包已在「设置 → 未知来源应用」中开启。
+- [ ] 应用总数不超过 32（含内置 8 个）；版本号写在 DAP `manifest.json` 的 `version` 字段。
+- [ ] 图标为 256×256 PNG，缩到小尺寸仍能辨认。
 - [ ] 使用 `684×1216 / 1216×684` 真机像素直接布局，未引入独立设计画布或整体 UI 缩放系数。
 - [ ] 已测试 `684×1182 / 1182×684`（软键可见）与 `684×1216 / 1216×684`（软键隐藏）四种视口的绘制边界和点击区。
 - [ ] 普通操作使用局部刷新，残影通过定期 `"full"` 控制。
@@ -1360,10 +1411,12 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 
 | 现象 | 常见原因 | 处理 |
 | --- | --- | --- |
-| 应用列表看不到应用 | 目录层级错误、入口不存在、目录名以 `.` 开头、应用超过 32 个 | 核对 `/sdcard/apps/<id>/main.lua` 和目录数量 |
+| 1.0.4 应用列表看不到应用 | 仍在用旧目录 `/sdcard/apps/<id>/main.lua`，或用了解压后的 DAP 目录 | 直接放 `/sdcard/apps/<名称>.dap`；用 `tools/build_dap.py` 生成 DAP，不要解压 |
+| 能看到 DAP 但提示“应用来源未知/未经官方签名” | 外部 DAP 在 1.0.4 中固定标记为 `signed = false` | 打开「设置 → 未知来源应用」后重试；仅运行可信来源的包 |
+| DAP 能被扫描但启动失败或名称/图标不对 | `manifest.json` 字段不符合 DAP schema，缺少 `payload/i18n.json` 或入口，`appId` / capabilities 超长 | 核对 `formatVersion=1`、`device`、`payload/main.lua` 和 1024 字节元数据限制 |
 | 点开应用提示“无法启动应用” | `main.lua` 源码/编译块与运行时状态超过固件 384 KiB Lua 堆上限（常见于把数百层地图或大表直接内联） | 压缩大块数据并按需解压、压缩主文件并限制撤销/缓存上限 |
 | 启动后白屏/黑屏 | `on_draw` 没绘制、没 flush，或脚本抛错 | 查固件日志/串口；先做最小 `on_draw` |
-| manifest 不生效 | JSON 错误、带 BOM、字段超长 | 用 JSON 工具校验；`description` 按字节检查 |
+| 存档路径不符合预期 | 相对路径按 `/sdcard/apps/data/<appId>/` 解析 | 核对 DAP manifest 的 `appId`，不要按 DAP 文件名猜数据目录 |
 | 横屏后点击位置不对 | 只启动了布局，没有在 `on_draw`/`on_touch` 重新计算 | 在 `layout()` 中重新调用 `gfx.size()` |
 | 软键显示时底部被裁切或重叠 | 按完整 1216 设计后未使用当前 `H` 调整动态区域 | 用 `gfx.size()` 返回的 `W, H` 重算棋盘、分栏和底部按钮，并覆盖四种视口回归 |
 | 手势方向反了 | 本机 `on_swipe` 符号与手指方向相反 | 对 `on_swipe` 单独做方向校正，并实机确认 |
@@ -1384,48 +1437,20 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 
 ---
 
-## 15. LMC1 与接口附录
+## 15. DAP 与接口附录
 
-### LMC1 容器格式
+### DAP 权限与限制
 
-7 个内置应用以 `LMC1` 块封装，解密后是明文 Lua 5.4 源码。
+DAP 的包布局、manifest 和 i18n 字段见第 3 节。运行权限与限制：
 
-| 偏移 | 大小 | 含义 |
-| --- | --- | --- |
-| `0` | 4 | ASCII `LMC1` |
-| `4` | 4 | 小端 `uint32` 明文长度 `n`，限制 `1..0x3ffff` |
-| `8` | 4 | 小端 `uint32` 盐值 `salt` |
-| `12` | `n` | 密文字节 |
-| `12+n` | 4 | 明文 FNV-1a 32 位校验 |
-
-解密算法：
-
-```text
-state = salt == 0xA54FF53A ? 0x9E3779B9 : salt ^ 0xA54FF53A
-fnv = 0x811C9DC5
-
-for i in 0 .. n-1:
-    state ^= (state << 13) & 0xffffffff
-    state ^= state >> 17
-    state ^= (state << 5) & 0xffffffff
-    key = (((-125 * i) & 0xffffffff) ^ state ^ (state >> 24)) & 0xff
-    plain[i] = cipher[i] ^ key
-    fnv = ((fnv ^ plain[i]) * 0x01000193) & 0xffffffff
-```
-
-`lumi_apps` 附带解包工具：
-
-```bash
-python3 tools/unpack_lmc.py lumi_ui_read_pico.bin -o extracted_lua
-```
-
-工具会扫描通过长度和 FNV 校验的 `LMC1` 块，输出为 `builtin_01.lua` 等文件。
-
-固件镜像中每个内置块后面还跟着一个等于 `n + 16` 的 4 字节小端长度值；运行时加载器传给解密函数的缓冲区长度要求正好是 `n + 16`。
+- `/sdcard/apps/*.dap` 的 `appId` 存入应用记录；运行数据的相对路径落到 `/sdcard/apps/data/<appId>/`。
+- 固件内嵌包的描述表把 `from_sd` 置为 0、`signed` 置为 1；SD 卡扫描路径把 `from_sd` 置为 1、`signed` 置为 0。
+- 当前固件的 SD 扫描和 DAP manifest 解析没有读取第三方签名字段；外部 DAP 首次启动需在「设置 → 未知来源应用」中开启。
+- `appId` 1–32 字节；`version` ≤ 31 字节；本地化名称 ≤ 63 字节；manifest/i18n 各 ≤ 1024 字节；capabilities ≤ 12 项。
 
 ### 固件里确认注册的核心接口
 
-以下是 1.0.2 注册表中确认存在的名称，供查漏补缺；实际参数和返回值仍应以内置应用用法和实机测试为准。
+以下名称来自 1.0.4 的 Lua 注册表；实际参数和返回值仍应以内置应用用法和实机测试为准。
 
 #### `sys`
 
@@ -1458,9 +1483,26 @@ ui: input
 library: count, current, get, list, find_by_file, hash, import_book
 reader: get_progress, set_progress, open, bookmarks
 lock: status, set_image, capture, set_overlay, clear
+zip: pack
+quotes: count, list, delete, open
 ```
 
-#### Wi-Fi 与网络接口签名（1.0.2）
+#### `quotes` 模块
+
+- `quotes.count()` → 书摘总数。
+- `quotes.list()` → 数组；每项含 `index`、`text`、`book`、`book_hash`、`chapter`、`created_at`。`index` 是传给删除/打开接口的句柄，不应假定等于 Lua 数组下标。
+- `quotes.delete(index)` → 删除指定书摘，成功返回真值。
+- `quotes.open(index)` → 打开原书/原页，成功返回真值。
+
+#### `sys.app_info()` 字段
+
+```text
+1.0.4: id, name, version, from_sd, signed, capabilities
+```
+
+`capabilities` 是字符串数组；`signed` 和 `from_sd` 是布尔值。1.0.4 不提供 `author` 与 `description`。
+
+#### Wi-Fi 与网络接口签名
 
 - `sys.wifi_status()` → `connected: boolean, ssid: string, radio_on: boolean（Wi-Fi 已启动）`
 - `sys.wifi_ensure()` / `sys.open_wifi()` → 无返回值；前者请求异步确保 Wi-Fi，后者切换到系统 Wi-Fi 页面
@@ -1469,22 +1511,20 @@ lock: status, set_image, capture, set_overlay, clear
 - `net.busy()` → boolean；`net.active()` → number；`net.cancel([req_id])` → 无返回值
 - `net.request` 提交前会自动触发 `wifi_ensure`；尚未连接时立即返回 `nil, "no_wifi"`，不会入队或自动重试
 
-### 关键固件地址（1.0.2）
+### 关键固件地址（1.0.4）
 
-- `/sdcard/apps/%s`：`0x3c23d788`
-- `/sdcard/apps/%s/data`：`0x3c23d798`
-- `%s/manifest.json`：`0x3c23df98`
-- `main.lua`：`0x3c23dfd0`
-- 应用扫描与 manifest 解析：约 `0x420e34a0`–`0x420e3a40`
-- LMC1 解密与源码加载：约 `0x420ddf98`–`0x420de230`
-- `sys` 注册表：约 `0x3c272064`–`0x3c272174`
-- `gfx` 注册表：约 `0x3c272184`–`0x3c272204`
-- `net` 注册表：`0x3c271fcc`–`0x3c272014`
-- `sys.wifi_status`：`0x420da064`；`sys.wifi_ensure` / `sys.open_wifi`：`0x420d8168` / `0x420d817c`
-- `net.request`：`0x420dc600`；提交队列与 `no_wifi` 检查：`0x420db120`；`net.status`：`0x420d8ce0`
-- `on_wifi` 通知：`0x420df168`
-- `sys.beep` 实现：`0x420da1f8`（内部调用 `0x420d77e8`）
-- 声音全局静音检查字节：`0x3fcad659`（由固件系统设置写入，Lua 无入口）
+- `/sdcard/apps`：`0x3c24e818`
+- `.dap`：`0x3c24e828`
+- `/sdcard/apps/%s`：`0x3c24e830`
+- `/sdcard/apps/data/%s`：`0x3c24df64`
+- `manifest.json`：`0x3c24e730`
+- `payload/i18n.json`：`0x3c24e778`
+- `payload/main.lua`：`0x3c24df40`
+- 内置 DAP 描述表：`0x3c600084`（数量 8）/ `0x3c600088`（每项 12 字节）
+- 预装与 SD 应用扫描：`0x420e97dc`；SD 分支：`0x420e9a87`
+- DAP manifest / i18n 解析：`0x420e92b0`
+- `quotes` 注册表：`0x3c282854`
+- `sys.app_info`：`0x420dfcc0`
 
-> 地址和内部行为只适用于当前逆向的 1.0.2 固件；后续固件升级后应重新核对。
+> 地址和内部行为只适用于本次逆向的对应固件镜像；后续固件升级后应重新核对。
 

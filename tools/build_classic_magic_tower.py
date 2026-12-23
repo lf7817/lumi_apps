@@ -13,7 +13,7 @@ from lua_minify import analyze, render, tokenize
 
 
 SOURCE = ROOT / "tools" / "magic-tower-classic" / "main.source.lua"
-OUTPUT = ROOT / "apps" / "magic-tower-classic" / "main.lua"
+OUTPUT = ROOT / "apps" / "magic-tower-classic" / "payload" / "main.lua"
 
 COLOR_NAMES = ("PAPER", "SURFACE", "RULE", "LINE", "MUTED", "INK")
 GFX_FUNCTIONS = ("fill", "rrect", "ring", "line", "circle", "text")

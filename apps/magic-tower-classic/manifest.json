@@ -1,6 +1,16 @@
 {
-  "name": "魔塔·经典",
-  "author": "lf7817",
-  "description": "胖老鼠魔塔v1.12复刻：24层剧情、1小时隐藏线、三灵杖与地下层。",
-  "icon": "icon.png"
+  "formatVersion": 1,
+  "appId": "magic-tower-classic",
+  "version": "1.0.0",
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "payload/icons/read_0.png"
+    }
+  ],
+  "capabilities": [
+    "STORAGE.FILES"
+  ]
 }

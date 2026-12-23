@@ -167,7 +167,7 @@ async function createSession(
     throw new Error("Virtual filesystem is not ready");
   }
   const app = findApp(appId);
-  const appPath = `/apps/${app.id}/main.lua`;
+  const appPath = `/apps/${app.id}/payload/main.lua`;
   files.write(appPath, app.main);
   sessionStartedAt = performance.now();
   session = await LuaSession.create({

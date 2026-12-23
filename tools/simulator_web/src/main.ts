@@ -233,12 +233,12 @@ function updateAppChrome(app: BundledApp | null): void {
   dom.appDescription.textContent =
     app.description || (app.author ? `作者：${app.author}` : "暂无描述");
   const downloadUrl = new URL(
-    `./downloads/${encodeURIComponent(app.id)}.zip`,
+    `./downloads/${encodeURIComponent(app.id)}.dap`,
     window.location.href,
   );
   dom.downloadAppLink.href = downloadUrl.href;
-  dom.downloadAppLink.download = `${app.id}.zip`;
-  dom.downloadAppLink.title = `下载 ${app.name || app.id}（ZIP，解压到 /sdcard/apps/）`;
+  dom.downloadAppLink.download = `${app.id}.dap`;
+  dom.downloadAppLink.title = `下载 ${app.name || app.id}（DAP，复制到 /sdcard/apps/）`;
   dom.downloadAppLink.classList.remove("disabled");
   dom.downloadAppLink.removeAttribute("aria-disabled");
   dom.appIcon.replaceChildren();
@@ -283,7 +283,7 @@ function loadApps(): boolean {
   if (apps.length === 0) {
     dom.appName.textContent = "没有应用";
     dom.appDescription.textContent =
-      "在 apps/<app-id>/main.lua 添加应用后重新构建模拟器。";
+      "在 apps/<app-id>/payload/main.lua 添加应用后重新构建模拟器。";
     dom.appSelect.disabled = true;
     return false;
   }

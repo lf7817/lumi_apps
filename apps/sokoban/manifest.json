@@ -1,6 +1,16 @@
 {
-  "name": "推箱子",
-  "author": "lf7817",
-  "description": "Game Boy 风 48 关推箱子：四系列、传送带、闸门、分拣与分系列存档。",
-  "icon": "icon.png"
+  "formatVersion": 1,
+  "appId": "sokoban",
+  "version": "1.0.0",
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "payload/icons/read_0.png"
+    }
+  ],
+  "capabilities": [
+    "STORAGE.FILES"
+  ]
 }

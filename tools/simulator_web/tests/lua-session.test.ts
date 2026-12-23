@@ -22,7 +22,7 @@ const wasmPath = path.join(
   "glue.wasm",
 );
 const app2048 = readFileSync(
-  path.join(repoRoot, "apps", "2048", "main.lua"),
+  path.join(repoRoot, "apps", "2048", "payload", "main.lua"),
   "utf8",
 );
 
@@ -37,7 +37,7 @@ function findItems(items: LuaItem[], type: string): LuaItem[] {
 describe("browser Lua session", () => {
   test("boots the bundled 2048 app with the expected viewport", async () => {
     const files = new VirtualFileSystem({
-      "/apps/2048/main.lua": app2048,
+      "/apps/2048/payload/main.lua": app2048,
     });
     const session = await LuaSession.create({
       factory: createFactory(),
@@ -105,7 +105,7 @@ function on_exit()
 end
 `;
     const files = new VirtualFileSystem({
-      "/apps/test/main.lua": main,
+      "/apps/test/payload/main.lua": main,
     });
     const session = await LuaSession.create({
       factory: createFactory(),
@@ -132,7 +132,7 @@ end
     }
 
     const restored = new VirtualFileSystem({
-      "/apps/test/main.lua": main,
+      "/apps/test/payload/main.lua": main,
       "/data/test/value.txt": files.read("/data/test/value.txt")!,
     });
     const nextSession = await LuaSession.create({

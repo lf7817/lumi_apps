@@ -935,7 +935,7 @@ sys.api_version = function()
 end
 
 sys.os_version = function()
-    return "1.0.2-sim"
+    return "1.0.4-sim"
 end
 
 sys.caps = function()
@@ -952,6 +952,10 @@ sys.app_info = function()
     return {
         id = APP_ID,
         name = APP_NAME,
+        version = "1.0.0",
+        from_sd = true,
+        signed = false,
+        capabilities = {},
     }
 end
 
@@ -1705,6 +1709,21 @@ local lock = {
     end,
 }
 
+local quotes = {
+    count = function()
+        return 0
+    end,
+    list = function()
+        return {}
+    end,
+    delete = function()
+        return false
+    end,
+    open = function()
+        return false
+    end,
+}
+
 local function install_environment()
     env = {
         _VERSION = _VERSION,
@@ -1742,6 +1761,7 @@ local function install_environment()
         library = library,
         reader = reader,
         lock = lock,
+        quotes = quotes,
     }
     env._G = env
     env.print = function(...)
@@ -1843,7 +1863,7 @@ end
 
 local function load_app()
     install_environment()
-    local entry = APP_DIR .. "/main.lua"
+    local entry = APP_DIR .. "/payload/main.lua"
     local source = read_host_file(entry)
     if not source then
         emit_error("load", "cannot read " .. entry)

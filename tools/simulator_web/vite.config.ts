@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
-import { buildAppArchive, scanApps } from "./build/apps.ts";
+import { buildDapArchive, scanApps } from "./build/apps.ts";
 
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = path.resolve(projectRoot, "../..");
@@ -85,12 +85,12 @@ function lumiBundledAssetsPlugin(): Plugin {
 
 function downloadDisposition(appId: string): string {
   const fallback = appId.replace(/[^A-Za-z0-9._-]/g, "_") || "app";
-  const encoded = encodeURIComponent(`${appId}.zip`).replace(
+  const encoded = encodeURIComponent(`${appId}.dap`).replace(
     /['()*]/g,
     (character) =>
       `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename="${fallback}.zip"; filename*=UTF-8''${encoded}`;
+  return `attachment; filename="${fallback}.dap"; filename*=UTF-8''${encoded}`;
 }
 
 function lumiDownloadAssetsPlugin(): Plugin {
@@ -99,7 +99,7 @@ function lumiDownloadAssetsPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const url = new URL(request.url ?? "/", "http://localhost");
-        const match = /^\/downloads\/([^/]+)\.zip$/.exec(url.pathname);
+        const match = /^\/downloads\/([^/]+)\.dap$/.exec(url.pathname);
         if (!match?.[1]) {
           next();
           return;
@@ -111,7 +111,7 @@ function lumiDownloadAssetsPlugin(): Plugin {
           next();
           return;
         }
-        const archive = await buildAppArchive(appsDir, appId).catch(
+        const archive = await buildDapArchive(appsDir, appId).catch(
           () => null,
         );
         if (!archive) {
@@ -130,11 +130,11 @@ function lumiDownloadAssetsPlugin(): Plugin {
     async generateBundle() {
       const { publicApps } = await scanApps(appsDir);
       for (const app of publicApps) {
-        const archive = await buildAppArchive(appsDir, app.id);
+        const archive = await buildDapArchive(appsDir, app.id);
         if (archive) {
           this.emitFile({
             type: "asset",
-            fileName: `downloads/${app.id}.zip`,
+            fileName: `downloads/${app.id}.dap`,
             source: archive,
           });
         }

@@ -12,9 +12,10 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "apps" / "magic-tower-classic"
 SOURCE_FILE = ROOT / "tools" / "magic-tower-classic" / "main.source.lua"
-BUILT_FILE = APP_DIR / "main.lua"
-ICON_FILE = APP_DIR / "icon.png"
+BUILT_FILE = APP_DIR / "payload" / "main.lua"
+ICON_FILE = APP_DIR / "payload" / "icons" / "read_0.png"
 MANIFEST_FILE = APP_DIR / "manifest.json"
+I18N_FILE = APP_DIR / "payload" / "i18n.json"
 RUNTIME_CHECK = ROOT / "tools" / "check_classic_magic_tower_runtime.lua"
 
 EXPECTED_MAP_SHA256 = (
@@ -149,16 +150,38 @@ def check_data(source):
 
 def check_manifest():
     raw = MANIFEST_FILE.read_bytes()
-    text = raw.decode("utf-8")
-    manifest = json.loads(text)
-    assert "version" not in manifest, "manifest.json 不应包含 version 字段"
-    limits = {"name": 31, "author": 31, "description": 95}
-    for key, limit in limits.items():
-        value = manifest.get(key)
-        assert isinstance(value, str) and value, f"manifest 缺少 {key}"
-        size = len(value.encode("utf-8"))
-        assert size <= limit, f"manifest {key} 为 {size} 字节，超过 {limit}"
-    assert manifest.get("icon") == "icon.png"
+    assert len(raw) <= 1024, "manifest.json 超过 1024 字节"
+    manifest = json.loads(raw.decode("utf-8"))
+    assert manifest.get("formatVersion") == 1
+    assert manifest.get("appId") == "magic-tower-classic"
+    version = manifest.get("version")
+    assert isinstance(version, str) and 0 < len(version.encode("utf-8")) <= 31
+    devices = manifest.get("device")
+    assert isinstance(devices, list) and any(
+        device.get("series") == "read"
+        and device.get("model") == "read_0"
+        and device.get("edition") == 1
+        and device.get("icon") == "payload/icons/read_0.png"
+        for device in devices
+        if isinstance(device, dict)
+    )
+    capabilities = manifest.get("capabilities", [])
+    assert isinstance(capabilities, list) and len(capabilities) <= 12
+    assert all(
+        isinstance(capability, str)
+        and 0 < len(capability.encode("utf-8")) <= 31
+        for capability in capabilities
+    )
+    i18n_raw = I18N_FILE.read_bytes()
+    assert len(i18n_raw) <= 1024, "i18n.json 超过 1024 字节"
+    i18n = json.loads(i18n_raw.decode("utf-8"))
+    locales = ("zh-Hans-CN", "zh-Hant-TW", "en-US")
+    assert set(i18n) == set(locales)
+    assert all(
+        isinstance(i18n[locale], str)
+        and 0 < len(i18n[locale].encode("utf-8")) <= 63
+        for locale in locales
+    )
     assert ICON_FILE.exists() and ICON_FILE.stat().st_size > 0
 
 

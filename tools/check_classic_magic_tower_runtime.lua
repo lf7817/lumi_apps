@@ -178,7 +178,7 @@ json = {
     end,
 }
 
-local app = assert(loadfile("apps/magic-tower-classic/main.lua"))()
+local app = assert(loadfile("apps/magic-tower-classic/payload/main.lua"))()
 
 local function right_key()
     return W > H and 0 or 2

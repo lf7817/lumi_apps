@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { buildAppArchive, scanApps } from "../build/apps";
+import { buildDapArchive, scanApps } from "../build/apps";
 import { buildBrowserLua } from "../build/lua-bundle";
 import { crc32 } from "../build/zip";
 import { VirtualFileSystem } from "../src/file-system";
@@ -50,9 +50,9 @@ describe("bundled web assets", () => {
     ).toThrow("stdin loop");
   });
 
-  test("builds a download ZIP with the app directory structure", async () => {
+  test("builds a DAP download package", async () => {
     expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
-    const archive = await buildAppArchive(
+    const archive = await buildDapArchive(
       path.join(repoRoot, "apps"),
       "2048",
     );
@@ -70,7 +70,7 @@ describe("bundled web assets", () => {
     const eocd = archive.length - 22;
     expect(view.getUint32(eocd, true)).toBe(0x06054b50);
     const entryCount = view.getUint16(eocd + 10, true);
-    expect(entryCount).toBe(3);
+    expect(entryCount).toBe(4);
 
     const decoder = new TextDecoder();
     const names: string[] = [];
@@ -88,11 +88,12 @@ describe("bundled web assets", () => {
       offset += 46 + nameLength + extraLength + commentLength;
     }
     expect(names).toEqual([
-      "2048/icon.png",
-      "2048/main.lua",
-      "2048/manifest.json",
+      "manifest.json",
+      "payload/i18n.json",
+      "payload/icons/read_0.png",
+      "payload/main.lua",
     ]);
-    expect(names.some((name) => name.includes("/data/"))).toBe(false);
+    expect(names.some((name) => name.includes("data/"))).toBe(false);
   });
 });
 
@@ -101,7 +102,7 @@ describe("virtual filesystem", () => {
     const changes: Array<[string, string | null]> = [];
     const files = new VirtualFileSystem(
       {
-        "/apps/demo/main.lua": "return 1",
+        "/apps/demo/payload/main.lua": "return 1",
         "/data/demo/b.json": "{}",
         "/data/demo/sub/c.txt": "c",
         "/data/other/d.txt": "d",

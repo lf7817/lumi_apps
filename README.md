@@ -2,7 +2,7 @@
 
 面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。
 
-`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子** 和 **魔塔·经典**，后续新增应用会继续放在 `apps/` 下。
+`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子** 和 **魔塔·经典**，后续新增应用会继续放在 `apps/` 下。项目以固件 1.0.4 为唯一目标，应用以 `.dap` 包安装。
 
 > **免责声明**
 >
@@ -16,15 +16,21 @@
 
 ## 应用列表
 
-| 应用 | 状态 | 下载 | 说明 |
+| 应用 | 状态 | DAP 下载 | 说明 |
 | --- | --- | --- | --- |
-| [`2048`](apps/2048/) | 可用 | [ZIP](https://lf7817.github.io/lumi_apps/downloads/2048.zip) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
-| [`sokoban`](apps/sokoban/) | 可用 | [ZIP](https://lf7817.github.io/lumi_apps/downloads/sokoban.zip) | Game Boy 风四系列 48 关推箱子，含传送带、压力板闸门、分拣与分系列存档 |
-| [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [ZIP](https://lf7817.github.io/lumi_apps/downloads/magic-tower-classic.zip) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
+| [`2048`](apps/2048/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/2048.dap) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
+| [`sokoban`](apps/sokoban/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/sokoban.dap) | Game Boy 风四系列 48 关推箱子，含传送带、压力板闸门、分拣与分系列存档 |
+| [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/magic-tower-classic.dap) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
 
-每个 `apps/<应用ID>/` 目录就是一个可独立复制到 TF 卡的应用；新增应用时沿用相同结构即可。
+每个 `apps/<应用ID>/` 目录都是开发源目录；新增应用时沿用相同结构即可。安装前用 `tools/build_dap.py` 生成 `.dap`，再直接放到 `/sdcard/apps/`。
 
-下载包顶层已包含应用 ID 目录（例如 `2048/main.lua`），解压到 TF 卡的 `apps/` 目录即可；压缩包不包含运行时 `data/` 与隐藏文件。
+静态站点会生成 `downloads/<应用ID>.dap`；本地可从源码重新构建：
+
+```bash
+python3 tools/build_dap.py --all apps -o dist
+```
+
+生成的 `dist/<应用ID>.dap` 直接复制到 TF 卡 `/sdcard/apps/`，不要解压；外部包首次启动前需在「设置 → 未知来源应用」中开启。
 
 ## 仓库结构
 
@@ -32,46 +38,52 @@
 lumi_apps/
   apps/
     2048/                 # 数字合成游戏
-      main.lua
       manifest.json
-      icon.png
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
     sokoban/              # Game Boy 风推箱子
-      main.lua
       manifest.json
-      icon.png
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
     magic-tower-classic/  # 胖老鼠魔塔 V1.12 经典复刻
-      main.lua
       manifest.json
-      icon.png
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
   docs/
     design/
       README.md           # 预览图与导出约定
       2048/               # 2048 界面预览图
       sokoban/            # 推箱子界面预览图
-    lumi-lua-apps.md      # Lumi Lua 应用开发指引
+    lumi-lua-apps.md      # Lumi 1.0.4 Lua 应用开发指引
   tools/
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
     simulator_web/        # Bun + TypeScript 静态网页模拟器
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
-    build_classic_magic_tower.py         # 生成压缩后的经典魔塔 main.lua
+    build_classic_magic_tower.py         # 生成压缩后的经典魔塔 payload/main.lua
     magic-tower-classic/                 # 经典魔塔可读源文件（main.source.lua）
     lua_minify.py         # Lua 压缩与局部变量短名化的公共实现
-    unpack_lmc.py         # 内置 LMC1 Lua 应用解包工具
+    build_dap.py          # 生成 Lumi 1.0.4 DAP 应用包
 ```
 
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/`](apps/) | 应用集合；每个子目录是一个 Lua 应用，目录名即应用 ID |
-| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网、LMC1 等 |
+| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：1.0.4 DAP、接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网等 |
 | [`tools/simulator_web/`](tools/simulator_web/) | 可在浏览器和静态托管平台运行的 TypeScript 模拟器；Lua 5.4 WASM 运行在 Web Worker 中，每个标签页使用独立会话 |
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
-| [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 136 KB 的 `apps/magic-tower-classic/main.lua` |
-| [`tools/unpack_lmc.py`](tools/unpack_lmc.py) | 扫描并从固件镜像中解密内置 `LMC1` Lua 源码 |
+| [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 136 KB 的 `apps/magic-tower-classic/payload/main.lua` |
+| [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<应用ID>/` 生成 1.0.4 使用的 `.dap` ZIP 包 |
 
 ## 应用说明：2048
 
-<img src="apps/2048/icon.png" width="144" alt="2048 应用图标">
+<img src="apps/2048/payload/icons/read_0.png" width="144" alt="2048 应用图标">
 
 界面预览：[2048 首页、游戏页、设置页与竖屏布局](docs/design/2048/README.md)。
 
@@ -94,21 +106,24 @@ lumi_apps/
 ### 安装
 
 1. 使用 FAT32 或 exFAT 格式化的 microSD 卡。
-2. 将整个 `apps/2048/` 目录复制到 TF 卡根目录的 `apps/` 下。
-3. 确认路径如下：
+2. 生成 1.0.4 DAP：
 
-```text
-/sdcard/apps/2048/main.lua
-/sdcard/apps/2048/manifest.json
-/sdcard/apps/2048/icon.png
+```bash
+python3 tools/build_dap.py apps/2048 -o dist/2048.dap
 ```
 
-4. 插卡、重启设备，在“应用”列表中打开 `2048`。
+3. 把 `dist/2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
+
+```text
+/sdcard/apps/2048.dap
+```
+
+4. 插卡、重启设备，在「设置 → 未知来源应用」中开启外部应用，然后在“应用”列表中打开 `2048`。
 
 游戏存档由应用自动写入：
 
 ```text
-/sdcard/apps/2048/data/save.json
+/sdcard/apps/data/2048/save.json
 ```
 
 ### 操作方式
@@ -126,7 +141,7 @@ lumi_apps/
 
 ## 应用说明：推箱子
 
-<img src="apps/sokoban/icon.png" width="144" alt="推箱子应用图标">
+<img src="apps/sokoban/payload/icons/read_0.png" width="144" alt="推箱子应用图标">
 
 界面预览：[系列选择页、仓库选关页、工厂关卡、闸门关卡、分拣关卡、过关层与竖屏布局](docs/design/sokoban/README.md)。
 
@@ -153,21 +168,24 @@ lumi_apps/
 ### 安装
 
 1. 使用 FAT32 或 exFAT 格式化的 microSD 卡。
-2. 将整个 `apps/sokoban/` 目录复制到 TF 卡根目录的 `apps/` 下。
-3. 确认路径如下：
+2. 生成 1.0.4 DAP：
 
-```text
-/sdcard/apps/sokoban/main.lua
-/sdcard/apps/sokoban/manifest.json
-/sdcard/apps/sokoban/icon.png
+```bash
+python3 tools/build_dap.py apps/sokoban -o dist/sokoban.dap
 ```
 
-4. 插卡、重启设备，在“应用”列表中打开 `推箱子`。
+3. 把 `dist/sokoban.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
+
+```text
+/sdcard/apps/sokoban.dap
+```
+
+4. 插卡、重启设备，在「设置 → 未知来源应用」中开启外部应用，然后在“应用”列表中打开 `推箱子`。
 
 游戏存档由应用自动写入：
 
 ```text
-/sdcard/apps/sokoban/data/save.json
+/sdcard/apps/data/sokoban/save.json
 ```
 
 ### 操作方式
@@ -188,7 +206,7 @@ lumi_apps/
 
 ## 应用说明：魔塔·经典
 
-<img src="apps/magic-tower-classic/icon.png" width="144" alt="魔塔·经典应用图标">
+<img src="apps/magic-tower-classic/payload/icons/read_0.png" width="144" alt="魔塔·经典应用图标">
 
 `apps/magic-tower-classic/` 专门复刻胖老鼠《魔塔》V1.12 的关卡、数值、剧情和隐藏篇章。
 
@@ -213,31 +231,34 @@ lumi_apps/
 - 纯 `gfx` 基础图元重绘单色像素角色、怪物、道具、门和 3×3 血影/魔龙首领；不引入全局缩放，全部使用真机像素并直接适配 `684×1182 / 1182×684 / 684×1216 / 1216×684` 四种视口
 - 普通移动只重画旧/新角色格和本步变化格，并用一次小块 `"fast"` 刷新；自动寻路点击后立即启动，每拍最多前进 2 格、只做一次局部 `"fast"` 刷新，再以约 900ms 重新调度，不整屏重绘；开始行走时在常驻提示区显示即时的“自动寻路中，请稍候…”（`"fast"` 刷新动态提示内容区），寻路期间点击另一块可达空地或楼梯会取消旧路径并立即重新寻路，滑动单步会被忽略并把提示改为“自动寻路中，请稍后再试。”一次，结束或取消后恢复原消息。HUD 按变化项分块刷新：属性变化只刷顶部统计卡区域（高 114px）、钥匙变化只刷钥匙条（高 42px）、整秒只刷用时小块；常驻提示只刷实际文字内容区（高度按当前标题/正文行数动态收缩，钥匙提示通常约 95px；图鉴/楼层按钮解锁时另刷按钮小区域）。从多行怪物属性切到短的墙/地面提示时，按旧/新内容的较大高度刷新，确保清掉下方残留而不整屏重绘。连续滑动不再受动作输入锁阻塞，每次按事件时间逐次结算，仅对 120ms 内同一手势的触摸回退/系统回调做混合路径去重；撞墙时文案不变则不重复刷新提示区。横屏左侧提示区原本重复的“最近消息”卡片已移除，只保留顶部常驻提示。只要这趟寻路还没结束，再次点击同一目标会取消行走并直接闪现，只刷旧/新两个格子并保留当前选择信息，不再额外刷新整个提示区。物品“获得”弹窗收窄为横屏 540px / 竖屏减 90px；战斗进行中横屏面板收窄到 860px，胜利、战利品、战败弹窗收窄为横屏 620×400 / 竖屏高 430，战斗结果卡收窄为 620px；战斗状态切到胜利/战败时只做一次旧战斗区清理，之后战利品切换和关闭都只刷小弹窗区域。所有弹窗关闭仍只恢复旧弹窗矩形，再按最小变化块补刷底层格子、HUD 与提示区；已被旧弹窗刷新区域完全覆盖的底层小块不再重复 flush，不触发整屏刷新；战斗非终局进度步进单独使用限定矩形的 `"fast"`，避免 `"page"` 长时间阻塞导致真机“跳过战斗”触摸失效。应用按“清残影间隔”设置累计有效快速操作后主动调用 `"full"`（默认 30 步，可选 30 / 60 / 90 / 120 步，普通移动与战斗步进共用），不是固件行为；换层、标题页、设置页与结局仍使用整屏 `"page"`
 - 寻路输入规则：单击目标后立即开始自动寻路，不再设置双击确认等待；只要这趟寻路还没结束，再次点击同一目标都会取消行走并直接闪现。寻路中点击另一块可达空地或楼梯会取消旧路径并立即重新寻路；寻路期间所有滑动单步（触摸回退与系统手势回调）都被忽略，已开始于寻路中的触摸序列会持续忽略到抬起。寻路结束后不设置额外输入锁，下一次新操作立即生效。每拍先停表，刷新后约 900ms 重新调度，给墨水屏刷新和输入回调留出窗口。
-- 源代码在 `tools/magic-tower-classic/main.source.lua`，由 `python3 tools/build_classic_magic_tower.py` 生成约 136 KB 的 `apps/magic-tower-classic/main.lua`，适配固件 384 KiB Lua 堆限制
+- 源代码在 `tools/magic-tower-classic/main.source.lua`，由 `python3 tools/build_classic_magic_tower.py` 生成约 136 KB 的 `apps/magic-tower-classic/payload/main.lua`，适配固件 384 KiB Lua 堆限制
 - 原版地图数据、怪物数值与剧情文本按 V1.12 校验；图形为单色像素重绘，不复用原 Flash 位图或音乐资源
 
 ### 安装
 
-1. 将整个 `apps/magic-tower-classic/` 目录复制到 TF 卡根目录的 `apps/` 下。
-2. 确认路径如下：
+1. 生成 1.0.4 DAP：
 
-```text
-/sdcard/apps/magic-tower-classic/main.lua
-/sdcard/apps/magic-tower-classic/manifest.json
-/sdcard/apps/magic-tower-classic/icon.png
+```bash
+python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.dap
 ```
 
-3. 插卡、重启设备，在“应用”列表中打开 `魔塔·经典`。
+2. 把 `dist/magic-tower-classic.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
+
+```text
+/sdcard/apps/magic-tower-classic.dap
+```
+
+3. 插卡、重启设备，在「设置 → 未知来源应用」中开启外部应用，然后在“应用”列表中打开 `魔塔·经典`。
 
 游戏数据文件：
 
 ```text
-/sdcard/apps/magic-tower-classic/data/save.json
-/sdcard/apps/magic-tower-classic/data/slot2.json
-/sdcard/apps/magic-tower-classic/data/slot2.json.meta
-/sdcard/apps/magic-tower-classic/data/slot3.json
-/sdcard/apps/magic-tower-classic/data/slot3.json.meta
-/sdcard/apps/magic-tower-classic/data/settings.json
+/sdcard/apps/data/magic-tower-classic/save.json
+/sdcard/apps/data/magic-tower-classic/slot2.json
+/sdcard/apps/data/magic-tower-classic/slot2.json.meta
+/sdcard/apps/data/magic-tower-classic/slot3.json
+/sdcard/apps/data/magic-tower-classic/slot3.json.meta
+/sdcard/apps/data/magic-tower-classic/settings.json
 ```
 
 ### 操作方式
@@ -257,27 +278,35 @@ lumi_apps/
 
 ## 开发 Lumi Lua 应用
 
-外部应用直接使用明文 Lua 源码，不需要重刷固件，也不需要封装成 `LMC1`。在 `apps/` 下为每个新应用建立独立目录：
+外部应用使用明文 Lua 5.4 源码，最终打包为 `.dap`。在 `apps/` 下为每个新应用建立独立目录：
 
 ```text
 apps/
   myapp/
-    main.lua
-    manifest.json   # 可选
-    icon.png        # 可选
+    manifest.json   # DAP schema
+    payload/
+      main.lua
+      i18n.json     # 三种语言的显示名
+      icons/read_0.png
 ```
 
-入口文件在顶层定义 `on_init()`、`on_draw()`、`on_touch()` 等回调。完整开发指引见 [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md)，内容涵盖：
+入口文件在顶层定义 `on_init()`、`on_draw()`、`on_touch()` 等回调。安装前执行：
 
-- 固件运行模型、应用目录、manifest 限制与图标规格
+```bash
+python3 tools/build_dap.py apps/myapp -o dist/myapp.dap
+```
+
+然后把 `.dap` 直接复制到 `/sdcard/apps/`，并在「设置 → 未知来源应用」中开启外部应用。完整开发指引见 [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md)，内容涵盖：
+
+- 1.0.4 DAP 扫描规则、manifest/i18n、签名状态、数据目录与图标规格
 - 生命周期回调和软键
 - 684×1216 / 1216×684 真机像素布局规范、逻辑坐标系、旋转、34px 系统软键栏与视口扣减规则
 - 点击、`drag_mode`、系统手势方向与去重
 - 绘图 API 和电子墨水局部刷新策略
 - 声音接口及固件全局静音限制
-- 文件存储、Wi-Fi 联网与异步网络请求、常用模块、应用骨架与排错清单
-- 固件 7 个内置应用的实现参考
-- `LMC1` 容器格式、解密算法和固件接口附录
+- 文件存储、Wi-Fi 联网与异步网络请求、常用模块、`quotes` 新增接口、应用骨架与排错清单
+- 固件 8 个内置 DAP 应用的实现参考
+- DAP 包布局与固件接口附录
 
 ### 界面布局规范
 
@@ -302,10 +331,10 @@ bun run dev
 - 每个页面实例都有独立的 Lua 虚拟机、画布和虚拟文件系统；一个访问者的操作不会同步到其他访问者
 - 存档写入当前标签页自己的 IndexedDB 命名空间，刷新后保留；普通新标签页从空存档开始，“清空数据”只清当前标签页
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开
-- 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<应用ID>.zip`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
-- ZIP 保持 TF 卡安装结构（`<应用ID>/main.lua`、`manifest.json`、图标及其他静态文件），排除 `data/` 和隐藏文件，解压到 `/sdcard/apps/` 即可
+- 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<应用ID>.dap`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
+- 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
 - 应用源码和图标在构建时从仓库根目录的 `apps/` 生成；修改应用后需要重新构建或重启开发服务器
-- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input` 和应用退出
+- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4 `sys.app_info` 字段、`quotes` 空实现和应用退出
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 联网仍固定为离线模拟；没有本地文件监听和自动重载
 
@@ -324,21 +353,11 @@ bun test
 
 浏览器版使用 wasmoon 提供的 Lua 5.4 WebAssembly 运行时；最终兼容性仍以设备的 Lua 5.4.7 和真机测试为准。已提交的界面预览图、系统软键栏样式与文字基线导出约定见 [`docs/design/`](docs/design/README.md)。
 
-## 解包内置 LMC1 应用
-
-`tools/unpack_lmc.py` 可以扫描固件镜像中的 `LMC1` 块，校验并通过内置算法解密为 Lua 源码。
-
-本仓库不提交固件镜像，请使用你自己的 `lumi_ui_read_pico.bin`：
-
-```bash
-python3 tools/unpack_lmc.py /path/to/lumi_ui_read_pico.bin -o extracted_lua
-```
-
-默认会把通过校验的块输出为 `builtin_01.lua`、`builtin_02.lua` 等文件。
-
 ## 已知限制
 
-- 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自固件 1.0.2 的静态逆向和实机测试。
+- 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自对 1.0.4 固件的静态逆向和实机测试。
+- 固件只扫描 `/sdcard/apps/*.dap`；未签名外部包需开启「未知来源应用」，应用数据位于 `/sdcard/apps/data/<appId>/`。
+- `quotes` 模块提供书摘访问；`sys.app_info()` 返回 `id`、`name`、`version`、`from_sd`、`signed`、`capabilities`。
 - 固件 Lua 堆上限为 384 KiB，本地与浏览器模拟器不会复现该上限；`main.lua` 源码与编译块过大时，真机会提示“无法启动应用”。经典魔塔主文件须由 `python3 tools/build_classic_magic_tower.py` 从 `tools/magic-tower-classic/main.source.lua` 生成（约 136 KB）；完整排查案例见 `docs/lumi-lua-apps.md` 的排错清单。
 - 系统全局静音、音量等设置没有暴露给 Lua，应用只能控制自己主动调用的声音接口。
 - Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。

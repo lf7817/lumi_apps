@@ -20,6 +20,16 @@ const ICON_MIME_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
 };
+const LOCALES = ["zh-Hans-CN", "zh-Hant-TW", "en-US"] as const;
+const APP_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
+const ENTRY_NAME = "payload/main.lua";
+const I18N_NAME = "payload/i18n.json";
+const ICON_NAME = "payload/icons/read_0.png";
+const encoder = new TextEncoder();
+
+function utf8Length(value: string): number {
+  return encoder.encode(value).length;
+}
 
 function safeRelativePath(value: unknown): value is string {
   if (typeof value !== "string" || !value || value.startsWith("/")) {
@@ -31,6 +41,83 @@ function safeRelativePath(value: unknown): value is string {
   return value
     .split("/")
     .every((part) => part !== "" && part !== "." && part !== "..");
+}
+
+async function readJsonObject(
+  filePath: string,
+): Promise<{ value: Record<string, unknown> | null; error: string | null }> {
+  try {
+    const parsed: unknown = JSON.parse(await readFile(filePath, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { value: parsed as Record<string, unknown>, error: null };
+    }
+    return {
+      value: null,
+      error: `${path.basename(filePath)} must contain a JSON object`,
+    };
+  } catch (error) {
+    return {
+      value: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+function localizedName(i18n: Record<string, unknown> | null, fallback: string) {
+  if (!i18n) {
+    return fallback;
+  }
+  for (const locale of LOCALES) {
+    const value = i18n[locale];
+    if (typeof value === "string" && value) {
+      return value;
+    }
+  }
+  return fallback;
+}
+
+function sourceIcon(manifest: Record<string, unknown>): string {
+  const devices = manifest.device;
+  if (Array.isArray(devices)) {
+    for (const device of devices) {
+      if (device && typeof device === "object" && !Array.isArray(device)) {
+        const icon = (device as Record<string, unknown>).icon;
+        if (safeRelativePath(icon)) {
+          return icon;
+        }
+      }
+    }
+  }
+  return ICON_NAME;
+}
+
+function manifestErrorFor(manifest: Record<string, unknown>): string | null {
+  if (manifest.formatVersion !== 1) {
+    return "manifest.json must use formatVersion 1";
+  }
+  if (typeof manifest.appId !== "string" || !manifest.appId) {
+    return "manifest.json is missing appId";
+  }
+  if (typeof manifest.version !== "string" || !manifest.version) {
+    return "manifest.json is missing version";
+  }
+  const devices = manifest.device;
+  const matched =
+    Array.isArray(devices) &&
+    devices.some(
+      (device) =>
+        device &&
+        typeof device === "object" &&
+        !Array.isArray(device) &&
+        (device as Record<string, unknown>).series === "read" &&
+        (device as Record<string, unknown>).model === "read_0" &&
+        (device as Record<string, unknown>).edition === 1 &&
+        (device as Record<string, unknown>).icon === ICON_NAME,
+    );
+  if (!matched) {
+    return "manifest.json has no Lumi read_0 device entry";
+  }
+  return null;
 }
 
 export async function scanApps(appsDir: string): Promise<ScannedApps> {
@@ -51,42 +138,35 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
     if (
       !directory.isDirectory() ||
       directory.name.startsWith(".") ||
-      Buffer.byteLength(directory.name, "utf8") > 31
+      Buffer.byteLength(directory.name, "utf8") > 32
     ) {
       continue;
     }
     const appDir = path.join(appsDir, directory.name);
     let main: string;
     try {
-      main = await readFile(path.join(appDir, "main.lua"), "utf8");
+      main = await readFile(path.join(appDir, ENTRY_NAME), "utf8");
     } catch {
       continue;
     }
 
-    let manifest: Record<string, unknown> = {};
-    let manifestError: string | null = null;
-    try {
-      const raw = await readFile(path.join(appDir, "manifest.json"), "utf8");
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        manifest = parsed as Record<string, unknown>;
-      } else {
-        manifestError = "manifest.json must contain a JSON object";
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        manifestError =
-          error instanceof Error ? error.message : String(error);
-      }
-    }
+    const manifestResult = await readJsonObject(
+      path.join(appDir, "manifest.json"),
+    );
+    const manifest = manifestResult.value ?? {};
+    const i18nResult = await readJsonObject(path.join(appDir, I18N_NAME));
+    const manifestError =
+      manifestResult.error ??
+      manifestErrorFor(manifest) ??
+      i18nResult.error;
 
     let iconDataUrl: string | null = null;
-    const icon = manifest.icon;
+    const icon = sourceIcon(manifest);
     if (safeRelativePath(icon)) {
       const iconPath = path.resolve(appDir, icon);
       const appRoot = path.resolve(appDir);
       if (
-        iconPath === appRoot ||
+        iconPath !== appRoot &&
         iconPath.startsWith(`${appRoot}${path.sep}`)
       ) {
         try {
@@ -102,18 +182,12 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
     }
 
     const id = directory.name;
-    const name =
-      typeof manifest.name === "string" && manifest.name
-        ? manifest.name
-        : id;
+    const name = localizedName(i18nResult.value, id);
     publicApps.push({
       id,
       name,
-      author: typeof manifest.author === "string" ? manifest.author : "",
-      description:
-        typeof manifest.description === "string"
-          ? manifest.description
-          : "",
+      author: "",
+      description: "",
       hasIcon: iconDataUrl !== null,
       iconDataUrl,
       manifestError,
@@ -124,60 +198,140 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
   return { publicApps, sources };
 }
 
-async function collectAppFiles(
+function encodeJson(value: unknown): Uint8Array {
+  return encoder.encode(JSON.stringify(value));
+}
+
+async function collectExtraPayloadFiles(
   appDir: string,
-  currentDir = appDir,
-  relativeParts: string[] = [],
-  files: Array<{ path: string; relative: string }> = [],
-): Promise<Array<{ path: string; relative: string }>> {
-  const entries = await readdir(currentDir, { withFileTypes: true });
-  entries.sort((left, right) => left.name.localeCompare(right.name));
-  for (const entry of entries) {
-    if (entry.name.startsWith(".")) {
-      continue;
-    }
-    if (relativeParts.length === 0 && entry.name === "data") {
-      continue;
-    }
-    const entryPath = path.join(currentDir, entry.name);
-    const parts = [...relativeParts, entry.name];
-    if (entry.isDirectory()) {
-      await collectAppFiles(appDir, entryPath, parts, files);
-    } else if (entry.isFile()) {
-      files.push({ path: entryPath, relative: parts.join("/") });
+  reserved: Set<string>,
+): Promise<ZipEntry[]> {
+  const files: ZipEntry[] = [];
+  async function walk(currentDir: string, relativeParts: string[]) {
+    const entries = await readdir(currentDir, { withFileTypes: true });
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+    for (const entry of entries) {
+      if (entry.name.startsWith(".")) {
+        continue;
+      }
+      const entryPath = path.join(currentDir, entry.name);
+      const parts = [...relativeParts, entry.name];
+      if (entry.isDirectory()) {
+        await walk(entryPath, parts);
+      } else if (entry.isFile()) {
+        const name = parts.join("/");
+        if (!reserved.has(name)) {
+          files.push({ name, data: await readFile(entryPath) });
+        }
+      }
     }
   }
+  await walk(path.join(appDir, "payload"), ["payload"]);
   return files;
 }
 
-export async function buildAppArchive(
+export async function buildDapArchive(
   appsDir: string,
-  appId: string,
+  appDirName: string,
 ): Promise<Uint8Array | null> {
-  if (!safeRelativePath(appId) || appId.includes("/")) {
+  if (!safeRelativePath(appDirName) || appDirName.includes("/")) {
     return null;
   }
-  const appDir = path.join(appsDir, appId);
-  try {
-    await readFile(path.join(appDir, "main.lua"));
-  } catch {
+  const appDir = path.join(appsDir, appDirName);
+  const manifestResult = await readJsonObject(
+    path.join(appDir, "manifest.json"),
+  );
+  const i18nResult = await readJsonObject(path.join(appDir, I18N_NAME));
+  const manifest = manifestResult.value;
+  const i18n = i18nResult.value;
+  if (!manifest || !i18n || manifestErrorFor(manifest)) {
     return null;
   }
 
-  const entries: ZipEntry[] = [];
-  try {
-    const files = await collectAppFiles(appDir);
-    files.sort((left, right) =>
-      left.relative.localeCompare(right.relative),
-    );
-    for (const file of files) {
-      entries.push({
-        name: `${appId}/${file.relative}`,
-        data: await readFile(file.path),
-      });
+  const appId = manifest.appId;
+  const version = manifest.version;
+  if (
+    typeof appId !== "string" ||
+    !APP_ID_PATTERN.test(appId) ||
+    utf8Length(appId) > 32 ||
+    typeof version !== "string" ||
+    !version ||
+    utf8Length(version) > 31
+  ) {
+    return null;
+  }
+  const localized: Record<string, string> = {};
+  for (const locale of LOCALES) {
+    const value = i18n[locale];
+    if (typeof value !== "string" || !value) {
+      return null;
     }
+    if (utf8Length(value) > 63) {
+      return null;
+    }
+    localized[locale] = value;
+  }
+  const rawCapabilities = manifest.capabilities;
+  if (rawCapabilities !== undefined && !Array.isArray(rawCapabilities)) {
+    return null;
+  }
+  if ((rawCapabilities ?? []).length > 12) {
+    return null;
+  }
+  const capabilities: string[] = [];
+  for (const value of rawCapabilities ?? []) {
+    if (
+      typeof value !== "string" ||
+      !value ||
+      utf8Length(value) > 31
+    ) {
+      return null;
+    }
+    capabilities.push(value);
+  }
+
+  let main: Uint8Array;
+  let icon: Uint8Array;
+  try {
+    [main, icon] = await Promise.all([
+      readFile(path.join(appDir, ENTRY_NAME)),
+      readFile(path.join(appDir, ICON_NAME)),
+    ]);
   } catch {
     return null;
   }
-  return entries.length > 0 ? createZip(entries) : null;
+  if (main.length === 0) {
+    return null;
+  }
+
+  const outputManifest = {
+    formatVersion: 1,
+    appId,
+    version,
+    device: [
+      {
+        series: "read",
+        model: "read_0",
+        edition: 1,
+        icon: "payload/icons/read_0.png",
+      },
+    ],
+    capabilities,
+  };
+  const entries: ZipEntry[] = [
+    { name: "manifest.json", data: encodeJson(outputManifest) },
+    { name: "payload/i18n.json", data: encodeJson(localized) },
+    { name: "payload/icons/read_0.png", data: icon },
+    { name: "payload/main.lua", data: main },
+  ];
+  entries.push(
+    ...(await collectExtraPayloadFiles(
+      appDir,
+      new Set(["payload/i18n.json", "payload/icons/read_0.png", ENTRY_NAME]),
+    )),
+  );
+  if (entries[0]!.data.length > 1024 || entries[1]!.data.length > 1024) {
+    return null;
+  }
+  return createZip(entries);
 }

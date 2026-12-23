@@ -30,6 +30,7 @@ interface PreparedEntry {
   name: Uint8Array;
   data: Uint8Array;
   crc: number;
+  flags: number;
   localOffset: number;
 }
 
@@ -47,6 +48,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
       name,
       data: entry.data,
       crc: crc32(entry.data),
+      flags: name.some((byte) => byte >= 0x80) ? UTF8_FLAG : 0,
       localOffset: 0,
     } satisfies PreparedEntry;
   });
@@ -78,7 +80,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
     entry.localOffset = offset;
     writeU32(0x04034b50);
     writeU16(20);
-    writeU16(UTF8_FLAG);
+    writeU16(entry.flags);
     writeU16(0);
     writeU16(DOS_TIME);
     writeU16(DOS_DATE);
@@ -96,7 +98,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
     writeU32(0x02014b50);
     writeU16(20);
     writeU16(20);
-    writeU16(UTF8_FLAG);
+    writeU16(entry.flags);
     writeU16(0);
     writeU16(DOS_TIME);
     writeU16(DOS_DATE);

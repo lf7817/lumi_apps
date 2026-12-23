@@ -1,6 +1,16 @@
 {
-  "name": "2048",
-  "author": "lf7817",
-  "description": "支持 3×3/4×4/5×5 棋盘，滑动合并、计时、撤销、记录与自动存档。",
-  "icon": "icon.png"
+  "formatVersion": 1,
+  "appId": "2048",
+  "version": "1.0.0",
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "payload/icons/read_0.png"
+    }
+  ],
+  "capabilities": [
+    "STORAGE.FILES"
+  ]
 }
