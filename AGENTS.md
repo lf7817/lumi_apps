@@ -2,13 +2,13 @@
 
 ## Project
 
-`lumi_apps` is a collection of third-party Lua applications for the Lumi for Pico e-ink device. Target firmware 1.0.4 only. Do not keep compatibility with the 1.0.2 directory layout, manifest schema, or LMC1 packaging.
+`lumi_apps` is a collection of third-party Lua applications for the Lumi for Pico e-ink device. Target firmware 1.0.4 and newer (verified on 1.0.4 and 1.0.5; Lua and DAP APIs are unchanged in 1.0.5). Do not keep compatibility with the 1.0.2 directory layout, manifest schema, or LMC1 packaging.
 
 ## Repository Layout
 
 - `apps/<app-id>/`: One standalone DAP-layout source directory per app (`manifest.json`, `payload/main.lua`, `payload/i18n.json`, `payload/icons/read_0.png`, optional extra files under `payload/`).
 - `apps/2048/`: Reference application.
-- `docs/lumi-lua-apps.md`: 1.0.4 platform and API guide.
+- `docs/lumi-lua-apps.md`: 1.0.4+ platform and API guide.
 - `tools/build_dap.py`: Builds `/sdcard/apps/*.dap` packages from `apps/<app-id>/`.
 - `lumi_ui_read_pico.bin`: Local firmware dump; ignored by Git and must not be committed.
 
@@ -28,7 +28,7 @@
 
 ## Platform Constraints
 
-- Target firmware: 1.0.4, Lua 5.4.7, 684×1216 panel (landscape 1216×684); with system keys visible, `gfx.size()` is 684×1182 portrait / 1182×684 landscape, and 684×1216 / 1216×684 when keys are hidden.
+- Target firmware: 1.0.4+ (verified on 1.0.4 / 1.0.5), Lua 5.4.7, 684×1216 panel (landscape 1216×684); with system keys visible, `gfx.size()` is 684×1182 portrait / 1182×684 landscape, and 684×1216 / 1216×684 when keys are hidden.
 - Firmware scans `/sdcard/apps/*.dap` only. External DAPs are marked `from_sd = true, signed = false` and require enabling「设置 → 未知来源应用」before launch.
 - App-relative file paths resolve under `/sdcard/apps/data/<appId>/`.
 - Use `gfx.size()` for every layout calculation; never hard-code orientation.
@@ -37,7 +37,7 @@
 - Keep reliable on-screen controls for essential actions. System swipe callbacks have real-device quirks: `on_swipe(dir)` is reversed relative to finger direction (`dir < 0` moves right), and raw `on_touch` may duplicate a system swipe. Debounce mixed gesture paths (~120 ms).
 - Firmware global sound/mute settings are not exposed to Lua. An in-app sound switch can only gate the app's own sound calls; do not claim it controls system audio.
 - If enabling `sys.drag_mode(true)`, always restore `sys.drag_mode(false)` in `on_exit()`.
-- `sys.app_info()` on 1.0.4 returns `id`, `name`, `version`, `from_sd`, `signed`, and `capabilities`; do not rely on `author` or `description`.
+- `sys.app_info()` on 1.0.4+ returns `id`, `name`, `version`, `from_sd`, `signed`, and `capabilities`; do not rely on `author` or `description`.
 
 ## Verification
 

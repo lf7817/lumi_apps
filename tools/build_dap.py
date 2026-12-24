@@ -286,7 +286,7 @@ def output_path_for(app_id: str, output: Path | None) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build Lumi 1.0.4 DAP application packages."
+        description="Build Lumi 1.0.4+ DAP application packages."
     )
     parser.add_argument(
         "input",

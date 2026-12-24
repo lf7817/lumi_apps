@@ -2,7 +2,9 @@
 
 面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。
 
-`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子** 和 **魔塔·经典**，后续新增应用会继续放在 `apps/` 下。项目以固件 1.0.4 为唯一目标，应用以 `.dap` 包安装。
+`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子** 和 **魔塔·经典**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
+
+> **固件兼容范围：** 本仓库的 `.dap` 应用与开发指引适配固件 1.0.4 及以上版本。1.0.5 未改动 Lua 运行时、Lua API、DAP 格式和内置 8 个应用，按 1.0.4 规范打包的 `.dap` 可直接在 1.0.5 上使用；不兼容 1.0.2 及更早版本。
 
 > **免责声明**
 >
@@ -60,7 +62,7 @@ lumi_apps/
       README.md           # 预览图与导出约定
       2048/               # 2048 界面预览图
       sokoban/            # 推箱子界面预览图
-    lumi-lua-apps.md      # Lumi 1.0.4 Lua 应用开发指引
+    lumi-lua-apps.md      # Lumi 1.0.4+ Lua 应用开发指引
   tools/
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
     simulator_web/        # Bun + TypeScript 静态网页模拟器
@@ -69,17 +71,17 @@ lumi_apps/
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 payload/main.lua
     magic-tower-classic/                 # 经典魔塔可读源文件（main.source.lua）
     lua_minify.py         # Lua 压缩与局部变量短名化的公共实现
-    build_dap.py          # 生成 Lumi 1.0.4 DAP 应用包
+    build_dap.py          # 生成 Lumi 1.0.4+ DAP 应用包
 ```
 
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/`](apps/) | 应用集合；每个子目录是一个 Lua 应用，目录名即应用 ID |
-| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：1.0.4 DAP、接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网等 |
+| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：1.0.4+ DAP、接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网等 |
 | [`tools/simulator_web/`](tools/simulator_web/) | 可在浏览器和静态托管平台运行的 TypeScript 模拟器；Lua 5.4 WASM 运行在 Web Worker 中，每个标签页使用独立会话 |
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
 | [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 136 KB 的 `apps/magic-tower-classic/payload/main.lua` |
-| [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<应用ID>/` 生成 1.0.4 使用的 `.dap` ZIP 包 |
+| [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<应用ID>/` 生成 1.0.4+ 使用的 `.dap` ZIP 包 |
 
 ## 应用说明：2048
 
@@ -107,7 +109,7 @@ lumi_apps/
 ### 安装
 
 1. 使用 FAT32 或 exFAT 格式化的 microSD 卡。
-2. 生成 1.0.4 DAP：
+2. 生成 DAP（适配 1.0.4+）：
 
 ```bash
 python3 tools/build_dap.py apps/2048 -o dist/2048.dap
@@ -170,7 +172,7 @@ python3 tools/build_dap.py apps/2048 -o dist/2048.dap
 ### 安装
 
 1. 使用 FAT32 或 exFAT 格式化的 microSD 卡。
-2. 生成 1.0.4 DAP：
+2. 生成 DAP（适配 1.0.4+）：
 
 ```bash
 python3 tools/build_dap.py apps/sokoban -o dist/sokoban.dap
@@ -238,7 +240,7 @@ python3 tools/build_dap.py apps/sokoban -o dist/sokoban.dap
 
 ### 安装
 
-1. 生成 1.0.4 DAP：
+1. 生成 DAP（适配 1.0.4+）：
 
 ```bash
 python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.dap
@@ -300,7 +302,7 @@ python3 tools/build_dap.py apps/myapp -o dist/myapp.dap
 
 然后把 `.dap` 直接复制到 `/sdcard/apps/`，并在「设置 → 未知来源应用」中开启外部应用。完整开发指引见 [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md)，内容涵盖：
 
-- 1.0.4 DAP 扫描规则、manifest/i18n、签名状态、数据目录与图标规格
+- 1.0.4+ DAP 扫描规则、manifest/i18n、签名状态、数据目录与图标规格
 - 生命周期回调和软键
 - 684×1216 / 1216×684 真机像素布局规范、逻辑坐标系、旋转、34px 系统软键栏与视口扣减规则
 - 点击、`drag_mode`、系统手势方向与去重
@@ -337,7 +339,7 @@ bun run dev
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<应用ID>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
-- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4 `sys.app_info` 字段、`quotes` 空实现和应用退出
+- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4+ `sys.app_info` 字段、`quotes` 空实现和应用退出
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 联网仍固定为离线模拟；没有本地文件监听和自动重载
 
@@ -358,7 +360,7 @@ bun test
 
 ## 已知限制
 
-- 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自对 1.0.4 固件的静态逆向和实机测试。
+- 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自对 1.0.4 / 1.0.5 固件的静态逆向和实机测试，两者 Lua 与 DAP 接口保持一致。
 - 固件只扫描 `/sdcard/apps/*.dap`；未签名外部包需开启「未知来源应用」，应用数据位于 `/sdcard/apps/data/<appId>/`。
 - `quotes` 模块提供书摘访问；`sys.app_info()` 返回 `id`、`name`、`version`、`from_sd`、`signed`、`capabilities`。
 - 固件 Lua 堆上限为 384 KiB，本地与浏览器模拟器不会复现该上限；`main.lua` 源码与编译块过大时，真机会提示“无法启动应用”。经典魔塔主文件须由 `python3 tools/build_classic_magic_tower.py` 从 `tools/magic-tower-classic/main.source.lua` 生成（约 136 KB）；完整排查案例见 `docs/lumi-lua-apps.md` 的排错清单。

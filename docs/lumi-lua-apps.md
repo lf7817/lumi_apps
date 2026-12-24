@@ -1,6 +1,6 @@
 # lumi_apps — Lumi for Pico Lua 应用开发指引
 
-`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南以固件 1.0.4 为唯一目标，基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/sokoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
+`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/sokoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
 
 当前 `lumi_apps` 集合包含 `2048`、`推箱子` 和 `魔塔·经典` 三个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
 
@@ -17,12 +17,14 @@
 适用于：
 
 - 小纸 Pico / Lumi（ESP32-S3，684×1216 电子墨水屏，横屏 1216×684）
-- 固件 1.0.4，内置 Lua 5.4.7
+- 固件 1.0.4 及以上（1.0.4 / 1.0.5 已验证，Lua 与 DAP 接口保持一致），内置 Lua 5.4.7
 - 在 TF 卡 `/sdcard/apps/` 下运行的第三方 `.dap` 应用包
 
 > 固件未公开正式的第三方 Lua SDK，下文接口来自运行时注册表的逆向结果。升级固件后请重新做真机验证，并在关键路径上使用 `pcall` 或能力判断。
 >
 > **1.0.4 必须注意：**固件改为扫描 `/sdcard/apps/*.dap`，不再识别 `/sdcard/apps/<应用ID>/main.lua` 目录式应用。应用名称、版本、图标和入口由 DAP 内的 `manifest.json` 与 `payload/i18n.json` 提供；未签名的外部 DAP 还需要在「设置 → 未知来源应用」中开启后才能启动。
+>
+> **1.0.4+ 兼容说明：**1.0.5 未改动 Lua 5.4 运行时、Lua API 注册表、DAP 扫描/解析逻辑和内置 8 个应用，按 1.0.4 规范打包的 `.dap`、以及本仓库的 2048 / 推箱子 / 魔塔·经典均可直接在 1.0.5 上使用。下文接口以 1.0.4 逆向结果为基线，适用于 1.0.4 及以上版本；不要精确判断 `sys.os_version() == "1.0.4"`，应使用能力判断或 `sys.api_version()`。不兼容 1.0.2 及更早版本。
 
 ## 目录
 
@@ -70,7 +72,7 @@ lumi_apps/
   tools/
     simulator_runtime.lua
     simulator_web/           # Bun + TypeScript 静态网页模拟器
-    build_dap.py             # 生成 Lumi 1.0.4 DAP 应用包
+    build_dap.py             # 生成 Lumi 1.0.4+ DAP 应用包
 ```
 
 新增应用时在 `apps/` 下建立新的应用目录，例如 `apps/calculator/`、`apps/notes/`。
@@ -182,7 +184,7 @@ bun run dev
 
 ### 应用扫描规则
 
-- 1.0.4 扫描 `/sdcard/apps/` 下的普通文件，只接受小写 `.dap` 后缀；文件应直接位于该目录，不再解压到子目录。
+- 1.0.4 及以上版本扫描 `/sdcard/apps/` 下的普通文件，只接受小写 `.dap` 后缀；文件应直接位于该目录，不再解压到子目录。
 - DAP 是 ZIP 容器，默认入口为 `payload/main.lua`，manifest 为 `manifest.json`，本地化名称为 `payload/i18n.json`。
 - 应用标识来自 DAP manifest 的 `appId`，不是 `.dap` 文件名；长度 1–32 字节，只允许小写字母、数字、`.`、`_`、`-`。
 - 最多 32 个应用槽位（含内置 8 个），外部 DAP 按 `appId` 去重。
@@ -194,11 +196,13 @@ bun run dev
 ### 明文源码、DAP 与内置应用
 
 - 外部 DAP 内的 `payload/main.lua` 使用明文 Lua。
-- 1.0.4 固件内置 8 个应用，全部以 DAP ZIP 形式内嵌；启动时直接读取其中的 `manifest.json`、`i18n.json` 与入口脚本。
+- 1.0.4 及以上固件内置 8 个应用（1.0.5 中内容不变），全部以 DAP ZIP 形式内嵌；启动时直接读取其中的 `manifest.json`、`i18n.json` 与入口脚本。
 - 固件把内部包标记为 `from_sd = false, signed = true`；从 `/sdcard/apps/` 扫描到的包标记为 `from_sd = true, signed = false`，所以首次启动外部 DAP 需开启「设置 → 未知来源应用」。
 - DAP ZIP 中没有签名成员或包尾签名区，SD 扫描和 manifest 解析也不读取第三方签名材料；外部应用需要开启未知来源开关。
 
-### 关键固件位置（1.0.4）
+### 关键固件位置（1.0.4 基线）
+
+> 下表地址来自 1.0.4 镜像。1.0.5 中 Lua 运行时、应用扫描/DAP 解析相关代码整体平移 `+0x6C`（例如 DAP manifest/i18n 解析从 `0x420e92b0` 变为 `0x420e931c`），接口逻辑未变。
 
 | 内容 | 地址/字符串 |
 | --- | --- |
@@ -232,7 +236,7 @@ apps/
       ...            # 可选的其他包内资源
 ```
 
-`manifest.json` 使用 1.0.4 DAP schema，`device[].icon` 固定写 `payload/icons/read_0.png`。打包器直接读取该目录并生成 ZIP。
+`manifest.json` 使用 1.0.4+ DAP schema，`device[].icon` 固定写 `payload/icons/read_0.png`。打包器直接读取该目录并生成 ZIP。
 
 ```json
 {
@@ -348,7 +352,7 @@ sys.keys("撤销", "退出")
 - 横屏时系统栏位于右侧，`0` 显示在上方、`2` 显示在下方；若界面约定“返回永远在物理左侧”，需要按 `W > H` 交换参数与 `on_key` 分支。
 - 传 `nil` 可以清掉对应标签。
 - 中部“首页”由系统处理。
-- 标签不会根据应用状态自动更新；如果状态变化后文案要变，应在 `on_draw()` 或每个事件末尾调用 `update_keys()`。1.0.4 的 8 个内置应用都采用包装回调的方式在事件后刷新标签。
+- 标签不会根据应用状态自动更新；如果状态变化后文案要变，应在 `on_draw()` 或每个事件末尾调用 `update_keys()`。1.0.4+ 的 8 个内置应用都采用包装回调的方式在事件后刷新标签。
 
 ---
 
@@ -778,7 +782,7 @@ sys.beep(1800, 120)
 
 ### `fs` 文件接口
 
-1.0.4 中相对路径位于当前应用的数据目录 `/sdcard/apps/data/<appId>/`。例如 `appId = "2048"` 时，`fs.write("save.json", raw)` 写入 `/sdcard/apps/data/2048/save.json`。
+1.0.4 及以上版本中相对路径位于当前应用的数据目录 `/sdcard/apps/data/<appId>/`。例如 `appId = "2048"` 时，`fs.write("save.json", raw)` 写入 `/sdcard/apps/data/2048/save.json`。
 
 ```lua
 local raw = fs.read("save.json")
@@ -835,7 +839,7 @@ kv.set("server", server)
 | `library` | `count/current/get/list`、`hash`、`find_by_file`、`import_book` | 书架数据，KOReader 同步示例使用 |
 | `reader` | `get_progress`、`set_progress`、`open`、`bookmarks` | 阅读进度与打开书籍 |
 | `lock` | `status`、`set_image`、`capture`、`set_overlay`、`clear` | 锁屏功能，像素画板用到 `lock.capture` |
-| `quotes` | `count`、`list`、`delete`、`open` | 1.0.4 书摘列表、删除和打开原书 |
+| `quotes` | `count`、`list`、`delete`、`open` | 1.0.4+ 书摘列表、删除和打开原书 |
 
 写普通小游戏通常只需要 `gfx`、`sys`、`fs`、`json`、`math`、`table`、`string`、`utf8`。不要把标准 `io`、`os` 或 C 扩展当作可用能力。
 
@@ -1354,7 +1358,7 @@ tools/check_classic_magic_tower_runtime.lua
 
 ## 12. 固件内置应用参考
 
-1.0.4 固件自带以下 8 个 DAP 应用，它们不属于 `lumi_apps`，但可作为学习 DAP manifest、capabilities 和平台接口用法的参考。内置包在扫描时标记为 `from_sd = false, signed = true`。
+1.0.4 及以上固件自带以下 8 个 DAP 应用（1.0.5 中内容不变），它们不属于 `lumi_apps`，但可作为学习 DAP manifest、capabilities 和平台接口用法的参考。内置包在扫描时标记为 `from_sd = false, signed = true`。
 
 | 应用 | 主要接口/做法 | 可借鉴点 |
 | --- | --- | --- |
@@ -1414,8 +1418,8 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 
 | 现象 | 常见原因 | 处理 |
 | --- | --- | --- |
-| 1.0.4 应用列表看不到应用 | 仍在用旧目录 `/sdcard/apps/<id>/main.lua`，或用了解压后的 DAP 目录 | 直接放 `/sdcard/apps/<名称>.dap`；用 `tools/build_dap.py` 生成 DAP，不要解压 |
-| 能看到 DAP 但提示“应用来源未知/未经官方签名” | 外部 DAP 在 1.0.4 中固定标记为 `signed = false` | 打开「设置 → 未知来源应用」后重试；仅运行可信来源的包 |
+| 1.0.4+ 应用列表看不到应用 | 仍在用旧目录 `/sdcard/apps/<id>/main.lua`，或用了解压后的 DAP 目录 | 直接放 `/sdcard/apps/<名称>.dap`；用 `tools/build_dap.py` 生成 DAP，不要解压 |
+| 能看到 DAP 但提示“应用来源未知/未经官方签名” | 外部 DAP 在 1.0.4+ 中固定标记为 `signed = false` | 打开「设置 → 未知来源应用」后重试；仅运行可信来源的包 |
 | DAP 能被扫描但启动失败或名称/图标不对 | `manifest.json` 字段不符合 DAP schema，缺少 `payload/i18n.json` 或入口，`appId` / capabilities 超长 | 核对 `formatVersion=1`、`device`、`payload/main.lua` 和 1024 字节元数据限制 |
 | 点开应用提示“无法启动应用” | `main.lua` 源码/编译块与运行时状态超过固件 384 KiB Lua 堆上限（常见于把数百层地图或大表直接内联） | 压缩大块数据并按需解压、压缩主文件并限制撤销/缓存上限 |
 | 启动后白屏/黑屏 | `on_draw` 没绘制、没 flush，或脚本抛错 | 查固件日志/串口；先做最小 `on_draw` |
@@ -1453,7 +1457,7 @@ DAP 的包布局、manifest 和 i18n 字段见第 3 节。运行权限与限制�
 
 ### 固件里确认注册的核心接口
 
-以下名称来自 1.0.4 的 Lua 注册表；实际参数和返回值仍应以内置应用用法和实机测试为准。
+以下名称来自 1.0.4 / 1.0.5 的 Lua 注册表（1.0.5 与 1.0.4 接口一致）；实际参数和返回值仍应以内置应用用法和实机测试为准。
 
 #### `sys`
 
@@ -1500,10 +1504,10 @@ quotes: count, list, delete, open
 #### `sys.app_info()` 字段
 
 ```text
-1.0.4: id, name, version, from_sd, signed, capabilities
+1.0.4+: id, name, version, from_sd, signed, capabilities
 ```
 
-`capabilities` 是字符串数组；`signed` 和 `from_sd` 是布尔值。1.0.4 不提供 `author` 与 `description`。
+`capabilities` 是字符串数组；`signed` 和 `from_sd` 是布尔值。1.0.4+ 不提供 `author` 与 `description`。
 
 #### Wi-Fi 与网络接口签名
 
@@ -1514,7 +1518,7 @@ quotes: count, list, delete, open
 - `net.busy()` → boolean；`net.active()` → number；`net.cancel([req_id])` → 无返回值
 - `net.request` 提交前会自动触发 `wifi_ensure`；尚未连接时立即返回 `nil, "no_wifi"`，不会入队或自动重试
 
-### 关键固件地址（1.0.4）
+### 关键固件地址（1.0.4 基线）
 
 - `/sdcard/apps`：`0x3c24e818`
 - `.dap`：`0x3c24e828`
@@ -1529,5 +1533,5 @@ quotes: count, list, delete, open
 - `quotes` 注册表：`0x3c282854`
 - `sys.app_info`：`0x420dfcc0`
 
-> 地址和内部行为只适用于本次逆向的对应固件镜像；后续固件升级后应重新核对。
+> 地址来自 1.0.4 镜像；1.0.5 的对应代码整体平移 `+0x6C`（Lua 运行时与 DAP 解析逻辑保持一致）。后续固件升级后仍应重新核对。
 
