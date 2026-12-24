@@ -26,12 +26,25 @@
 - When app behavior, controls, layout, or documented APIs change, update `README.md` and `docs/lumi-lua-apps.md` in the same change.
 - Do not commit firmware images, extracted built-in Lua sources, runtime app data, `.DS_Store`, or local editor/extension artifacts.
 
+## Save and Persistence Rules
+
+- Persist only small app state through app-relative `fs` + `json` (or `kv` for small settings); never use `io`/`os` or assume native extensions.
+- Version every save schema with an integer `version`. Keep records sparse and store only fields needed to restore progress; never save framebuffers, static map packs, or unsolved transient data.
+- Use one canonical save path (`save_now` / `persist`) with a dirty flag. Before writing, sync the active board/level state into its record. When switching levels or screens, sync the old level first, then write the old state and new selection together in one save.
+- Ordinary edits (moves, undo, toggles not needing immediate persistence) only call `mark_dirty()`: set `save_dirty_at` once on the clean→dirty transition and increment a counter. Flush after 20 dirty operations or 30 seconds since the first unsaved change on the next operation. Flush immediately (once per logical action) on win/complete, restart, level/series/selection change, closing first-run help, and explicit checkpoints.
+- Treat `fs.write` as failed if `pcall` errors, it returns `false`, or it returns `nil, err`. On any `json.encode` or `fs.write` failure, keep the save dirty (and timestamp) for retry on the next operation or exit. Never clear the dirty flag before a verified write.
+- `on_exit()` and `leave_app()` must only write when dirty, so exit never double-writes. Do not call save from pure draw/init/wake paths.
+- Load defensively: `pcall(fs.read)`, ignore missing/empty files, `pcall(json.decode)`, verify schema version and field types/ranges. Invalid per-level residual state falls back to a fresh level without discarding valid best records; corrupt top-level data or unknown versions fall back to defaults.
+- Avoid save-time Lua heap spikes: reuse normalized record tables through a shallow key map instead of deep-copying every record on each save; keep test coverage at full-progress save size.
+
 ## Platform Constraints
 
 - Target firmware: 1.0.4+ (verified on 1.0.4 / 1.0.5), Lua 5.4.7, 684×1216 panel (landscape 1216×684); with system keys visible, `gfx.size()` is 684×1182 portrait / 1182×684 landscape, and 684×1216 / 1216×684 when keys are hidden.
 - Firmware scans `/sdcard/apps/*.dap` only. External DAPs are marked `from_sd = true, signed = false` and require enabling「设置 → 未知来源应用」before launch.
 - App-relative file paths resolve under `/sdcard/apps/data/<appId>/`.
 - Use `gfx.size()` for every layout calculation; never hard-code orientation.
+- Firmware `gfx` drawing APIs validate numeric arguments with `luaL_checkinteger`: coordinates, sizes, radii, stroke widths, font sizes, alignments, `max_width`, and flush rectangles must be integers. Round computed values before calling `gfx`; simulators accepting floats is not real-device compatibility.
+- Firmware Lua heap is limited to 384 KiB. Do not expand large embedded datasets or create tables of thousands of temporary strings at startup; decode data on demand, keep undo/cache bounds small, and treat the browser/host Lua heap as an approximation that does not enforce the device limit.
 - Prefer `gfx`, `sys`, `fs`, and `json`. Do not assume standard `io`/`os` or native extensions are available.
 - E-ink UI should redraw into the framebuffer and flush only changed rectangles where possible. Use `"page"` for large changes and periodic `"full"` refresh to clear ghosting.
 - Keep reliable on-screen controls for essential actions. System swipe callbacks have real-device quirks: `on_swipe(dir)` is reversed relative to finger direction (`dir < 0` moves right), and raw `on_touch` may duplicate a system swipe. Debounce mixed gesture paths (~120 ms).
@@ -45,4 +58,7 @@
 - Validate `manifest.json` and `payload/i18n.json` as UTF-8 JSON and verify `payload/icons/read_0.png` exists.
 - Run `python3 tools/build_dap.py apps/<app-id> -o /tmp/<app-id>.dap` and verify the ZIP contains `manifest.json`, `payload/i18n.json`, `payload/icons/read_0.png`, and `payload/main.lua`.
 - For any new or modified layout, test `684×1182` / `1182×684` (keys visible) and `684×1216` / `1216×684` (keys hidden) bounds and touch targets with a mock `gfx`/`sys`/`fs`/`json` environment, and confirm the app uses direct real-pixel values with no design-canvas scaling.
+- Mock `gfx` must reject non-integer numeric arguments (`value ~= math.floor(value)`) so real-device `luaL_checkinteger` failures are caught before deployment; verify all primitives, text, and fast flush rectangles.
+- For large embedded data, long campaigns, or large saves, test startup and full-progress memory/peak allocation behavior; decode on demand instead of expanding whole packs during script load, and avoid deep-copying all progress records per save.
+- For any app with persistence, test: 20-operation/30-second throttling, immediate checkpoint saves without duplicates, write failure modes (`false`, `nil + err`, thrown error) with retry, reload/round-trip restore, corrupt or unknown-version fallback, full-progress save memory/size, and single-write `on_exit`/`leave_app` behavior. Run an actual JSON save/restore cycle through `tools/simulator_runtime.lua` or the browser simulator when the app is changed.
 - Keep 2048 behavior intact unless the task explicitly changes it.

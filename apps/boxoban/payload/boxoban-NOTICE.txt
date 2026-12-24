@@ -1,0 +1,20 @@
+Boxoban level data
+==================
+
+This application embeds 360 levels selected from the Boxoban dataset:
+https://github.com/google-deepmind/boxoban-levels
+
+The selected maps are redistributed without changing their cell layout.
+They are reordered into 12 volumes, run-length encoded for packaging, and
+paired with reference solutions generated for this application.
+
+Dataset citation:
+
+Arthur Guez, Mehdi Mirza, Karol Gregor, Rishabh Kabra, Sebastien Racaniere,
+Theophane Weber, David Raposo, Adam Santoro, Laurent Orseau, Tom Eccles,
+Greg Wayne, David Silver, Timothy Lillicrap, and Victor Valdes.
+"An investigation of Model-free planning: boxoban levels" (2018).
+https://github.com/google-deepmind/boxoban-levels
+
+The Boxoban dataset is distributed under the Apache License, Version 2.0.
+See boxoban-LICENSE.txt in this payload for the full license text.

@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "appId": "boxoban",
+  "version": "1.0.0",
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "payload/icons/read_0.png"
+    }
+  ],
+  "capabilities": [
+    "STORAGE.FILES"
+  ]
+}

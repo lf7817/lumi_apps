@@ -1,8 +1,8 @@
 # lumi_apps — Lumi for Pico Lua 应用开发指引
 
-`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/sokoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
+`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/sokoban/`、`apps/boxoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
 
-当前 `lumi_apps` 集合包含 `2048`、`推箱子` 和 `魔塔·经典` 三个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
+当前 `lumi_apps` 集合包含 `2048`、`推箱子`、`箱庭推箱子` 和 `魔塔·经典` 四个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
 
 > **免责声明**
 >
@@ -24,7 +24,7 @@
 >
 > **1.0.4 必须注意：**固件改为扫描 `/sdcard/apps/*.dap`，不再识别 `/sdcard/apps/<应用ID>/main.lua` 目录式应用。应用名称、版本、图标和入口由 DAP 内的 `manifest.json` 与 `payload/i18n.json` 提供；未签名的外部 DAP 还需要在「设置 → 未知来源应用」中开启后才能启动。
 >
-> **1.0.4+ 兼容说明：**1.0.5 未改动 Lua 5.4 运行时、Lua API 注册表、DAP 扫描/解析逻辑和内置 8 个应用，按 1.0.4 规范打包的 `.dap`、以及本仓库的 2048 / 推箱子 / 魔塔·经典均可直接在 1.0.5 上使用。下文接口以 1.0.4 逆向结果为基线，适用于 1.0.4 及以上版本；不要精确判断 `sys.os_version() == "1.0.4"`，应使用能力判断或 `sys.api_version()`。不兼容 1.0.2 及更早版本。
+> **1.0.4+ 兼容说明：**1.0.5 未改动 Lua 5.4 运行时、Lua API 注册表、DAP 扫描/解析逻辑和内置 8 个应用，按 1.0.4 规范打包的 `.dap`、以及本仓库的 2048 / 推箱子 / 箱庭推箱子 / 魔塔·经典均可直接在 1.0.5 上使用。下文接口以 1.0.4 逆向结果为基线，适用于 1.0.4 及以上版本；不要精确判断 `sys.os_version() == "1.0.4"`，应使用能力判断或 `sys.api_version()`。不兼容 1.0.2 及更早版本。
 
 ## 目录
 
@@ -67,6 +67,14 @@ lumi_apps/
         main.lua
         i18n.json
         icons/read_0.png
+    boxoban/                 # Boxoban 数据 12 卷 360 关推箱子
+      manifest.json
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
+        boxoban-LICENSE.txt
+        boxoban-NOTICE.txt
   docs/
     lumi-lua-apps.md
   tools/
@@ -606,6 +614,8 @@ gfx.text(x, y, "文本", 28, true, G.INK, 0, max_width)
 | `gfx.text_w(text, size, bold)` | 返回文字宽度，用于防溢出 |
 | `gfx.flush(mode, x, y, w, h)` | 刷新帧缓冲或指定区域 |
 
+固件的 `gfx` 绘制接口通过 `luaL_checkinteger` 读取坐标、宽高、半径、线宽、字号、对齐和 `max_width`，传入小数会直接抛 `number has no integer representation`。由 `/`、`* 0.xx` 等计算出的几何值应在调用前取整；箱庭推箱子在 `gfx` 外层包了一层统一取整的绘制适配，避免漏掉某个填充或线段。
+
 固件里还注册了 `gfx.text_lines`、`gfx.measure_lines`、`gfx.image`、`gfx.qr`、`gfx.du`、`gfx.du_end`。普通应用优先使用上面的基础接口；其中 `gfx.du` / `gfx.du_end` 被内置像素画板用于连续单色格的直接增量更新，见下文。
 
 ### `gfx.text` 参数
@@ -806,13 +816,44 @@ fs.remove(path)
 fs.list(path)
 ```
 
-保存建议：
+### 保存与恢复规则（项目强制）
 
-- 存档保持小而简单，只存必要字段；不要保存整个帧缓冲。
-- 频繁操作（移动、撤销等）只标记待保存，累计 20 次改动或超过 30 秒后写盘；新局、胜负结算、切页、切关、切系列、设置变更与退出等关键节点立即写入，写盘成功后再清除脏标记。
-- 读取后校验类型和范围；错误/损坏存档应回退到新游戏。
-- 撤销栈等历史数据要设上限；2048 的撤销栈最多保留 20 步，推箱子最多保留 50 步。
-- 大图、缓存等不要反复写入，电子墨水屏应用也会受 SD 写入速度和寿命影响。
+所有需要持久化的应用都按同一套策略实现，禁止各写一套：
+
+1. **版本化与稀疏数据**：`save.json` 顶层必须有整数 `version`；只保存恢复进度所需的小字段（当前位置、残局、最佳记录、设置、引导标记等），不保存帧缓冲、静态地图包或可推导数据。`records` 按关卡/系列稀疏保存，撤销栈等历史数据保持内存态并设上限。
+2. **脏标记与节流**：移动、撤销等普通修改只调用 `mark_dirty()`，不逐次写盘；累计 20 次未保存改动，或距首次未保存改动超过 30 秒，在下一次操作时落盘。`mark_dirty()` 只在干净→脏转换时记录起点时间，并递增计数；只有成功写盘后才清空 `save_dirty`、`save_dirty_at` 和 `save_dirty_count`。
+3. **关键节点立即写盘，且每个逻辑动作最多写一次**：过关、重开、选关/切系列、关闭首次引导帮助和显式检查点立即写入。切关前先把旧关残局同步进记录，再把旧状态与新选择合并成一次写入。`leave_app()` / `on_exit()` 仅在仍为脏状态时补写，避免退出时重复写盘；不要在 `on_init()`、`on_draw()`、`on_wake()` 中写盘。
+4. **写入失败必须重试**：`fs.write` 在真机上可能抛错、返回 `false`，或返回 `nil, err`。三者都必须视为失败并保留脏状态，下一次操作或退出时重试。推荐结构：
+
+```lua
+local function mark_save_failed()
+    save_dirty = true
+    if save_dirty_at == nil then
+        save_dirty_at = current_ms()
+    end
+end
+
+local function save_now()
+    sync_current_state()
+    local encoded_ok, raw = pcall(json.encode, data)
+    if not encoded_ok or type(raw) ~= "string" then
+        mark_save_failed()
+        return false
+    end
+    local called, result, err = pcall(fs.write, SAVE_FILE, raw)
+    if not called or result == false or (result == nil and err ~= nil) then
+        mark_save_failed()
+        return false
+    end
+    save_dirty = false
+    save_dirty_at = nil
+    save_dirty_count = 0
+    return true
+end
+```
+
+5. **读取必须防御式校验**：先 `pcall(fs.read)`，忽略不存在或空文件；再 `pcall(json.decode)`，校验 `version`、表和字段类型。逐关残局必须用当前地图校验玩家、箱子位置、数量与重叠；非法残局只回退该关新局，不丢弃仍合法的完成记录/最佳步数。顶层 JSON 损坏或版本未知才回退默认进度。
+6. **控制保存期内存峰值**：不要把全部记录深拷贝成新表再编码；内存中的记录保持规范化字段，写盘时用浅层字符串键映射复用记录表。满进度（如 360 关）的 JSON 大小、编码峰值和真机 384 KiB Lua 堆必须纳入验证。
 
 ### 应用级键值存储 `kv`
 
@@ -1307,6 +1348,39 @@ apps/sokoban/payload/icons/read_0.png
 - 回归方向键点击、原始触摸滑动、系统手势和 120ms 混用去重。
 - 通过 `texluac -p`、`manifest.json`/`i18n.json` 校验，以及 `tools/build_dap.py` 的 DAP 结构检查。
 
+### 箱庭推箱子（Boxoban 12 卷 360 关）
+
+`apps/boxoban/` 是独立于 `apps/sokoban/` 的第二款推箱子应用，使用 Google DeepMind `boxoban-levels`（Apache-2.0）的 10×10 四箱地图，改为 12 卷 × 30 关的卷册式流程和纯手势操作。文件：
+
+```text
+apps/boxoban/manifest.json
+apps/boxoban/payload/main.lua
+apps/boxoban/payload/i18n.json
+apps/boxoban/payload/icons/read_0.png
+apps/boxoban/payload/boxoban-LICENSE.txt
+apps/boxoban/payload/boxoban-NOTICE.txt
+```
+
+完整界面布局与产品规格见 [`superpowers/specs/2026-12-24-boxoban-app-design.md`](superpowers/specs/2026-12-24-boxoban-app-design.md)。现有的 `apps/sokoban/` 四系列 48 关不被复用或修改。
+
+#### 当前设计与交互
+
+1. **Boxoban 数据与筛选**：从 `unfiltered/test/000.txt`、`medium/valid/000.txt` 与 `hard` 数据中用离线求解器筛出可解关卡，按“墙 + 目标”静态形状去重，再按 `推动×4 + 步数×0.8 + ln(搜索状态+1)×4` 评分。前 11 卷取可解池 10%–90% 分位的 11 段，第 12 卷取 `hard` 中最难的 30 关；每卷 30 关，全部保留原版 10×10 格、4 箱、4 目标和 1 名玩家。360 关在仓库内用 16,284 字符 RLE 串保存，打开关卡时按需解码出该关 100 字符地图并缓存最近一关；启动期不展开完整的 36,000 字符地图包，避免 384 KiB Lua 堆的启动峰值。参考步数以 1,440 位十进制数字（每关 4 位）保存，只在读取步数时切片解析。
+2. **卷册与解锁**：卷册主页包含继续卡、完成数 / 星数 / 当前卷三张统计卡和 12 张卷卡。首次启动或清档后显示玩法帮助，之后直接进入卷册页。第 1 卷默认解锁；卷内逐关解锁，完成当前卷 20 关解锁下一卷。首次达到 20 关时，过关层提示“第 XX 卷已解锁”，主按钮直接变成“第 XX 卷”并跳到新卷第一关；原卷剩余 10 关保持已解锁，作为补星和后期内容。全部 360 关完成后继续卡进入最近游玩的关卡重玩。
+3. **选关与游戏界面**：选关页展示当前卷 30 关，区分未解锁（斜线遮罩 + 锁）、当前 / 上次游玩（墨色反白）、已完成（星级 + 最佳步数）。游戏页棋盘固定 10×10，横屏为左侧棋盘加右侧信息 / 控制栏，竖屏为顶部统计、居中棋盘、归位进度条和底部撤销 / 重开。帮助层、未解锁说明层与过关层均为居中卡片；过关层显示 3 星、本次步数、参考步数、最佳步数和新纪录标记。所有坐标、字号、圆角、间距和触控区直接按 684×1216 / 1216×684 真机像素编写，并由 `gfx.size()` 适配 `684×1182`、`1182×684`、`684×1216`、`1216×684`，不使用全局缩放系数。
+4. **纯手势移动与操作**：不提供屏幕方向键。游戏页在棋盘外的空白处记录 `down` / `up`，按位移方向移动一格，阈值为 `max(24, 棋盘格尺寸 × 0.22)`；系统 `on_swipe` 按 `dir < 0` 向右、反之为左，`on_vswipe` 按 `dir < 0` 向上、反之为下，以符合实机反向回调。原始触摸与系统回调共享 120ms 去重窗口；屏幕按钮保留撤销（最多 300 步）、重开、选关与帮助。软键在卷册页为退出 / 继续，选关页为卷册 / 继续，游戏页为选关 / 撤销，过关后右键变为下一关 / 下一卷 / 完成。
+5. **星级、残局与存档**：每关保存完成状态、最佳步数、最佳推动数、最高星数和未完成残局。3 星要求步数不超过参考步数，2 星允许 `参考步数 + max(6, ceil(参考步数 × 25%))`，过关至少 1 星；撤销过关不会抹掉已完成和最佳记录。`save.json` 版本 1 保存 `last_level`、`seen_help` 和稀疏 `records`；打开关卡时用墙体、玩家与 4 个箱子的合法性校验残局，损坏残局回退新局但保留记录，损坏 JSON 或未知版本回退默认进度。普通移动 / 撤销只标记待保存，累计 20 次改动或距首次未保存改动超过 30 秒后落盘；过关、选关、重开和关闭帮助立即写入，退出前只补写脏状态，避免 `leave_app` 与 `on_exit` 重复写盘。`fs.write` 返回 `false`、`nil + 错误信息` 或抛错都按失败处理，保留脏标记并在下次操作或退出时重试；保存时复用记录表而不是深拷贝全部记录，降低后半程存档的内存峰值。
+6. **视觉、刷新与资源**：界面采用纸色背景、墨色描边卡片、浅色工程网格和 5 级灰阶，墙体为带高光边的砖块，目标为同心环，箱子带内框、斜撑和角钉，玩家为紧凑的墨色标记；不使用渐变、彩色或动画。所有 `gfx` 绘制调用通过统一适配层把坐标、尺寸、半径和线宽取整，避免固件 `luaL_checkinteger` 拒绝布局计算产生的浮点值。普通移动重画后只发 `"fast"` 刷新变化的棋盘格包围矩形、统计卡，以及归位进度或撤销按钮发生变化时的对应区域；过关、切页、重开、帮助 / 未解锁弹层与唤醒用 `"page"`；每 30 次有效操作改用 `"full"` 清残影。过关调用 `sys.beep(1800, 120)`，撤销、重开、切关和退出调用 `sys.beep_stop()`。`main.lua` 约 100 KB，地图 RLE 与参考步数仍是纯文本常量，运行时只保留 1,440 字符参考串和最近一关的 100 字符地图；数据许可全文与 NOTICE 放在 `payload/` 中随 DAP 一起分发。
+
+#### 验证方式
+
+- 校验 360 关按需解码结果与筛选数据逐字符一致、参考步数共 1,440 位且与 360 条参考解长度一致，每张地图均有 1 名玩家、4 箱、4 目标；确认启动时不展开整包地图，打开关卡只生成 100 字符地图。
+- 用真实 `main.lua` 加 mock `gfx / sys / fs / json` 运行时逐关执行 360 条参考解法（共 17,563 步），断言步数、推动数、3 星、最佳记录、过关刷新和提示音；先按正常流程完成 11×20 + 30 = 250 关，验证每次 20 关解锁下一卷、过关主按钮跳到新卷，再补齐 11×10 = 110 个补星关，最终 360 关全部完成。
+- 回归继续目标、卷内 / 卷间解锁、存档重载、中途残局恢复、重开、损坏残局回退、损坏 JSON 与未知版本清档；回归 20 次改动 / 30 秒节流、撞墙不写盘不刷新、快速移动 `"fast"`、过关 `"page"`、每 30 次有效操作 `"full"`。
+- 回归无方向键命中区、实机反向的 `on_swipe` / `on_vswipe`、原始触摸回退和 120ms 混合去重。
+- 在 `684×1182`、`1182×684`、`684×1216`、`1216×684` 四种视口检查卷册、选关、游戏、帮助、未解锁、过关、完成进度和带记录页面的全部绘制 / 刷新 / 触控矩形；同时按 UTF-8 字宽检查文字不越界且未被 `max_width` 截断。
+- 通过 `texluac -p apps/boxoban/payload/main.lua`、manifest / i18n UTF-8 与字节上限校验、PNG 图标检查和 `python3 tools/build_dap.py apps/boxoban -o /tmp/boxoban.dap` 的 ZIP 结构检查。
+
 ### 魔塔·经典（胖老鼠 V1.12 复刻）
 
 `apps/magic-tower-classic/` 按胖老鼠《魔塔》V1.12 复刻关卡、数值、剧情和隐藏篇章。文件：
@@ -1408,9 +1482,12 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 - [ ] 已测试 `684×1182 / 1182×684`（软键可见）与 `684×1216 / 1216×684`（软键隐藏）四种视口的绘制边界和点击区。
 - [ ] 普通操作使用局部刷新，残影通过定期 `"full"` 控制。
 - [ ] `on_wake()` 会整页重绘。
-- [ ] 退出时保存状态，并关闭 `drag_mode`、停止声音。
-- [ ] 存档损坏或不存在时能回退到默认状态，不会崩溃。
+- [ ] 存档使用版本号与脏标记节流（默认 20 次改动 / 30 秒），过关、重开、切关、首次帮助关闭等关键节点立即写入且不重复。
+- [ ] `fs.write` 返回 `false`、`nil + err` 或抛错时保留脏状态并在下次操作/退出时重试；`leave_app()` 与 `on_exit()` 不会重复写入。
+- [ ] 空存档、损坏 JSON、未知版本和非法残局均能安全回退；非法残局不丢有效最佳记录。
+- [ ] 满进度存档的 JSON 大小和 Lua 堆峰值已测试；退出前只补写未保存状态，并关闭 `drag_mode`、停止声音。
 - [ ] 应用在无网络、无 TF 数据目录、无存档的情况下也能启动。
+- [ ] 若应用包含第三方关卡、代码或素材，已随包附带许可证与来源 / 修改说明，并确认允许当前分发方式。
 - [ ] 联网应用能处理 `no_wifi`、`busy`、HTTP 4xx/5xx、超时/取消和过期回调，不会卡死或误写状态。
 
 ---
@@ -1424,7 +1501,10 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 | DAP 能被扫描但启动失败或名称/图标不对 | `manifest.json` 字段不符合 DAP schema，缺少 `payload/i18n.json` 或入口，`appId` / capabilities 超长 | 核对 `formatVersion=1`、`device`、`payload/main.lua` 和 1024 字节元数据限制 |
 | 点开应用提示“无法启动应用” | `main.lua` 源码/编译块与运行时状态超过固件 384 KiB Lua 堆上限（常见于把数百层地图或大表直接内联） | 压缩大块数据并按需解压、压缩主文件并限制撤销/缓存上限 |
 | 启动后白屏/黑屏 | `on_draw` 没绘制、没 flush，或脚本抛错 | 查固件日志/串口；先做最小 `on_draw` |
+| 真机报 `argument #1 to 'fill' (number has no integer representation)` | 布局里的 `/ 2`、`* 0.72` 等浮点结果直接传给了 `gfx.fill/rrect/ring/line/circle/text`，固件用 `luaL_checkinteger` 校验 | 在绘制前取整，或像箱庭推箱子一样在 `gfx` 外包一层整数适配 |
 | 存档路径不符合预期 | 相对路径按 `/sdcard/apps/data/<appId>/` 解析 | 核对 DAP manifest 的 `appId`，不要按 DAP 文件名猜数据目录 |
+| 真机进度偶尔不保存或回退 | `fs.write` 返回 `nil, err` 被当成成功并清掉脏标记；切关前未同步旧残局 | 按 `not called or result == false or (result == nil and err ~= nil)` 判定失败并保留脏状态；切关前先同步旧关记录 |
+| 退出应用时存档写两次 | `leave_app()` 和 `on_exit()` 都无条件 `save_now()` | 只有 `save_dirty` 为真时才写入，成功后立即清脏标记 |
 | 横屏后点击位置不对 | 只启动了布局，没有在 `on_draw`/`on_touch` 重新计算 | 在 `layout()` 中重新调用 `gfx.size()` |
 | 软键显示时底部被裁切或重叠 | 按完整 1216 设计后未使用当前 `H` 调整动态区域 | 用 `gfx.size()` 返回的 `W, H` 重算棋盘、分栏和底部按钮，并覆盖四种视口回归 |
 | 手势方向反了 | 本机 `on_swipe` 符号与手指方向相反 | 对 `on_swipe` 单独做方向校正，并实机确认 |
@@ -1434,7 +1514,7 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 | 刷新很慢 | 每次绘制都整屏刷新 | 先画帧缓冲，只 flush 发生变化的矩形 |
 | 声音开关关掉仍有声 | 固件系统触控音、`sys.tick()` 的系统点击音或全局静音；Lua 没有对应开关 | 应用内开关只拦截自己的 `sys.beep`；不要在重绘或普通操作后自动调用 `sys.tick()` |
 | 退出应用后拖动模式残留 | 开了 `sys.drag_mode(true)` 但未关闭 | 在 `on_exit()` 调 `sys.drag_mode(false)` |
-| 存档不保留 | 只存了 Lua 变量，没有写盘 | 用 `fs.write`/`kv.set` 在状态变化或退出时保存 |
+| 存档不保留 | 只存了 Lua 变量，没有写盘，或写盘失败被误判成功 | 用统一的 `save_now()` 写盘并按失败条件保留脏状态；关键节点立即写 |
 | 应用运行一段时间崩溃 | 撤销栈/缓存无限增长，或内存占用过高 | 给历史记录、图片和缓存设上限，及时释放引用 |
 | 请求直接返回 `nil, "no_wifi"` | Wi-Fi 尚未连接；`net.request` 只触发一次 ensure，不排队等待 | 提示“正在连接 Wi-Fi”，轮询 `sys.wifi_status()` / `net.status()` 后重试；首次配网可在保存状态后调用 `sys.open_wifi()` |
 | `on_net` 不触发或状态被旧请求覆盖 | 把 `no_wifi` / `busy` 当作已入队请求；或多个请求未按 ID 区分 | 只有拿到 `req_id` 才等待回调；用 `pending[req_id]` 匹配并在回调中确认当前页面，必要时 `net.cancel()` |
