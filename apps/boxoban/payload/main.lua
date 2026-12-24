@@ -1544,7 +1544,7 @@ local function draw_board()
         frame.x,
         frame.y - 22,
         L("FLOOR PLAN / 仓库平面", "FLOOR PLAN / WAREHOUSE"),
-        11,
+        13,
         true,
         TONE.muted,
         0
@@ -1553,7 +1553,7 @@ local function draw_board()
         frame.x + frame.w,
         frame.y - 22,
         L("10 × 10 · 4 箱", "10 × 10 · 4 CRATES"),
-        11,
+        13,
         false,
         TONE.muted,
         2
@@ -1696,34 +1696,36 @@ local function layout_levels()
     else
         ui.back = {x = 24, y = 20, w = 54, h = 54}
         ui.help = {x = W - 78, y = 20, w = 54, h = 54}
-        ui.summary = {x = 24, y = 92, w = W - 48, h = 104}
+        ui.summary = {x = 24, y = 92, w = W - 48, h = 184}
         ui.continue = {
-            x = ui.summary.x + ui.summary.w - 156,
-            y = ui.summary.y + 27,
-            w = 142,
-            h = 50,
+            x = ui.summary.x + ui.summary.w - 16 - 150,
+            y = ui.summary.y + 63,
+            w = 150,
+            h = 58,
         }
-        ui.grid = {x = 24, y = 210, w = W - 48, h = H - 256}
+        local grid_y = ui.summary.y + ui.summary.h + 16
+        ui.grid = {x = 24, y = grid_y, w = W - 48, h = H - 44 - grid_y}
         ui.footer_x = 24
         ui.footer_y = H - 34
         ui.footer_w = W - 48
         ui.level_cols = 5
         ui.level_rows = 6
     end
-    local gap = ui.landscape and 10 or 12
+    local gap_x = ui.landscape and 10 or 12
+    local gap_y = ui.landscape and 10 or 18
     local tile_w = math.floor(
-        (ui.grid.w - (ui.level_cols - 1) * gap) / ui.level_cols
+        (ui.grid.w - (ui.level_cols - 1) * gap_x) / ui.level_cols
     )
     local tile_h = math.floor(
-        (ui.grid.h - (ui.level_rows - 1) * gap) / ui.level_rows
+        (ui.grid.h - (ui.level_rows - 1) * gap_y) / ui.level_rows
     )
     ui.level_tiles = {}
     for local_id = 1, LEVELS_PER_CHAPTER do
         local col = (local_id - 1) % ui.level_cols
         local row = math.floor((local_id - 1) / ui.level_cols)
         ui.level_tiles[local_id] = {
-            x = ui.grid.x + col * (tile_w + gap),
-            y = ui.grid.y + row * (tile_h + gap),
+            x = ui.grid.x + col * (tile_w + gap_x),
+            y = ui.grid.y + row * (tile_h + gap_y),
             w = tile_w,
             h = tile_h,
         }
@@ -1835,27 +1837,27 @@ local function layout_game()
                 h = ui.stats.h,
             }
         end
-        local action_y = H - 72
+        local action_y = H - 76
         local button_gap = 12
         local button_w = math.floor((W - 48 - button_gap) / 2)
-        ui.undo = {x = 24, y = action_y, w = button_w, h = 56}
+        ui.undo = {x = 24, y = action_y, w = button_w, h = 60}
         ui.restart = {
             x = 24 + button_w + button_gap,
             y = action_y,
             w = button_w,
-            h = 56,
+            h = 60,
         }
         ui.gesture = {
             x = 24,
-            y = action_y - 10 - 44,
+            y = action_y - 10 - 60,
             w = W - 48,
-            h = 44,
+            h = 60,
         }
         ui.mission = {
             x = 24,
-            y = ui.gesture.y - 10 - 58,
+            y = ui.gesture.y - 10 - 96,
             w = W - 48,
-            h = 58,
+            h = 96,
         }
         cell = 59
         local side = cell * GRID_N + tile_gap * (GRID_N - 1)
@@ -2989,9 +2991,9 @@ local function draw_levels()
         )
         gfx.text(
             content_x,
-            summary.y + 10,
+            summary.y + 12,
             micro,
-            12,
+            13,
             true,
             TONE.muted,
             0,
@@ -2999,37 +3001,62 @@ local function draw_levels()
         )
         draw_pip_matrix(
             content_x,
-            summary.y + 28,
+            summary.y + 34,
             content_width,
             10,
             3,
             completed,
-            9,
-            3,
+            16,
+            4,
             nil,
             completed < LEVELS_PER_CHAPTER
                 and local_level(continue_level)
                 or nil
         )
         local count_text = string.format("%02d / 30", completed)
-        gfx.text(content_x, summary.y + 71, count_text, 21, true, TONE.ink, 0)
+        gfx.text(content_x, summary.y + 104, count_text, 30, true, TONE.ink, 0)
         gfx.text(
-            content_x + text_width(count_text, 21, true) + 8,
-            summary.y + 77,
+            content_x + text_width(count_text, 30, true) + 10,
+            summary.y + 114,
             L("已完成", "CLEARED"),
-            13,
+            14,
             true,
             TONE.muted,
             0
         )
         gfx.text(
             content_x + content_width,
-            summary.y + 74,
+            summary.y + 112,
             string.format(L("星章 %d / 90", "STARS %d / 90"), stars),
-            13,
+            14,
             false,
             TONE.muted,
             2
+        )
+        local next_unlocked = chapter < CHAPTER_COUNT and chapter_unlocked(chapter + 1)
+        local hint
+        if chapter >= CHAPTER_COUNT then
+            hint = L("大师库房 · 最终卷", "Master vault · final volume")
+        elseif next_unlocked then
+            hint = string.format(
+                L("第 %02d 卷已解锁", "Volume %02d unlocked"),
+                chapter + 1
+            )
+        else
+            hint = string.format(
+                L("再完成 %d 关解锁下一卷", "%d more clears to unlock the next volume"),
+                math.max(0, UNLOCK_PER_CHAPTER - completed)
+            )
+        end
+        gfx.text(
+            content_x,
+            summary.y + 152,
+            hint,
+            12,
+            false,
+            TONE.muted,
+            0,
+            content_width
         )
         draw_button(ui.continue, L("继续挑战 →", "CONTINUE →"), true, false)
     end
@@ -3060,7 +3087,7 @@ local function draw_game_title()
         chapter_name(chapter_id) .. " · " .. chapter_en(chapter_id),
         chapter_en(chapter_id)
     )
-    local sub_size = fit_font_size(subtitle, plate.w - (ui.landscape and 28 or 18), 11, 10)
+    local sub_size = fit_font_size(subtitle, plate.w - (ui.landscape and 28 or 18), 12, 11)
     gfx.text(
         text_x,
         plate.y + 36,
@@ -3091,7 +3118,7 @@ local function draw_game_stats()
     for index = 1, 3 do
         local card = ui.stat_cards[index]
         draw_panel(card, 15, fills[index], TONE.ink, 3, 3, shadows[index])
-        local label_size = fit_font_size(labels[index], card.w - 18, 11, 10)
+        local label_size = fit_font_size(labels[index], card.w - 18, 12, 11)
         gfx.text(
             card.x + 10,
             card.y + 8,
@@ -3102,7 +3129,7 @@ local function draw_game_stats()
             0,
             card.w - 18
         )
-        local value_size = fit_font_size(values[index], card.w - 18, 30, 18)
+        local value_size = fit_font_size(values[index], card.w - 18, 32, 18)
         gfx.text(
             card.x + 10,
             card.y + card.h - math.floor(value_size * 1.15) - 8,
@@ -3142,7 +3169,7 @@ local function draw_game_mission()
         box.x + 14,
         box.y + (large and 14 or 7),
         L("TARGETS / 归位进度", "TARGETS / ON GOAL"),
-        11,
+        13,
         true,
         TONE.muted,
         0,
@@ -3158,17 +3185,17 @@ local function draw_game_mission()
         box.x + 14 + count_width + 2,
         count_y + math.floor(count_size * 0.42),
         suffix,
-        14,
+        16,
         true,
         TONE.muted,
         0
     )
-    local suffix_width = text_width(suffix, 14, true)
+    local suffix_width = text_width(suffix, 16, true)
     if large then
         local pip_size = 30
         local pip_gap = 8
         local pips_width = 4 * pip_size + 3 * pip_gap
-        local hint_width = 140
+        local hint_width = 150
         local pips_x = box.x + box.w - 16 - hint_width - 18 - pips_width
         draw_round_pips(
             pips_x,
@@ -3183,7 +3210,7 @@ local function draw_game_mission()
             hint_x,
             box.y + 42,
             L("把 4 个箱子", "Push all 4 crates"),
-            12,
+            13,
             true,
             TONE.muted,
             2,
@@ -3193,7 +3220,7 @@ local function draw_game_mission()
             hint_x,
             box.y + 59,
             L("全部推入目标位", "onto the targets"),
-            12,
+            13,
             false,
             TONE.muted,
             2,
@@ -3218,7 +3245,7 @@ local function draw_game_mission()
             hint_x,
             box.y + 22,
             L("全部归位即过关", "All targets filled"),
-            12,
+            13,
             false,
             TONE.muted,
             2,
@@ -3337,21 +3364,21 @@ end
 
 local function draw_gesture_band(box)
     draw_card(box, 14, TONE.wash, TONE.ink, 3)
-    local icon_size = 26
+    local icon_size = 30
     draw_gesture_motif(
         box.x + 12,
         box.y + math.floor((box.h - icon_size) / 2),
         icon_size,
         TONE.ink
     )
-    local text_x = box.x + 46
+    local text_x = box.x + 50
     local right_text = L("纯手势 · 无方向键", "GESTURE ONLY")
-    local right_size = 11
+    local right_size = 13
     local right_width = math.ceil(text_width(right_text, right_size, true))
-    local right_x = box.x + box.w - 12
+    local right_x = box.x + box.w - 14
     local label = L("滑动棋盘移动 · 每次一格", "SWIPE THE BOARD · ONE CELL")
     local label_width = right_x - right_width - 14 - text_x
-    local label_size = fit_font_size(label, label_width, 13, 10)
+    local label_size = fit_font_size(label, label_width, 17, 13)
     local center_y = box.y + math.floor((box.h - label_size * 1.15) / 2)
     gfx.text(
         text_x,
