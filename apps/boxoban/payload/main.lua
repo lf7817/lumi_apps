@@ -1062,13 +1062,23 @@ local function draw_panel(box, radius, fill, border, stroke, shadow, shadow_colo
     draw_card(box, radius, fill, border, stroke)
 end
 
-local function draw_lock_stripes(box, color)
-    local length = 18
-    local inset = 8
-    for index = 0, 2 do
-        local x = box.x + inset + index * 6
-        local y = box.y + box.h - inset
-        gfx.line(x, y - length, x + length, y, 1, color)
+local function draw_dashed_rule(x, y, width, color)
+    local cursor = x
+    while cursor < x + width do
+        local segment = math.min(7, x + width - cursor)
+        gfx.fill(cursor, y, segment, 2, color)
+        cursor = cursor + segment + 6
+    end
+end
+
+local function draw_milestone_marker(x, y, size, done)
+    if done then
+        gfx.rrect(x, y, size, size, 5, TONE.ink)
+        gfx.line(x + 5, y + 10, x + 9, y + 14, 2, TONE.paper)
+        gfx.line(x + 9, y + 14, x + 15, y + 6, 2, TONE.paper)
+    else
+        gfx.rrect(x, y, size, size, 5, TONE.white)
+        gfx.ring(x, y, size, size, 5, 2, TONE.line)
     end
 end
 
@@ -1120,19 +1130,22 @@ local function draw_segbar(x, y, width, height, value, maximum, count, style)
     end
 end
 
-local function draw_pip_matrix(x, y, width, cols, rows, filled, cell_height, gap, style)
+local function draw_pip_matrix(x, y, width, cols, rows, filled, cell_height, gap, style, mark)
     local cell_width = math.floor((width - gap * (cols - 1)) / cols)
     if cell_width < 3 then
         return
     end
     local on_color = TONE.ink
     local off_color = TONE.surface
+    local mark_color = TONE.ink
     if style == "dark" then
         on_color = TONE.paper
         off_color = 86
+        mark_color = TONE.paper
     elseif style == "dim" then
         on_color = TONE.line
         off_color = TONE.surface2
+        mark_color = TONE.line
     end
     for index = 1, cols * rows do
         local column = (index - 1) % cols
@@ -1146,6 +1159,9 @@ local function draw_pip_matrix(x, y, width, cols, rows, filled, cell_height, gap
             cell_height,
             index <= filled and on_color or off_color
         )
+        if mark and index == mark then
+            gfx.ring(px, py, cell_width, cell_height, 2, 2, mark_color)
+        end
     end
 end
 
@@ -1670,9 +1686,9 @@ local function layout_levels()
         ui.help = {x = 250, y = 32, w = 46, h = 46}
         ui.continue = {
             x = 40,
-            y = ui.poster.y + ui.poster.h - 64,
+            y = ui.poster.y + ui.poster.h - 68,
             w = 254,
-            h = 48,
+            h = 52,
         }
         ui.grid = {x = 328, y = 60, w = W - 352, h = H - 80}
         ui.level_cols = 6
@@ -2313,7 +2329,11 @@ local function draw_volume_panel(box)
         3,
         completed,
         17,
-        4
+        4,
+        nil,
+        completed < LEVELS_PER_CHAPTER
+            and local_level(chapter_continue_target(chapter_id))
+            or nil
     )
     local footer_y = box.y + box.h - 26
     local count_text = string.format("%02d / 30", completed)
@@ -2355,7 +2375,6 @@ local function draw_chapter_card(chapter_id, box)
     end
     if locked then
         draw_panel(box, 17, fill, TONE.line, 3, 0)
-        draw_lock_stripes(box, TONE.line)
     else
         draw_panel(
             box,
@@ -2601,7 +2620,6 @@ local function draw_level_tile(level, local_id, box)
         draw_panel(box, 14, fill, border, stroke, shadow, shadow_color)
     else
         draw_panel(box, 14, fill, border, stroke, 0)
-        draw_lock_stripes(box, TONE.line)
     end
     local foreground = locked and TONE.muted or TONE.ink
     local number_size = current and 29 or 28
@@ -2621,16 +2639,16 @@ local function draw_level_tile(level, local_id, box)
         gfx.line(cx - 4, cy, cx - 1, cy + 3, 3, TONE.paper)
         gfx.line(cx - 1, cy + 3, cx + 5, cy - 4, 3, TONE.paper)
     elseif current then
-        local tag_width = 46
+        local tag_width = 50
         draw_tag(
             box.x + box.w - tag_width - 8,
             box.y + 8,
             tag_width,
-            20,
+            22,
             "NEXT",
             TONE.ink,
             TONE.paper,
-            11
+            12
         )
     elseif locked then
         draw_lock_icon(
@@ -2640,13 +2658,17 @@ local function draw_level_tile(level, local_id, box)
             TONE.muted
         )
     end
-    local meta_y = box.y + box.h - 20
+    local meta_y = box.y + box.h - 21
     if locked then
+        local par = get_par(level)
+        local meta = par > 0
+            and string.format(L("锁定 · PAR %d", "LOCKED · PAR %d"), par)
+            or L("锁定", "LOCKED")
         gfx.text(
             box.x + math.floor(box.w / 2),
             meta_y,
-            L("锁定", "LOCKED"),
-            12,
+            meta,
+            fit_font_size(meta, box.w - 12, 13, 11),
             false,
             TONE.muted,
             1,
@@ -2677,7 +2699,7 @@ local function draw_level_tile(level, local_id, box)
             box.x + math.floor(box.w / 2),
             meta_y,
             meta,
-            12,
+            fit_font_size(meta, box.w - 12, 13, 11),
             false,
             TONE.muted,
             1,
@@ -2692,29 +2714,29 @@ local function draw_level_legend(right_x, y)
         {label = L("已完成", "DONE"), kind = "done"},
         {label = L("锁定", "LOCKED"), kind = "locked"},
     }
-    local font_size = 12
+    local font_size = 13
     local item_widths = {}
     local total = 0
     for index, item in ipairs(items) do
-        local width = 16 + text_width(item.label, font_size, true)
+        local width = 18 + text_width(item.label, font_size, true)
         item_widths[index] = width
-        total = total + width + (index > 1 and 16 or 0)
+        total = total + width + (index > 1 and 18 or 0)
     end
     local x = right_x - total
     for index, item in ipairs(items) do
         if item.kind == "current" then
-            gfx.rrect(x, y + 1, 12, 12, 2, TONE.ink)
+            gfx.rrect(x, y + 1, 14, 14, 2, TONE.ink)
         elseif item.kind == "done" then
-            gfx.circle(x + 6, y + 7, 6, TONE.ink)
-            gfx.line(x + 3, y + 7, x + 5, y + 9, 2, TONE.paper)
-            gfx.line(x + 5, y + 9, x + 9, y + 4, 2, TONE.paper)
+            gfx.circle(x + 7, y + 8, 7, TONE.ink)
+            gfx.line(x + 3, y + 8, x + 6, y + 11, 2, TONE.paper)
+            gfx.line(x + 6, y + 11, x + 11, y + 5, 2, TONE.paper)
         else
-            gfx.rrect(x, y + 1, 12, 12, 2, TONE.surface)
-            gfx.ring(x, y + 1, 12, 12, 2, 2, TONE.line)
-            gfx.line(x + 3, y + 10, x + 9, y + 4, 1, TONE.line)
+            gfx.rrect(x, y + 1, 14, 14, 2, TONE.surface)
+            gfx.ring(x, y + 1, 14, 14, 2, 2, TONE.line)
+            gfx.line(x + 3, y + 11, x + 11, y + 4, 1, TONE.line)
         end
-        gfx.text(x + 16, y, item.label, font_size, true, TONE.muted, 0)
-        x = x + item_widths[index] + 16
+        gfx.text(x + 18, y, item.label, font_size, true, TONE.muted, 0)
+        x = x + item_widths[index] + 18
     end
 end
 
@@ -2733,7 +2755,7 @@ local function draw_levels()
             tier_name(chapter_tier(chapter)),
             chapter_tier(chapter) == 1 and "EASY" or (chapter_tier(chapter) == 2 and "HARD" or "EXPERT")
         )
-        local tier_width = math.ceil(text_width(tier_text, 11, true)) + 20
+        local tier_width = math.ceil(text_width(tier_text, 12, true)) + 20
         draw_tag(
             poster.x + 16,
             poster.y + 80,
@@ -2742,7 +2764,7 @@ local function draw_levels()
             tier_text,
             TONE.ink,
             TONE.paper,
-            11
+            12
         )
         gfx.text(
             poster.x + 14,
@@ -2764,7 +2786,7 @@ local function draw_levels()
             poster.w - 32
         )
         local en_text = chapter_en(chapter) .. " / VOL." .. string.format("%02d", chapter)
-        local en_size = fit_font_size(en_text, poster.w - 32, 11, 10)
+        local en_size = fit_font_size(en_text, poster.w - 32, 12, 10)
         gfx.text(
             poster.x + 16,
             poster.y + 252,
@@ -2784,7 +2806,10 @@ local function draw_levels()
             completed,
             15,
             3,
-            nil
+            nil,
+            completed < LEVELS_PER_CHAPTER
+                and local_level(continue_level)
+                or nil
         )
         local stat_gap = 8
         local stat_w = math.floor((poster.w - 32 - stat_gap) / 2)
@@ -2809,13 +2834,13 @@ local function draw_levels()
                 box.x + 9,
                 box.y + 7,
                 item.label,
-                11,
+                13,
                 true,
                 TONE.muted,
                 0,
                 box.w - 18
             )
-            local value_size = fit_font_size(item.value, box.w - 18, 20, 13)
+            local value_size = fit_font_size(item.value, box.w - 18, 21, 13)
             gfx.text(
                 box.x + 9,
                 box.y + 24,
@@ -2827,52 +2852,84 @@ local function draw_levels()
                 box.w - 18
             )
         end
-        local next_unlocked = chapter < CHAPTER_COUNT and chapter_unlocked(chapter + 1)
-        local unlock_text
-        if next_unlocked then
-            unlock_text = string.format(
-                L("第 %02d 卷已解锁", "VOL %02d OPEN"),
-                chapter + 1
-            )
-        else
-            unlock_text = L("完成 20 关解锁下一卷", "20 CLEARS TO NEXT")
-        end
-        local unlock_width = math.max(64, math.ceil(text_width(unlock_text, 11, true)) + 20)
-        draw_tag(
+        draw_dashed_rule(
             poster.x + 16,
-            poster.y + 416,
-            unlock_width,
-            24,
-            unlock_text,
-            TONE.ink,
-            TONE.paper,
-            11
+            poster.y + 418,
+            poster.w - 32,
+            TONE.line
         )
-        local remaining = math.max(0, UNLOCK_PER_CHAPTER - completed)
-        local note
-        if chapter >= CHAPTER_COUNT then
-            note = L("大师库房 · 最终卷", "Master vault · final volume")
-        elseif next_unlocked then
-            note = string.format(
-                L("再完成 %d 关即可打完本卷", "%d more clears to finish this volume"),
-                math.max(0, LEVELS_PER_CHAPTER - completed)
-            )
-        else
-            note = string.format(
-                L("再完成 %d 关解锁下一卷", "%d more clears to unlock the next volume"),
-                remaining
-            )
-        end
         gfx.text(
             poster.x + 16,
-            poster.y + 446,
-            note,
-            fit_font_size(note, poster.w - 32, 12, 10),
-            false,
+            poster.y + 430,
+            L("卷内目标 / MILESTONES", "VOLUME MILESTONES"),
+            12,
+            true,
             TONE.muted,
             0,
             poster.w - 32
         )
+        local milestones = {
+            {
+                title = chapter < CHAPTER_COUNT
+                    and string.format(
+                        L("解锁第 %02d 卷", "Unlock volume %02d"),
+                        chapter + 1
+                    )
+                    or L("最终卷 20 关", "Final volume 20"),
+                value = string.format("%d / 20", math.min(completed, 20)),
+                done = completed >= UNLOCK_PER_CHAPTER,
+            },
+            {
+                title = L("本卷 30 关全通", "Clear all 30 levels"),
+                value = string.format("%d / 30", completed),
+                done = completed >= LEVELS_PER_CHAPTER,
+            },
+            {
+                title = L("集满 90 星章", "Collect 90 stars"),
+                value = string.format("%d / 90", stars),
+                done = stars >= LEVELS_PER_CHAPTER * 3,
+            },
+        }
+        local milestone_y = poster.y + 452
+        local title_max = poster.w - 32 - 28 - 62
+        for index, item in ipairs(milestones) do
+            draw_milestone_marker(
+                poster.x + 16,
+                milestone_y - 1,
+                20,
+                item.done
+            )
+            gfx.text(
+                poster.x + 44,
+                milestone_y,
+                item.title,
+                fit_font_size(item.title, title_max, 13, 11),
+                false,
+                TONE.ink,
+                0,
+                title_max
+            )
+            gfx.text(
+                poster.x + poster.w - 16,
+                milestone_y,
+                item.value,
+                13,
+                true,
+                item.done and TONE.ink or TONE.muted,
+                2,
+                60
+            )
+            if index < #milestones then
+                gfx.fill(
+                    poster.x + 16,
+                    milestone_y + 25,
+                    poster.w - 32,
+                    1,
+                    TONE.surface2
+                )
+            end
+            milestone_y = milestone_y + 31
+        end
         local continue_text = string.format(
             L("继续第 %02d 关 →", "LEVEL %02d →"),
             local_level(continue_level)
@@ -2892,7 +2949,7 @@ local function draw_levels()
                 ui.grid.x + text_width("关卡", 21, true) + 8,
                 33,
                 "LEVELS",
-                11,
+                12,
                 true,
                 TONE.muted,
                 0
@@ -2916,7 +2973,7 @@ local function draw_levels()
             90,
             50,
             subtitle,
-            fit_font_size(subtitle, W - 196, 12, 10),
+            fit_font_size(subtitle, W - 196, 13, 10),
             true,
             TONE.muted,
             0,
@@ -2934,7 +2991,7 @@ local function draw_levels()
             content_x,
             summary.y + 10,
             micro,
-            11,
+            12,
             true,
             TONE.muted,
             0,
@@ -2948,7 +3005,11 @@ local function draw_levels()
             3,
             completed,
             9,
-            3
+            3,
+            nil,
+            completed < LEVELS_PER_CHAPTER
+                and local_level(continue_level)
+                or nil
         )
         local count_text = string.format("%02d / 30", completed)
         gfx.text(content_x, summary.y + 71, count_text, 21, true, TONE.ink, 0)
@@ -2956,16 +3017,16 @@ local function draw_levels()
             content_x + text_width(count_text, 21, true) + 8,
             summary.y + 77,
             L("已完成", "CLEARED"),
-            12,
+            13,
             true,
             TONE.muted,
             0
         )
         gfx.text(
             content_x + content_width,
-            summary.y + 75,
+            summary.y + 74,
             string.format(L("星章 %d / 90", "STARS %d / 90"), stars),
-            12,
+            13,
             false,
             TONE.muted,
             2
@@ -3244,7 +3305,11 @@ local function draw_game_volume()
         3,
         completed,
         17,
-        4
+        4,
+        nil,
+        completed < LEVELS_PER_CHAPTER
+            and local_level(chapter_continue_target(chapter_id))
+            or nil
     )
     local foot_y = box.y + box.h - 24
     local remaining = math.max(0, LEVELS_PER_CHAPTER - completed)
@@ -3507,15 +3572,6 @@ local function draw_locked_overlay()
         )
     end
     draw_button(ui.modal_primary, L("知道了", "GOT IT"), true, false)
-end
-
-local function draw_dashed_rule(x, y, width, color)
-    local cursor = x
-    while cursor < x + width do
-        local segment = math.min(7, x + width - cursor)
-        gfx.fill(cursor, y, segment, 2, color)
-        cursor = cursor + segment + 6
-    end
 end
 
 local function draw_win_overlay()
