@@ -1,8 +1,8 @@
 # lumi_apps — Lumi for Pico Lua 应用开发指引
 
-`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/sokoban/`、`apps/boxoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
+`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/boxoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
 
-当前 `lumi_apps` 集合包含 `2048`、`推箱子`、`箱庭推箱子` 和 `魔塔·经典` 四个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
+当前 `lumi_apps` 集合包含 `2048`、`推箱子` 和 `魔塔·经典` 三个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
 
 > **免责声明**
 >
@@ -24,7 +24,7 @@
 >
 > **1.0.4 必须注意：**固件改为扫描 `/sdcard/apps/*.dap`，不再识别 `/sdcard/apps/<应用ID>/main.lua` 目录式应用。应用名称、版本、图标和入口由 DAP 内的 `manifest.json` 与 `payload/i18n.json` 提供；未签名的外部 DAP 还需要在「设置 → 未知来源应用」中开启后才能启动。
 >
-> **1.0.4+ 兼容说明：**1.0.5 未改动 Lua 5.4 运行时、Lua API 注册表、DAP 扫描/解析逻辑和内置 8 个应用，按 1.0.4 规范打包的 `.dap`、以及本仓库的 2048 / 推箱子 / 箱庭推箱子 / 魔塔·经典均可直接在 1.0.5 上使用。下文接口以 1.0.4 逆向结果为基线，适用于 1.0.4 及以上版本；不要精确判断 `sys.os_version() == "1.0.4"`，应使用能力判断或 `sys.api_version()`。不兼容 1.0.2 及更早版本。
+> **1.0.4+ 兼容说明：**1.0.5 未改动 Lua 5.4 运行时、Lua API 注册表、DAP 扫描/解析逻辑和内置 8 个应用，按 1.0.4 规范打包的 `.dap`、以及本仓库的 2048 / 推箱子 / 魔塔·经典均可直接在 1.0.5 上使用。下文接口以 1.0.4 逆向结果为基线，适用于 1.0.4 及以上版本；不要精确判断 `sys.os_version() == "1.0.4"`，应使用能力判断或 `sys.api_version()`。不兼容 1.0.2 及更早版本。
 
 ## 目录
 
@@ -61,13 +61,7 @@ lumi_apps/
         main.lua
         i18n.json
         icons/read_0.png
-    sokoban/                 # Game Boy 风推箱子
-      manifest.json
-      payload/
-        main.lua
-        i18n.json
-        icons/read_0.png
-    boxoban/                 # Boxoban 数据 12 卷 360 关推箱子
+    boxoban/                 # 推箱子（Boxoban 数据 12 卷 360 关）
       manifest.json
       payload/
         main.lua
@@ -614,7 +608,7 @@ gfx.text(x, y, "文本", 28, true, G.INK, 0, max_width)
 | `gfx.text_w(text, size, bold)` | 返回文字宽度，用于防溢出 |
 | `gfx.flush(mode, x, y, w, h)` | 刷新帧缓冲或指定区域 |
 
-固件的 `gfx` 绘制接口通过 `luaL_checkinteger` 读取坐标、宽高、半径、线宽、字号、对齐和 `max_width`，传入小数会直接抛 `number has no integer representation`。由 `/`、`* 0.xx` 等计算出的几何值应在调用前取整；箱庭推箱子在 `gfx` 外层包了一层统一取整的绘制适配，避免漏掉某个填充或线段。
+固件的 `gfx` 绘制接口通过 `luaL_checkinteger` 读取坐标、宽高、半径、线宽、字号、对齐和 `max_width`，传入小数会直接抛 `number has no integer representation`。由 `/`、`* 0.xx` 等计算出的几何值应在调用前取整；推箱子（`apps/boxoban/`）在 `gfx` 外层包了一层统一取整的绘制适配，避免漏掉某个填充或线段。
 
 固件里还注册了 `gfx.text_lines`、`gfx.measure_lines`、`gfx.image`、`gfx.qr`、`gfx.du`、`gfx.du_end`。普通应用优先使用上面的基础接口；其中 `gfx.du` / `gfx.du_end` 被内置像素画板用于连续单色格的直接增量更新，见下文。
 
@@ -692,11 +686,10 @@ gfx.flush("fast", time_box.x, time_box.y, time_box.w, time_box.h)
 - 在 2048 中，胜利/结束覆盖层用 `gfx.flush("page", board_region...)`，避免整屏刷新拖慢操作。
 - 撤销按钮只在从不可用变为可用（或覆盖层切换）时刷新，避免每步重复刷新无变化的按钮。
 
-推箱子采用同一套“先重画帧缓冲、再刷新变化区域”的做法：
+推箱子（`apps/boxoban/`）采用同一套“先重画帧缓冲、再刷新变化区域”的做法：
 
-- 普通移动只刷新玩家、被推动箱子（含传送带额外移动一格）、因压力板开合而变化的闸门格，以及步数/推动次数统计区；传送带滑行、压力板/闸门与推动一次结算，不做逐格动画。
-- 目标上的箱子数量变化时额外刷新任务卡；撤销按钮首次可用或撤销栈清空时刷新该按钮。
-- 选关页与游戏页切换、过关、重开和 `on_wake()` 整页刷新；每 30 次有效操作执行一次 `"full"` 清残影。
+- 普通移动只刷新发生变化的棋盘格包围矩形、三张统计卡，以及归位进度或撤销按钮发生变化时的对应区域。
+- 过关、选关、重开、帮助 / 未解锁弹层与 `on_wake()` 使用整页 `"page"` 刷新；每 30 次有效操作执行一次 `"full"` 清残影。
 
 ### 刷新注意事项
 
@@ -1311,46 +1304,9 @@ apps/2048/payload/icons/read_0.png
 - 横竖屏 `on_key(0/2)` 与 `sys.keys()` 文案映射：物理左侧始终为返回，游戏/二级页/弹窗分支一致
 - `texluac -p` 语法检查、`manifest.json`/`i18n.json` 校验，以及 `tools/build_dap.py` 的 DAP 结构检查
 
-### 推箱子（四系列 48 关）
+### 推箱子（Boxoban 12 卷 360 关）
 
-`apps/sokoban/` 是第二款应用，用 Game Boy 风单色像素界面实现仓库、工厂、闸门、分拣四个系列共 48 关、系列/选关页、常驻触控方向键和分系列存档。文件：
-
-```text
-apps/sokoban/manifest.json
-apps/sokoban/payload/main.lua
-apps/sokoban/payload/i18n.json
-apps/sokoban/payload/icons/read_0.png
-```
-
-界面预览见 [`docs/design/sokoban/`](design/sokoban/README.md)。
-
-#### 当前设计与交互
-
-1. **四系列数据**：仓库系列 12 关按入门 / 进阶 / 挑战分档；工厂系列 12 关按试机 / 流水线 / 高负荷分档；闸门系列 12 关按单闸 / 联锁 / 总控分档；分拣系列 12 关按初拣 / 配对 / 混流分档；每张 9×7 地图都有已验证的参考解法，全部系列和关卡直接可选。48 关在 2026-12-24 统一重排难度曲线：每关初始箱子都不在目标点上，每个系列首关需要 9–10 次推动和 24–34 步行走；后期逐步提高行走、推动与顺序约束，并加入更多箱子、窄道和机制组合。设计依据与验证数据见 [`superpowers/specs/2026-12-24-sokoban-difficulty-rebalance.md`](superpowers/specs/2026-12-24-sokoban-difficulty-rebalance.md)。
-2. **系列页**：选关页顶部系列牌可点击进入系列页。四张紧凑系列卡显示名称、玩法提示、12 关进度、完成度、最佳合计和进入按钮；横屏 2×2 排列，竖屏四行排列，并有屏幕返回按钮。
-3. **选关页**：横屏为左侧“继续游戏”卡加 4×3 关卡网格，竖屏为顶部继续卡加 3×4 网格；卡片显示难度、完成勾选、最佳步数或当前残局进度。继续卡优先恢复上次残局，否则进入当前系列首个未完成关。
-4. **导航与软键**：应用启动进入上次激活系列的选关页；系列页左键返回、右键进入，选关页左键退出、右键继续/开始/重玩，游戏页左键选关、右键撤销/下一关。第 12 关完成后返回当前系列选关页。
-5. **传送带规则**：工厂地图额外支持 `^ v < >` 四种传送带格。箱子被推到传送带上后，若沿箭头方向下一格是空地则额外移动一格；被墙、箱子、玩家或边界挡住则停在传送带上；不连续传递。玩家走上传送带不受影响。
-6. **压力板与闸门规则**：闸门地图支持 `a/A`、`b/B` 两组压力板/闸门（圆点与菱形标记）。只有箱子会压住压力板；有同组箱子位于压力板上时对应闸门开启。闸门格被玩家或箱子占用时不会关闭，占用者离开且无压力板支撑后关闭；进入关闭闸门会被阻挡。闸门开合不单独存档，由当前玩家与箱子位置推导。
-7. **分拣规则**：分拣地图支持 `o/O`（圆点）与 `x/X`（横纹）两类箱子/目标。箱子只能匹配同花纹目标才计入归位；不同花纹目标可经过但不计分。箱子种类随推动、撤销和存档保留。
-8. **移动、推动与撤销**：屏幕方向键每次走一格，触摸滑动和系统 `on_swipe` / `on_vswipe` 做 120ms 去重。一次推动连同传送带滑行只计 1 步和 1 次推动；撤销快照覆盖整次推动与箱子种类，最多保留 50 步。
-9. **过关层**：全部箱子归位后显示过关层，提供撤销一步、重玩本关和下一关/返回选关；撤销过关不会清除已完成状态和最佳记录。
-10. **分系列存档与低写入策略**：`save.json` 版本 4 保存 `active_series`，以及每个系列的 `last_level`、完成状态、最佳步数/推动次数和未完成残局；分拣残局按 `crates` / `round` / `stripe` 保存箱子种类。版本 3 的仓库/工厂记录、版本 2 的仓库记录和版本 1 单关存档会自动迁移，闸门与分拣系列从空进度开始；损坏残局回退到新局但保留可用的最佳记录。普通移动与撤销只标记待保存，累计 20 次改动或距首次未保存改动超过 30 秒后在下一次操作时落盘；过关、重开、选关、切换系列与退出立即写入，写盘失败时保留待保存状态等待重试。
-11. **刷新**：普通移动只刷新发生变化的格子（含因压力板开合而变化的闸门格）与三张统计卡；传送带滑行、压力板/闸门和推动一次结算，不逐格动画；选关、过关、重开与唤醒使用整页 `"page"`，每 30 次有效操作改用 `"full"`。
-12. **布局与提示音**：系列页（四卡）、选关页和游戏页都直接使用真机像素；横屏游戏为棋盘加右侧 436px 控制栏，竖屏为纵向分区；不使用全局缩放系数。过关页刷新后调用 `sys.beep(1800, 120)`，撤销过关、切换关卡、返回选关和退出时调用 `sys.beep_stop()`。
-
-#### 验证方式
-
-- 使用 mock `gfx / sys / fs / json` 覆盖四种视口，检查所有绘制、文字、刷新区域和触控区都在当前 `W, H` 内。
-- 用离线求解器复核 48 关的最短步数、参考推动次数、全箱参与移动、传送带实际滑行、压力板触发、同标双闸和分拣异色约束；再用真实 `main.lua` 加 mock 运行时逐关执行 48 条解法并校验全部通关。
-- 回归四系列 48 关参考解法、传送带滑行/阻挡、压力板与闸门开合/阻挡、分拣错配与箱子种类、撤销/重做、系列切换、继续卡、分系列残局恢复、最佳记录、版本 1/2/3 到版本 4 迁移、损坏记录回退与全部完成后的重玩流程。
-- 回归存档写入节流：普通移动/撤销不逐次写盘，30 秒或 20 次改动后落盘，选关、切系列、过关、重开与退出立即写入且不重复。
-- 回归方向键点击、原始触摸滑动、系统手势和 120ms 混用去重。
-- 通过 `texluac -p`、`manifest.json`/`i18n.json` 校验，以及 `tools/build_dap.py` 的 DAP 结构检查。
-
-### 箱庭推箱子（Boxoban 12 卷 360 关）
-
-`apps/boxoban/` 是独立于 `apps/sokoban/` 的第二款推箱子应用，使用 Google DeepMind `boxoban-levels`（Apache-2.0）的 10×10 四箱地图，改为 12 卷 × 30 关的卷册式流程和纯手势操作。文件：
+`apps/boxoban/` 使用 Google DeepMind `boxoban-levels`（Apache-2.0）的 10×10 四箱地图，采用 12 卷 × 30 关的卷册式流程和纯手势操作；应用显示名为「推箱子 / Sokoban」，应用 ID、DAP 文件名与存档目录仍为 `boxoban`。文件：
 
 ```text
 apps/boxoban/manifest.json
@@ -1361,7 +1317,7 @@ apps/boxoban/payload/boxoban-LICENSE.txt
 apps/boxoban/payload/boxoban-NOTICE.txt
 ```
 
-完整界面布局与产品规格见 [`superpowers/specs/2026-12-24-boxoban-app-design.md`](superpowers/specs/2026-12-24-boxoban-app-design.md)。现有的 `apps/sokoban/` 四系列 48 关不被复用或修改。
+完整界面布局与产品规格见 [`superpowers/specs/2026-12-24-boxoban-app-design.md`](superpowers/specs/2026-12-24-boxoban-app-design.md)。
 
 #### 当前设计与交互
 
@@ -1501,7 +1457,7 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 | DAP 能被扫描但启动失败或名称/图标不对 | `manifest.json` 字段不符合 DAP schema，缺少 `payload/i18n.json` 或入口，`appId` / capabilities 超长 | 核对 `formatVersion=1`、`device`、`payload/main.lua` 和 1024 字节元数据限制 |
 | 点开应用提示“无法启动应用” | `main.lua` 源码/编译块与运行时状态超过固件 384 KiB Lua 堆上限（常见于把数百层地图或大表直接内联） | 压缩大块数据并按需解压、压缩主文件并限制撤销/缓存上限 |
 | 启动后白屏/黑屏 | `on_draw` 没绘制、没 flush，或脚本抛错 | 查固件日志/串口；先做最小 `on_draw` |
-| 真机报 `argument #1 to 'fill' (number has no integer representation)` | 布局里的 `/ 2`、`* 0.72` 等浮点结果直接传给了 `gfx.fill/rrect/ring/line/circle/text`，固件用 `luaL_checkinteger` 校验 | 在绘制前取整，或像箱庭推箱子一样在 `gfx` 外包一层整数适配 |
+| 真机报 `argument #1 to 'fill' (number has no integer representation)` | 布局里的 `/ 2`、`* 0.72` 等浮点结果直接传给了 `gfx.fill/rrect/ring/line/circle/text`，固件用 `luaL_checkinteger` 校验 | 在绘制前取整，或像推箱子一样在 `gfx` 外包一层整数适配 |
 | 真机启动或切页报 `script timeout`（行号常落在 `gfx` 包装层）或切页明显卡顿 | 单次回调（尤其首帧叠加弹层）的 `gfx.ring / rrect` 描边与斜线绘制量过大，触发固件脚本超时保护 | 把满屏 / 整卡斜线底纹换成少量短角标或直接去掉；进度条 / 矩阵改用纯色 `fill` 色块而非逐格 `ring`；缓存跨函数重复的卷册统计与继续目标；内联整数取整。把最重帧控制在已验证的旧版游戏帧（约 66k 指令 / 793 次 `gfx` 调用）以下 |
 | 存档路径不符合预期 | 相对路径按 `/sdcard/apps/data/<appId>/` 解析 | 核对 DAP manifest 的 `appId`，不要按 DAP 文件名猜数据目录 |
 | 真机进度偶尔不保存或回退 | `fs.write` 返回 `nil, err` 被当成成功并清掉脏标记；切关前未同步旧残局 | 按 `not called or result == false or (result == nil and err ~= nil)` 判定失败并保留脏状态；切关前先同步旧关记录 |

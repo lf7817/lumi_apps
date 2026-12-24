@@ -1405,7 +1405,7 @@ local function draw_brand(box)
     gfx.text(
         logo.x + glyph + 12,
         box.y + 1,
-        L("箱庭", "BOXOBAN"),
+        L("推箱子", "SOKOBAN"),
         title_size,
         true,
         TONE.ink,
@@ -1414,7 +1414,7 @@ local function draw_brand(box)
     gfx.text(
         logo.x + glyph + 13,
         box.y + (box.h >= 54 and 40 or 37),
-        "BOXOBAN · 360 LEVELS",
+        "SOKOBAN · 360 LEVELS",
         11,
         false,
         TONE.muted,
@@ -3449,7 +3449,7 @@ local function draw_help_overlay()
     gfx.text(
         card.x + card.w - 28,
         card.y + 34,
-        "BOXOBAN / RULES",
+        "SOKOBAN / RULES",
         11,
         true,
         TONE.muted,
@@ -3634,7 +3634,7 @@ local function draw_win_overlay()
     gfx.text(
         card.x + card.w - 22,
         card.y + 15,
-        "BOXOBAN",
+        "SOKOBAN",
         11,
         true,
         TONE.muted,

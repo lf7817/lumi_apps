@@ -136,12 +136,16 @@ describe("application save throttling", () => {
     session.close();
   });
 
-  test("sokoban batches moves and restores a residual level state", async () => {
-    const first = await bootApp("sokoban", "推箱子");
+  test("boxoban batches moves and restores a residual level state", async () => {
+    const first = await bootApp("boxoban", "推箱子");
     let now = 1000;
     first.session.dispatch({ cmd: "key", key: 2, now_ms: now });
     expect(first.session.error).toBeNull();
-    expect(first.writes.length).toBe(0);
+    expect(first.writes.length).toBe(1);
+
+    now += 200;
+    first.session.dispatch({ cmd: "key", key: 2, now_ms: now });
+    expect(first.writes.length).toBe(2);
 
     for (let index = 0; index < 12; index += 1) {
       now += 200;
@@ -150,21 +154,21 @@ describe("application save throttling", () => {
         now_ms: now,
       });
     }
-    expect(first.writes.length).toBe(0);
+    expect(first.writes.length).toBe(2);
 
-    first.session.dispatch({ cmd: "key", key: 0, now_ms: now + 200 });
-    expect(first.writes.length).toBe(1);
-    let saved = JSON.parse(first.files.read("/data/sokoban/save.json")!);
-    const firstMoves = saved.series.warehouse.records["1"].state.moves;
-    expect(firstMoves).toBeGreaterThan(0);
     first.session.dispatch({ cmd: "exit", now_ms: now + 400 });
-    expect(first.writes.length).toBe(1);
+    expect(first.writes.length).toBe(3);
     first.session.close();
 
-    const second = await bootApp("sokoban", "推箱子", {
-      "/data/sokoban/save.json": first.files.read(
-        "/data/sokoban/save.json",
-      )!,
+    const firstSavedText = first.files.read("/data/boxoban/save.json")!;
+    const firstSaved = JSON.parse(firstSavedText);
+    expect(firstSaved.version).toBe(1);
+    const firstState = firstSaved.records["1"].state;
+    expect(firstState.moves).toBeGreaterThan(0);
+    const firstMoves = firstState.moves;
+
+    const second = await bootApp("boxoban", "推箱子", {
+      "/data/boxoban/save.json": firstSavedText,
     });
     let resumeNow = 50000;
     second.session.dispatch({ cmd: "key", key: 2, now_ms: resumeNow });
@@ -175,31 +179,30 @@ describe("application save throttling", () => {
         now_ms: resumeNow,
       });
     }
-    second.session.dispatch({
-      cmd: "key",
-      key: 0,
-      now_ms: resumeNow + 200,
-    });
-    expect(second.writes.length).toBe(1);
-    saved = JSON.parse(second.files.read("/data/sokoban/save.json")!);
-    expect(saved.series.warehouse.records["1"].state.moves).toBeGreaterThan(
+    second.session.dispatch({ cmd: "exit", now_ms: resumeNow + 400 });
+    const secondSaved = JSON.parse(
+      second.files.read("/data/boxoban/save.json")!,
+    );
+    expect(secondSaved.records["1"].state.moves).toBeGreaterThanOrEqual(
       firstMoves,
     );
     second.session.close();
   });
 
-  test("sokoban flushes after the dirty-change limit without writing every move", async () => {
-    const { session, writes } = await bootApp("sokoban", "推箱子");
+  test("boxoban flushes after the dirty-change limit without writing every move", async () => {
+    const { session, writes } = await bootApp("boxoban", "推箱子");
     let now = 1000;
+    session.dispatch({ cmd: "key", key: 2, now_ms: now });
+    now += 200;
     session.dispatch({ cmd: "key", key: 2, now_ms: now });
     for (let index = 0; index < 120; index += 1) {
       now += 200;
       session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });
     }
     expect(session.error).toBeNull();
-    expect(writes.length).toBeGreaterThanOrEqual(2);
+    expect(writes.length).toBeGreaterThanOrEqual(3);
     expect(writes.length).toBeLessThan(12);
-    expect(JSON.parse(writes.at(-1)!).version).toBe(4);
+    expect(JSON.parse(writes.at(-1)!).version).toBe(1);
     session.close();
   });
 });
