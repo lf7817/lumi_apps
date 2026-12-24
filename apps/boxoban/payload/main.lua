@@ -1079,7 +1079,7 @@ local function draw_segbar(x, y, width, height, value, maximum, count, style)
     if segment_width < 4 then
         return
     end
-    local track = TONE.surface
+    local track = TONE.surface2
     local fill = TONE.ink
     if style == "dark" then
         track = 86
@@ -1397,9 +1397,9 @@ local function draw_brand(box)
     )
     gfx.text(
         logo.x + glyph + 13,
-        box.y + (box.h >= 54 and 40 or 36),
+        box.y + (box.h >= 54 and 40 or 37),
         "BOXOBAN · 360 LEVELS",
-        10,
+        11,
         false,
         TONE.muted,
         0,
@@ -1523,12 +1523,12 @@ local function draw_board()
         w = board.w + 20,
         h = board.h + 20,
     }
-    draw_panel(frame, 20, TONE.ink, nil, 0, 7, TONE.surface2)
+    draw_panel(frame, 20, TONE.surface, TONE.ink, 4, 7, TONE.surface2)
     gfx.text(
         frame.x,
         frame.y - 22,
         L("FLOOR PLAN / 仓库平面", "FLOOR PLAN / WAREHOUSE"),
-        9,
+        11,
         true,
         TONE.muted,
         0
@@ -1537,7 +1537,7 @@ local function draw_board()
         frame.x + frame.w,
         frame.y - 22,
         L("10 × 10 · 4 箱", "10 × 10 · 4 CRATES"),
-        9,
+        11,
         false,
         TONE.muted,
         2
@@ -1587,18 +1587,18 @@ local function draw_footer(text, right_text, with_barcode)
     local right_width = 0
     if right_text then
         right_width = math.min(
-            132,
-            math.max(38, math.ceil(text_width(right_text, 11, false)) + 10)
+            140,
+            math.max(40, math.ceil(text_width(right_text, 12, false)) + 10)
         )
     end
     local barcode_width = with_barcode and 54 or 0
     local gap = right_text and 10 or 0
     local left_width = width - right_width - gap - (with_barcode and 68 or 0)
-    local left_size = 11
+    local left_size = 12
     if text_width(text, left_size, false) > left_width then
-        left_size = 10
+        left_size = 11
         if text_width(text, left_size, false) > left_width then
-            left_size = 9
+            left_size = 10
         end
     end
     gfx.text(x, y, text, left_size, false, TONE.muted, 0, left_width)
@@ -1606,7 +1606,7 @@ local function draw_footer(text, right_text, with_barcode)
         draw_barcode(x + left_width + 10, y + 1, barcode_width, 10, TONE.muted)
     end
     if right_text then
-        gfx.text(x + width, y, right_text, 11, false, TONE.muted, 2, right_width)
+        gfx.text(x + width, y, right_text, 12, false, TONE.muted, 2, right_width)
     end
 end
 
@@ -1954,7 +1954,7 @@ end
 
 local function draw_tag(x, y, width, height, label, fill, foreground, font_size)
     gfx.rrect(x, y, width, height, math.floor(height / 2), fill)
-    local size = fit_font_size(label, width - 10, font_size or 10, 8)
+    local size = fit_font_size(label, width - 10, font_size or 10, 10)
     gfx.text(
         x + math.floor(width / 2),
         y + math.floor((height - size * 1.15) / 2),
@@ -2004,7 +2004,7 @@ end
 
 local function draw_campaign_hero()
     local box = ui.hero
-    draw_panel(box, 22, TONE.ink, TONE.ink, 4, 7, TONE.surface2)
+    draw_panel(box, 22, TONE.white, TONE.ink, 4, 7, TONE.surface)
     local target = continue_target()
     local all_done = total_completed() >= LEVEL_COUNT
     local target_chapter = chapter_of(target)
@@ -2025,9 +2025,9 @@ local function draw_campaign_hero()
         inner_x,
         box.y + 12,
         L("继续挑战 / CONTINUE", "CONTINUE / KEEP GOING"),
-        9,
+        11,
         true,
-        TONE.surface2,
+        TONE.muted,
         0,
         inner_w - 110
     )
@@ -2037,7 +2037,7 @@ local function draw_campaign_hero()
         string.format("%03d", total_completed()),
         big_size,
         true,
-        TONE.paper,
+        TONE.ink,
         2,
         110
     )
@@ -2047,7 +2047,7 @@ local function draw_campaign_hero()
         "/ 360",
         13,
         true,
-        TONE.paper,
+        TONE.ink,
         2,
         90
     )
@@ -2055,9 +2055,9 @@ local function draw_campaign_hero()
         box.x + box.w - 18,
         box.y + (ui.landscape and 75 or 90),
         L("已完成", "CLEARED"),
-        9,
+        11,
         false,
-        TONE.surface2,
+        TONE.muted,
         2,
         96
     )
@@ -2078,7 +2078,7 @@ local function draw_campaign_hero()
         title,
         title_size,
         true,
-        TONE.paper,
+        TONE.ink,
         0,
         inner_w - 112
     )
@@ -2094,14 +2094,14 @@ local function draw_campaign_hero()
         subtitle = chapter_en(chapter_id)
     end
     local sub_width = inner_w - 104
-    sub_size = fit_font_size(subtitle, sub_width, sub_size, 9)
+    sub_size = fit_font_size(subtitle, sub_width, sub_size, 10)
     gfx.text(
         inner_x,
         sub_y,
         subtitle,
         sub_size,
         is_zh,
-        TONE.paper,
+        TONE.muted,
         0,
         sub_width
     )
@@ -2117,16 +2117,16 @@ local function draw_campaign_hero()
         total_completed(),
         LEVEL_COUNT,
         12,
-        "dark"
+        nil
     )
     local label_y = bar_y + 13
     gfx.text(
         bar_x,
         label_y,
         string.format(L("总进度 %03d / 360", "TOTAL %03d / 360"), total_completed()),
-        9,
+        11,
         false,
-        TONE.surface2,
+        TONE.muted,
         0,
         bar_width - 76
     )
@@ -2137,9 +2137,9 @@ local function draw_campaign_hero()
             L("本卷 %d / 30", "VOL %d / 30"),
             chapter_completed_count(target_chapter)
         ),
-        9,
+        11,
         false,
-        TONE.surface2,
+        TONE.muted,
         2,
         76
     )
@@ -2149,7 +2149,7 @@ local function draw_campaign_hero()
         w = cta_width,
         h = 46,
     }
-    draw_card(cta, 14, TONE.paper, nil, 0)
+    draw_card(cta, 14, TONE.ink, nil, 0)
     local cta_text = all_done and L("查看 →", "VIEW →") or L("继续挑战 →", "CONTINUE →")
     local cta_size = fit_font_size(cta_text, cta.w - 14, 17, 13)
     gfx.text(
@@ -2158,7 +2158,7 @@ local function draw_campaign_hero()
         cta_text,
         cta_size,
         true,
-        TONE.ink,
+        TONE.paper,
         1,
         cta.w - 10
     )
@@ -2173,18 +2173,23 @@ local function draw_campaign_stats()
         string.format("%d / %d", total_stars(), LEVEL_COUNT * 3),
         string.format("%d / 30", chapter_completed_count(chapter_of(continue_target()))),
     }
-    local clear_label = "已完成 / CLEARED"
+    local labels
     if ui.landscape then
-        clear_label = "完成 / CLEARED"
+        labels = {
+            L("完成", "CLEARED"),
+            L("星章", "STARS"),
+            L("当前卷", "VOLUME"),
+        }
+    else
+        labels = {
+            L("已完成 / CLEARED", "CLEARED"),
+            L("星章 / STARS", "STARS"),
+            L("当前卷 / VOLUME", "VOLUME"),
+        }
     end
-    local labels = {
-        L(clear_label, "CLEARED"),
-        L("星章 / STARS", "STARS"),
-        L("当前卷 / VOLUME", "VOLUME"),
-    }
-    local fills = {TONE.white, TONE.wash, TONE.ink}
-    local foregrounds = {TONE.ink, TONE.ink, TONE.paper}
-    local label_colors = {TONE.muted, TONE.muted, TONE.surface2}
+    local fills = {TONE.white, TONE.wash, TONE.steel}
+    local foregrounds = {TONE.ink, TONE.ink, TONE.ink}
+    local label_colors = {TONE.muted, TONE.muted, TONE.muted}
     local shadows = {TONE.surface, TONE.surface, TONE.surface2}
     for index = 1, 3 do
         local card = {
@@ -2205,8 +2210,8 @@ local function draw_campaign_stats()
         local label_size = fit_font_size(
             labels[index],
             card.w - 18,
-            ui.landscape and 8 or 10,
-            7
+            11,
+            10
         )
         gfx.text(
             card.x + 11,
@@ -2258,21 +2263,21 @@ local function draw_volume_panel(box)
         pill_text = L("完成 20 关解锁下一卷", "20 CLEARS TO NEXT")
     end
     local pill_width = math.min(
-        160,
-        math.max(70, math.ceil(text_width(pill_text, 9, true)) + 18)
+        170,
+        math.max(74, math.ceil(text_width(pill_text, 11, true)) + 20)
     )
     local pill_x = box.x + box.w - 15 - pill_width
     gfx.text(
         x,
         box.y + 12,
         L("CURRENT VOLUME / 当前卷", "CURRENT VOLUME"),
-        9,
+        11,
         true,
         TONE.muted,
         0,
         pill_x - x - 8
     )
-    draw_tag(pill_x, box.y + 10, pill_width, 22, pill_text, TONE.ink, TONE.paper, 9)
+    draw_tag(pill_x, box.y + 10, pill_width, 24, pill_text, TONE.ink, TONE.paper, 11)
     local number_text = string.format("%02d", chapter_id)
     local number_y = box.y + 38
     gfx.text(x, number_y, number_text, 64, true, TONE.ink, 0)
@@ -2289,7 +2294,7 @@ local function draw_volume_panel(box)
         box.x + box.w - 15 - name_x
     )
     local subtitle = chapter_en(chapter_id) .. " · " .. tier_name(chapter_tier(chapter_id))
-    local sub_size = fit_font_size(subtitle, box.x + box.w - 15 - name_x, 9, 7)
+    local sub_size = fit_font_size(subtitle, box.x + box.w - 15 - name_x, 11, 10)
     gfx.text(
         name_x,
         box.y + 74,
@@ -2317,7 +2322,7 @@ local function draw_volume_panel(box)
         x + text_width(count_text, 14, true) + 6,
         footer_y + 2,
         L("已完成", "CLEARED"),
-        10,
+        11,
         false,
         TONE.muted,
         0
@@ -2326,7 +2331,7 @@ local function draw_volume_panel(box)
         x + width,
         footer_y + 2,
         string.format(L("星章 %d / 90", "STARS %d / 90"), stars),
-        10,
+        11,
         false,
         TONE.muted,
         2
@@ -2344,11 +2349,7 @@ local function draw_chapter_card(chapter_id, box)
     if locked then
         fill = TONE.surface
     elseif active then
-        fill = TONE.ink
-    elseif done then
         fill = TONE.white
-    elseif completed > 0 then
-        fill = TONE.wash
     else
         fill = TONE.wash
     end
@@ -2366,7 +2367,7 @@ local function draw_chapter_card(chapter_id, box)
             active and TONE.surface2 or TONE.surface
         )
     end
-    local foreground = active and TONE.paper or (locked and TONE.muted or TONE.ink)
+    local foreground = locked and TONE.muted or TONE.ink
     local number_size = clamp(math.floor(box.h * 0.22), 30, 38)
     gfx.text(
         box.x + 12,
@@ -2378,12 +2379,12 @@ local function draw_chapter_card(chapter_id, box)
         0
     )
     local tier = chapter_tier(chapter_id)
-    local pill_width = 58
-    local pill_height = 22
+    local pill_width = 64
+    local pill_height = 24
     local pill_x = box.x + box.w - 12 - pill_width
     local pill_y = box.y + 9
-    local pill_fill = active and TONE.paper or (locked and TONE.surface2 or TONE.ink)
-    local pill_text_color = active and TONE.ink or (locked and TONE.muted or TONE.paper)
+    local pill_fill = locked and TONE.surface2 or TONE.ink
+    local pill_text_color = locked and TONE.muted or TONE.paper
     draw_tag(
         pill_x,
         pill_y,
@@ -2392,7 +2393,7 @@ local function draw_chapter_card(chapter_id, box)
         tier_name(tier),
         pill_fill,
         pill_text_color,
-        10
+        11
     )
     local name_y = box.y + math.ceil(number_size * 1.15) + 11
     local name_max = box.w - 24 - (locked and 48 or 0)
@@ -2409,15 +2410,17 @@ local function draw_chapter_card(chapter_id, box)
         name_max
     )
     local en_y = name_y + math.ceil(name_size * 1.15) + 2
+    local en_title = chapter_en(chapter_id)
+    local en_max = box.w - 24 - (locked and 44 or 0)
     gfx.text(
         box.x + 12,
         en_y,
-        chapter_en(chapter_id),
-        9,
+        en_title,
+        fit_font_size(en_title, en_max, 11, 10),
         true,
-        active and TONE.surface2 or (locked and TONE.muted or TONE.muted),
+        TONE.muted,
         0,
-        box.w - 24 - (locked and 44 or 0)
+        en_max
     )
     if locked then
         draw_lock_icon(
@@ -2436,7 +2439,7 @@ local function draw_chapter_card(chapter_id, box)
         completed,
         LEVELS_PER_CHAPTER,
         10,
-        active and "dark" or (locked and "dim" or nil)
+        locked and "dim" or nil
     )
     local foot_y = box.y + box.h - 20
     if locked then
@@ -2448,7 +2451,7 @@ local function draw_chapter_card(chapter_id, box)
             box.x + 12,
             foot_y,
             lock_text,
-            9,
+            11,
             false,
             TONE.muted,
             0,
@@ -2460,9 +2463,9 @@ local function draw_chapter_card(chapter_id, box)
             box.x + 12,
             foot_y,
             count_text,
-            10,
+            11,
             true,
-            active and TONE.surface2 or TONE.muted,
+            TONE.muted,
             0,
             80
         )
@@ -2475,20 +2478,20 @@ local function draw_chapter_card(chapter_id, box)
             tag_text = L("已解锁", "OPEN")
         end
         local tag_width = math.max(
-            36,
-            math.ceil(text_width(tag_text, 9, true)) + 16
+            42,
+            math.ceil(text_width(tag_text, 11, true)) + 16
         )
         local tag_x = box.x + box.w - 12 - tag_width
-        local tag_y = box.y + box.h - 22
+        local tag_y = box.y + box.h - 24
         draw_tag(
             tag_x,
             tag_y,
             tag_width,
-            18,
+            20,
             tag_text,
-            active and TONE.paper or TONE.ink,
-            active and TONE.ink or TONE.paper,
-            9
+            TONE.ink,
+            TONE.paper,
+            11
         )
     end
 end
@@ -2512,9 +2515,9 @@ local function draw_campaign()
     if is_zh then
         gfx.text(
             ui.section_x + text_width(heading, heading_size, true) + 8,
-            ui.section_y + 9,
+            ui.section_y + 8,
             "VOLUMES",
-            9,
+            11,
             true,
             TONE.muted,
             0
@@ -2522,13 +2525,13 @@ local function draw_campaign()
     end
     local rule_text = L("完成 20 关解锁下一卷", "20 CLEARS TO NEXT VOL")
     local rule_width = math.min(
-        210,
-        math.max(76, math.ceil(text_width(rule_text, 9, true)) + 18)
+        230,
+        math.max(84, math.ceil(text_width(rule_text, 11, true)) + 20)
     )
     local rule_x = ui.section_x + ui.section_w - rule_width
-    local rule_y = ui.section_y + 3
+    local rule_y = ui.section_y + 1
     draw_card(
-        {x = rule_x, y = rule_y, w = rule_width, h = 22},
+        {x = rule_x, y = rule_y, w = rule_width, h = 25},
         11,
         TONE.wash,
         TONE.ink,
@@ -2538,7 +2541,7 @@ local function draw_campaign()
         rule_x + math.floor(rule_width / 2),
         rule_y + 5,
         rule_text,
-        9,
+        11,
         true,
         TONE.ink,
         1,
@@ -2589,10 +2592,10 @@ local function draw_level_tile(level, local_id, box)
         stroke = 3
         shadow = 0
     elseif current then
-        fill = TONE.ink
+        fill = TONE.wash
         border = TONE.ink
         shadow = 3
-        shadow_color = TONE.surface2
+        shadow_color = TONE.surface
     end
     if shadow > 0 then
         draw_panel(box, 14, fill, border, stroke, shadow, shadow_color)
@@ -2600,7 +2603,7 @@ local function draw_level_tile(level, local_id, box)
         draw_panel(box, 14, fill, border, stroke, 0)
         draw_lock_stripes(box, TONE.line)
     end
-    local foreground = current and TONE.paper or (locked and TONE.muted or TONE.ink)
+    local foreground = locked and TONE.muted or TONE.ink
     local number_size = current and 29 or 28
     gfx.text(
         box.x + 10,
@@ -2618,16 +2621,16 @@ local function draw_level_tile(level, local_id, box)
         gfx.line(cx - 4, cy, cx - 1, cy + 3, 3, TONE.paper)
         gfx.line(cx - 1, cy + 3, cx + 5, cy - 4, 3, TONE.paper)
     elseif current then
-        local tag_width = 40
+        local tag_width = 46
         draw_tag(
             box.x + box.w - tag_width - 8,
             box.y + 8,
             tag_width,
-            16,
+            20,
             "NEXT",
-            TONE.paper,
             TONE.ink,
-            8
+            TONE.paper,
+            11
         )
     elseif locked then
         draw_lock_icon(
@@ -2637,13 +2640,13 @@ local function draw_level_tile(level, local_id, box)
             TONE.muted
         )
     end
-    local meta_y = box.y + box.h - 18
+    local meta_y = box.y + box.h - 20
     if locked then
         gfx.text(
             box.x + math.floor(box.w / 2),
             meta_y,
             L("锁定", "LOCKED"),
-            10,
+            12,
             false,
             TONE.muted,
             1,
@@ -2655,11 +2658,11 @@ local function draw_level_tile(level, local_id, box)
             or 0
         draw_stars(
             box.x + math.floor(box.w / 2),
-            box.y + box.h - 40,
+            box.y + box.h - 43,
             stars,
-            math.max(6, math.min(8, math.floor(box.w * 0.06))),
-            math.max(14, math.floor(box.w * 0.14)),
-            current and TONE.paper or TONE.ink
+            math.max(8, math.min(9, math.floor(box.w * 0.07))),
+            math.max(16, math.floor(box.w * 0.15)),
+            TONE.ink
         )
         local meta
         if completed then
@@ -2674,9 +2677,9 @@ local function draw_level_tile(level, local_id, box)
             box.x + math.floor(box.w / 2),
             meta_y,
             meta,
-            10,
+            12,
             false,
-            current and TONE.surface2 or TONE.muted,
+            TONE.muted,
             1,
             box.w - 12
         )
@@ -2689,44 +2692,30 @@ local function draw_level_legend(right_x, y)
         {label = L("已完成", "DONE"), kind = "done"},
         {label = L("锁定", "LOCKED"), kind = "locked"},
     }
+    local font_size = 12
     local item_widths = {}
     local total = 0
     for index, item in ipairs(items) do
-        local width = 15 + text_width(item.label, 9, true)
+        local width = 16 + text_width(item.label, font_size, true)
         item_widths[index] = width
-        total = total + width + (index > 1 and 14 or 0)
+        total = total + width + (index > 1 and 16 or 0)
     end
     local x = right_x - total
     for index, item in ipairs(items) do
         if item.kind == "current" then
-            gfx.rrect(x, y + 1, 10, 10, 2, TONE.ink)
+            gfx.rrect(x, y + 1, 12, 12, 2, TONE.ink)
         elseif item.kind == "done" then
-            gfx.circle(x + 5, y + 6, 5, TONE.ink)
-            gfx.line(x + 2, y + 6, x + 4, y + 8, 2, TONE.paper)
-            gfx.line(x + 4, y + 8, x + 8, y + 3, 2, TONE.paper)
+            gfx.circle(x + 6, y + 7, 6, TONE.ink)
+            gfx.line(x + 3, y + 7, x + 5, y + 9, 2, TONE.paper)
+            gfx.line(x + 5, y + 9, x + 9, y + 4, 2, TONE.paper)
         else
-            gfx.rrect(x, y + 1, 10, 10, 2, TONE.surface)
-            gfx.ring(x, y + 1, 10, 10, 2, 2, TONE.line)
-            gfx.line(x + 2, y + 9, x + 8, y + 3, 1, TONE.line)
+            gfx.rrect(x, y + 1, 12, 12, 2, TONE.surface)
+            gfx.ring(x, y + 1, 12, 12, 2, 2, TONE.line)
+            gfx.line(x + 3, y + 10, x + 9, y + 4, 1, TONE.line)
         end
-        gfx.text(x + 15, y, item.label, 9, true, TONE.muted, 0)
-        x = x + item_widths[index] + 14
+        gfx.text(x + 16, y, item.label, font_size, true, TONE.muted, 0)
+        x = x + item_widths[index] + 16
     end
-end
-
-local function draw_paper_button(box, label)
-    draw_panel(box, 15, TONE.paper, TONE.paper, 3, 4, TONE.surface2)
-    local size = fit_font_size(label, box.w - 18, clamp(math.floor(box.h * 0.32), 14, 18), 11)
-    gfx.text(
-        box.x + math.floor(box.w / 2),
-        box.y + math.floor((box.h - size * 1.15) / 2),
-        label,
-        size,
-        true,
-        TONE.ink,
-        1,
-        box.w - 12
-    )
 end
 
 local function draw_levels()
@@ -2736,7 +2725,7 @@ local function draw_levels()
     local continue_level = chapter_continue_target(chapter)
     if ui.landscape then
         local poster = ui.poster
-        draw_panel(poster, 22, TONE.ink, TONE.ink, 4, 7, TONE.surface2)
+        draw_panel(poster, 22, TONE.wash, TONE.ink, 4, 7, TONE.surface)
         draw_icon_button(ui.back, "back")
         draw_icon_button(ui.help, "help")
         local tier_text = string.format(
@@ -2744,16 +2733,16 @@ local function draw_levels()
             tier_name(chapter_tier(chapter)),
             chapter_tier(chapter) == 1 and "EASY" or (chapter_tier(chapter) == 2 and "HARD" or "EXPERT")
         )
-        local tier_width = math.ceil(text_width(tier_text, 9, true)) + 18
+        local tier_width = math.ceil(text_width(tier_text, 11, true)) + 20
         draw_tag(
             poster.x + 16,
             poster.y + 80,
             tier_width,
-            22,
+            24,
             tier_text,
-            TONE.paper,
             TONE.ink,
-            9
+            TONE.paper,
+            11
         )
         gfx.text(
             poster.x + 14,
@@ -2761,7 +2750,7 @@ local function draw_levels()
             string.format("%02d", chapter),
             88,
             true,
-            TONE.paper,
+            TONE.ink,
             0
         )
         gfx.text(
@@ -2770,19 +2759,19 @@ local function draw_levels()
             chapter_name(chapter),
             26,
             true,
-            TONE.paper,
+            TONE.ink,
             0,
             poster.w - 32
         )
         local en_text = chapter_en(chapter) .. " / VOL." .. string.format("%02d", chapter)
-        local en_size = fit_font_size(en_text, poster.w - 32, 9, 7)
+        local en_size = fit_font_size(en_text, poster.w - 32, 11, 10)
         gfx.text(
             poster.x + 16,
             poster.y + 252,
             en_text,
             en_size,
             true,
-            TONE.surface2,
+            TONE.muted,
             0,
             poster.w - 32
         )
@@ -2795,7 +2784,7 @@ local function draw_levels()
             completed,
             15,
             3,
-            "dark"
+            nil
         )
         local stat_gap = 8
         local stat_w = math.floor((poster.w - 32 - stat_gap) / 2)
@@ -2814,15 +2803,15 @@ local function draw_levels()
         }
         for _, item in ipairs(stats) do
             local box = {x = item.x, y = stat_y, w = stat_w, h = 56}
-            gfx.rrect(box.x, box.y, box.w, box.h, 11, TONE.ink)
-            gfx.ring(box.x, box.y, box.w, box.h, 11, 2, TONE.paper)
+            gfx.rrect(box.x, box.y, box.w, box.h, 11, TONE.white)
+            gfx.ring(box.x, box.y, box.w, box.h, 11, 2, TONE.ink)
             gfx.text(
                 box.x + 9,
                 box.y + 7,
                 item.label,
-                9,
+                11,
                 true,
-                TONE.surface2,
+                TONE.muted,
                 0,
                 box.w - 18
             )
@@ -2833,7 +2822,7 @@ local function draw_levels()
                 item.value,
                 value_size,
                 true,
-                TONE.paper,
+                TONE.ink,
                 0,
                 box.w - 18
             )
@@ -2848,16 +2837,16 @@ local function draw_levels()
         else
             unlock_text = L("完成 20 关解锁下一卷", "20 CLEARS TO NEXT")
         end
-        local unlock_width = math.max(60, math.ceil(text_width(unlock_text, 9, true)) + 16)
+        local unlock_width = math.max(64, math.ceil(text_width(unlock_text, 11, true)) + 20)
         draw_tag(
             poster.x + 16,
             poster.y + 416,
             unlock_width,
-            22,
+            24,
             unlock_text,
-            TONE.paper,
             TONE.ink,
-            9
+            TONE.paper,
+            11
         )
         local remaining = math.max(0, UNLOCK_PER_CHAPTER - completed)
         local note
@@ -2878,9 +2867,9 @@ local function draw_levels()
             poster.x + 16,
             poster.y + 446,
             note,
-            10,
+            fit_font_size(note, poster.w - 32, 12, 10),
             false,
-            TONE.surface2,
+            TONE.muted,
             0,
             poster.w - 32
         )
@@ -2888,7 +2877,7 @@ local function draw_levels()
             L("继续第 %02d 关 →", "LEVEL %02d →"),
             local_level(continue_level)
         )
-        draw_paper_button(ui.continue, continue_text)
+        draw_button(ui.continue, continue_text, true, false)
         gfx.text(
             ui.grid.x,
             25,
@@ -2901,9 +2890,9 @@ local function draw_levels()
         if is_zh then
             gfx.text(
                 ui.grid.x + text_width("关卡", 21, true) + 8,
-                34,
+                33,
                 "LEVELS",
-                9,
+                11,
                 true,
                 TONE.muted,
                 0
@@ -2923,7 +2912,16 @@ local function draw_levels()
         local subtitle = tier_name(chapter_tier(chapter))
             .. "  ·  "
             .. chapter_en(chapter)
-        gfx.text(90, 52, subtitle, 10, true, TONE.muted, 0, W - 196)
+        gfx.text(
+            90,
+            50,
+            subtitle,
+            fit_font_size(subtitle, W - 196, 12, 10),
+            true,
+            TONE.muted,
+            0,
+            W - 196
+        )
         local summary = ui.summary
         draw_panel(summary, 18, TONE.white, TONE.ink, 4, 4, TONE.surface)
         local content_x = summary.x + 16
@@ -2936,7 +2934,7 @@ local function draw_levels()
             content_x,
             summary.y + 10,
             micro,
-            9,
+            11,
             true,
             TONE.muted,
             0,
@@ -2958,7 +2956,7 @@ local function draw_levels()
             content_x + text_width(count_text, 21, true) + 8,
             summary.y + 77,
             L("已完成", "CLEARED"),
-            10,
+            12,
             true,
             TONE.muted,
             0
@@ -2967,7 +2965,7 @@ local function draw_levels()
             content_x + content_width,
             summary.y + 75,
             string.format(L("星章 %d / 90", "STARS %d / 90"), stars),
-            11,
+            12,
             false,
             TONE.muted,
             2
@@ -2992,23 +2990,23 @@ local function draw_game_title()
     draw_icon_button(ui.level_button, "levels")
     draw_icon_button(ui.help_button, "help")
     local plate = ui.level_plate
-    draw_panel(plate, 16, TONE.ink, TONE.ink, 3, 3, TONE.surface2)
+    draw_panel(plate, 16, TONE.white, TONE.ink, 3, 3, TONE.surface)
     local align = ui.landscape and 0 or 1
     local text_x = ui.landscape and plate.x + 14 or plate.x + math.floor(plate.w / 2)
     local code = string.format("%02d-%02d", chapter_id, local_id)
-    gfx.text(text_x, plate.y + 6, code, 27, true, TONE.paper, align)
+    gfx.text(text_x, plate.y + 6, code, 27, true, TONE.ink, align)
     local subtitle = L(
         chapter_name(chapter_id) .. " · " .. chapter_en(chapter_id),
         chapter_en(chapter_id)
     )
-    local sub_size = fit_font_size(subtitle, plate.w - (ui.landscape and 28 or 18), 9, 7)
+    local sub_size = fit_font_size(subtitle, plate.w - (ui.landscape and 28 or 18), 11, 10)
     gfx.text(
         text_x,
         plate.y + 36,
         subtitle,
         sub_size,
         true,
-        TONE.surface2,
+        TONE.muted,
         align,
         plate.w - (ui.landscape and 28 or 18)
     )
@@ -3025,14 +3023,14 @@ local function draw_game_stats()
         string.format("%02d", pushes),
         current_par > 0 and tostring(current_par) or "—",
     }
-    local fills = {TONE.white, TONE.wash, TONE.ink}
-    local foregrounds = {TONE.ink, TONE.ink, TONE.paper}
-    local label_colors = {TONE.muted, TONE.muted, TONE.surface2}
+    local fills = {TONE.white, TONE.wash, TONE.steel}
+    local foregrounds = {TONE.ink, TONE.ink, TONE.ink}
+    local label_colors = {TONE.muted, TONE.muted, TONE.muted}
     local shadows = {TONE.surface, TONE.surface, TONE.surface2}
     for index = 1, 3 do
         local card = ui.stat_cards[index]
         draw_panel(card, 15, fills[index], TONE.ink, 3, 3, shadows[index])
-        local label_size = fit_font_size(labels[index], card.w - 18, 9, 7)
+        local label_size = fit_font_size(labels[index], card.w - 18, 11, 10)
         gfx.text(
             card.x + 10,
             card.y + 8,
@@ -3083,7 +3081,7 @@ local function draw_game_mission()
         box.x + 14,
         box.y + (large and 14 or 7),
         L("TARGETS / 归位进度", "TARGETS / ON GOAL"),
-        9,
+        11,
         true,
         TONE.muted,
         0,
@@ -3124,7 +3122,7 @@ local function draw_game_mission()
             hint_x,
             box.y + 42,
             L("把 4 个箱子", "Push all 4 crates"),
-            10,
+            12,
             true,
             TONE.muted,
             2,
@@ -3134,7 +3132,7 @@ local function draw_game_mission()
             hint_x,
             box.y + 59,
             L("全部推入目标位", "onto the targets"),
-            10,
+            12,
             false,
             TONE.muted,
             2,
@@ -3159,7 +3157,7 @@ local function draw_game_mission()
             hint_x,
             box.y + 22,
             L("全部归位即过关", "All targets filled"),
-            9,
+            12,
             false,
             TONE.muted,
             2,
@@ -3192,21 +3190,21 @@ local function draw_game_volume()
         pill_text = L("完成 20 关解锁下一卷", "20 CLEARS TO NEXT")
     end
     local pill_width = math.min(
-        160,
-        math.max(70, math.ceil(text_width(pill_text, 9, true)) + 18)
+        170,
+        math.max(74, math.ceil(text_width(pill_text, 11, true)) + 20)
     )
     local pill_x = box.x + box.w - 14 - pill_width
     gfx.text(
         x,
         box.y + 12,
         L("CURRENT VOLUME / 当前卷", "CURRENT VOLUME"),
-        9,
+        11,
         true,
         TONE.muted,
         0,
         pill_x - x - 8
     )
-    draw_tag(pill_x, box.y + 10, pill_width, 22, pill_text, TONE.ink, TONE.paper, 9)
+    draw_tag(pill_x, box.y + 10, pill_width, 24, pill_text, TONE.ink, TONE.paper, 11)
     local number_text = string.format("%02d", chapter_id)
     gfx.text(x, box.y + 36, number_text, 42, true, TONE.ink, 0)
     local number_width = text_width(number_text, 42, true)
@@ -3232,7 +3230,7 @@ local function draw_game_volume()
         name_x,
         box.y + 68,
         subtitle,
-        fit_font_size(subtitle, name_max, 9, 8),
+        fit_font_size(subtitle, name_max, 11, 10),
         true,
         TONE.muted,
         0,
@@ -3259,12 +3257,12 @@ local function draw_game_volume()
     else
         foot_left = L("本卷已完成", "VOLUME CLEARED")
     end
-    gfx.text(x, foot_y, foot_left, 9, false, TONE.muted, 0, width - 110)
+    gfx.text(x, foot_y, foot_left, 11, false, TONE.muted, 0, width - 110)
     gfx.text(
         x + width,
         foot_y,
         string.format(L("星章 %d / 90", "STARS %d / 90"), stars),
-        9,
+        11,
         true,
         TONE.muted,
         2,
@@ -3273,17 +3271,17 @@ local function draw_game_volume()
 end
 
 local function draw_gesture_band(box)
-    draw_card(box, 14, TONE.ink, nil, 0)
+    draw_card(box, 14, TONE.wash, TONE.ink, 3)
     local icon_size = 26
     draw_gesture_motif(
         box.x + 12,
         box.y + math.floor((box.h - icon_size) / 2),
         icon_size,
-        TONE.paper
+        TONE.ink
     )
     local text_x = box.x + 46
     local right_text = L("纯手势 · 无方向键", "GESTURE ONLY")
-    local right_size = 9
+    local right_size = 11
     local right_width = math.ceil(text_width(right_text, right_size, true))
     local right_x = box.x + box.w - 12
     local label = L("滑动棋盘移动 · 每次一格", "SWIPE THE BOARD · ONE CELL")
@@ -3296,7 +3294,7 @@ local function draw_gesture_band(box)
         label,
         label_size,
         true,
-        TONE.paper,
+        TONE.ink,
         0,
         label_width
     )
@@ -3306,7 +3304,7 @@ local function draw_gesture_band(box)
         right_text,
         right_size,
         true,
-        TONE.surface2,
+        TONE.muted,
         2,
         right_width
     )
@@ -3360,7 +3358,7 @@ local function draw_help_overlay()
         card.x + card.w - 28,
         card.y + 34,
         "BOXOBAN / RULES",
-        10,
+        11,
         true,
         TONE.muted,
         2
@@ -3436,7 +3434,7 @@ local function draw_help_overlay()
         card.x + 28,
         attr_y,
         attr1,
-        fit_font_size(attr1, attr_max, 10, 8),
+        fit_font_size(attr1, attr_max, 12, 10),
         false,
         TONE.muted,
         0,
@@ -3444,9 +3442,9 @@ local function draw_help_overlay()
     )
     gfx.text(
         card.x + 28,
-        attr_y + 19,
+        attr_y + 20,
         attr2,
-        fit_font_size(attr2, attr_max, 10, 8),
+        fit_font_size(attr2, attr_max, 12, 10),
         false,
         TONE.muted,
         0,
@@ -3531,32 +3529,32 @@ local function draw_win_overlay()
         card.w - 10,
         header_height - 5,
         19,
-        TONE.ink
+        TONE.wash
     )
     gfx.fill(
         card.x + 5,
         card.y + 54,
         card.w - 10,
         header_height - 54,
-        TONE.ink
+        TONE.wash
     )
     draw_dashed_rule(card.x + 22, card.y + header_height + 6, card.w - 44, TONE.line)
     gfx.text(
         card.x + 22,
         card.y + 14,
         L("LEVEL CLEAR / 关卡完成", "LEVEL CLEAR"),
-        10,
+        11,
         true,
-        TONE.surface2,
+        TONE.muted,
         0
     )
     gfx.text(
         card.x + card.w - 22,
-        card.y + 16,
+        card.y + 15,
         "BOXOBAN",
-        10,
+        11,
         true,
-        TONE.surface2,
+        TONE.muted,
         2
     )
     local chapter_id = chapter_of(current_level)
@@ -3567,7 +3565,7 @@ local function draw_win_overlay()
         string.format("%02d-%02d", chapter_id, local_id),
         42,
         true,
-        TONE.paper,
+        TONE.ink,
         0
     )
     gfx.text(
@@ -3583,11 +3581,11 @@ local function draw_win_overlay()
                 chapter_en(chapter_id)
             ),
             card.w - 44,
-            10,
-            8
+            11,
+            10
         ),
         true,
-        TONE.surface2,
+        TONE.muted,
         0,
         card.w - 44
     )
@@ -3608,7 +3606,7 @@ local function draw_win_overlay()
         card.x + math.floor(card.w / 2),
         card.y + 185,
         sub,
-        10,
+        12,
         true,
         TONE.muted,
         1,
@@ -3627,9 +3625,9 @@ local function draw_win_overlay()
         info.par > 0 and tostring(info.par) or "—",
         tostring(info.best_moves or info.moves),
     }
-    local fills = {TONE.white, TONE.wash, TONE.ink}
-    local foregrounds = {TONE.ink, TONE.ink, TONE.paper}
-    local label_colors = {TONE.muted, TONE.muted, TONE.surface2}
+    local fills = {TONE.white, TONE.wash, TONE.steel}
+    local foregrounds = {TONE.ink, TONE.ink, TONE.ink}
+    local label_colors = {TONE.muted, TONE.muted, TONE.muted}
     for index = 1, 3 do
         local box = {
             x = card.x + 22 + (index - 1) * (stat_w + stat_gap),
@@ -3638,7 +3636,7 @@ local function draw_win_overlay()
             h = 62,
         }
         draw_card(box, 12, fills[index], TONE.ink, 3)
-        local label_size = fit_font_size(labels[index], box.w - 18, 9, 7)
+        local label_size = fit_font_size(labels[index], box.w - 18, 11, 10)
         gfx.text(
             box.x + 9,
             box.y + 8,
@@ -3666,7 +3664,7 @@ local function draw_win_overlay()
         local badge_text = L("新纪录 / NEW BEST", "NEW BEST")
         local badge_width = math.min(
             150,
-            math.max(92, math.ceil(text_width(badge_text, 9, true)) + 20)
+            math.max(92, math.ceil(text_width(badge_text, 11, true)) + 20)
         )
         draw_tag(
             hint_x,
@@ -3676,7 +3674,7 @@ local function draw_win_overlay()
             badge_text,
             TONE.ink,
             TONE.paper,
-            9
+            11
         )
         hint_x = hint_x + badge_width + 10
         hint_width = card.x + card.w - 22 - hint_x
@@ -3693,7 +3691,7 @@ local function draw_win_overlay()
     else
         hint = L("全部 360 关完成", "All 360 levels cleared")
     end
-    local hint_size = fit_font_size(hint, hint_width, 11, 8)
+    local hint_size = fit_font_size(hint, hint_width, 12, 10)
     gfx.text(
         hint_x,
         ribbon_y + math.floor((24 - hint_size * 1.15) / 2) + 1,
