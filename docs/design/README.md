@@ -1,12 +1,12 @@
 # 界面预览与导出约定
 
-本目录保存 `apps/` 中应用当前实现的界面预览图，均由浏览器模拟器运行对应 `main.lua` 后生成，用于展示布局、灰阶层级和电子墨水界面效果。应用代码与模拟器是渲染基准，预览图必须与模拟器一致。`boxoban/` 另外保留重设计画板及其导出源 `ui-redesign.html`，作为已实现界面的设计基线，实际界面会随存档进度显示不同数据。
+本目录保存 `apps/` 中应用当前实现的界面预览图，均由浏览器模拟器运行对应 `main.lua` 后生成，用于展示布局、灰阶层级和电子墨水界面效果。应用代码与模拟器是渲染基准，预览图必须与模拟器一致。`boxoban/` 另外保留 `ui-redesign.html` 作为当前画板的浏览索引与设计规则说明，实际界面会随存档进度显示不同数据。
 
 ## 目录
 
 - [`2048/`](2048/README.md)：2048 首页、游戏页、设置页与竖屏游戏页
 - [`magic-tower-classic/`](magic-tower-classic/README.md)：魔塔·经典布局与视觉实现基线、标题页、设置页、对话与战斗方案
-- [`boxoban/`](boxoban/README.md)：推箱子“货运档案 / Cargo Ledger”界面设计基线与画板（已落地到 `apps/boxoban/payload/main.lua`）
+- [`boxoban/`](boxoban/README.md)：推箱子“货运档案 / Cargo Ledger”当前界面预览与设计基线（已同步至 `apps/boxoban/payload/main.lua`）
 
 ## 尺寸与视口
 

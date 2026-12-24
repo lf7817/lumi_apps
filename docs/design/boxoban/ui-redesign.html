@@ -3,48 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>推箱子 · UI 重设计稿</title>
+  <title>推箱子 · 货运档案界面设计</title>
   <style>
     :root {
-      --paper: #f7f7f2;
-      --white: #ffffff;
-      --wash: #e7e7e1;
-      --surface: #cfcfc8;
-      --surface-2: #b8b8b1;
-      --line: #96968f;
-      --muted: #5b5b55;
-      --ink: #151513;
-      --shadow: 7px 7px 0 #b8b8b1;
-      --shadow-sm: 4px 4px 0 #b8b8b1;
+      --paper: #ffffff;
+      --wash: #eeeeee;
+      --surface: #cccccc;
+      --steel: #bcbcbc;
+      --shadow: #bababa;
+      --line: #999999;
+      --muted: #575757;
+      --ink: #0d0d0d;
       --font: "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Noto Sans CJK SC", sans-serif;
     }
 
     * { box-sizing: border-box; }
 
-    html { background: #e8e6df; }
+    html { background: #e9e8e3; }
 
     body {
       margin: 0;
       color: var(--ink);
       font-family: var(--font);
       background:
-        radial-gradient(circle at 12% 0, #faf9f4 0, transparent 34%),
-        linear-gradient(180deg, #f1efe8 0%, #e7e5dd 58%, #dddad0 100%);
+        radial-gradient(circle at 12% 0, #fbfbf8 0, transparent 34%),
+        linear-gradient(180deg, #f3f2ed 0%, #e8e7e1 58%, #dddbd3 100%);
     }
 
-    button { font-family: inherit; }
-
     .page {
-      width: min(1340px, calc(100% - 44px));
+      width: min(1360px, calc(100% - 44px));
       margin: 0 auto;
-      padding: 46px 0 90px;
+      padding: 46px 0 88px;
     }
 
     .hero {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
       gap: 28px;
-      align-items: end;
       padding-bottom: 28px;
       border-bottom: 2px solid var(--ink);
     }
@@ -76,14 +72,14 @@
     }
 
     .hero p {
-      max-width: 800px;
+      max-width: 760px;
       margin: 18px 0 0;
       color: var(--muted);
-      font-size: 17px;
+      font-size: 16px;
       line-height: 1.72;
     }
 
-    .draft-tag {
+    .status {
       display: inline-flex;
       align-items: center;
       gap: 9px;
@@ -91,14 +87,13 @@
       border: 3px solid var(--ink);
       border-radius: 999px;
       background: var(--paper);
-      box-shadow: var(--shadow-sm);
+      box-shadow: 4px 4px 0 var(--shadow);
       font-size: 13px;
       font-weight: 900;
-      letter-spacing: .06em;
       white-space: nowrap;
     }
 
-    .draft-tag::before {
+    .status::before {
       width: 10px;
       height: 10px;
       border-radius: 50%;
@@ -106,87 +101,82 @@
       content: "";
     }
 
-    .concept-grid {
+    .grid-2 {
       display: grid;
-      grid-template-columns: minmax(0, 1.5fr) minmax(320px, .75fr);
-      gap: 22px;
-      margin: 28px 0 22px;
+      grid-template-columns: minmax(0, 1.3fr) minmax(320px, .7fr);
+      gap: 20px;
+      margin: 28px 0 20px;
     }
 
-    .concept-card,
-    .palette-card {
+    .card {
       padding: 22px 24px;
       border: 3px solid var(--ink);
       border-radius: 22px;
       background: var(--paper);
-      box-shadow: var(--shadow);
+      box-shadow: 7px 7px 0 var(--shadow);
     }
 
-    .concept-card h2,
-    .palette-card h2 {
+    .card h2 {
       margin: 0 0 10px;
       font-size: 22px;
       font-weight: 900;
     }
 
-    .concept-card p {
+    .card p {
       margin: 0;
       color: var(--muted);
       font-size: 14px;
       line-height: 1.7;
     }
 
-    .chip-row {
+    .swatches {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 9px;
+      margin: 16px 0 8px;
+    }
+
+    .swatch {
+      height: 42px;
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+    }
+
+    .swatch-label {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .chips {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-top: 16px;
+      margin-top: 14px;
     }
 
     .chip {
       padding: 6px 11px;
       border: 2px solid var(--ink);
       border-radius: 999px;
-      background: var(--white);
+      background: var(--wash);
       font-size: 12px;
       font-weight: 800;
     }
 
-    .chip.dark { background: var(--ink); color: var(--paper); }
-
-    .swatches {
-      display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      gap: 8px;
-      margin: 14px 0 10px;
-    }
-
-    .swatch {
-      height: 38px;
-      border: 2px solid var(--ink);
-      border-radius: 10px;
-    }
-
-    .palette-legend {
-      display: flex;
-      justify-content: space-between;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: .04em;
-    }
-
-    .principle-row {
+    .principles {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
-      margin: 24px 0 46px;
+      margin: 24px 0 44px;
     }
 
     .principle {
-      padding: 17px 18px;
+      padding: 16px 18px;
       border-top: 5px solid var(--ink);
-      background: rgba(255,255,255,.5);
+      background: rgba(255, 255, 255, .58);
     }
 
     .principle b {
@@ -203,11 +193,11 @@
 
     .section-head {
       display: flex;
-      align-items: end;
+      align-items: flex-end;
       justify-content: space-between;
       gap: 20px;
-      margin: 50px 0 18px;
-      padding-top: 28px;
+      margin: 48px 0 16px;
+      padding-top: 26px;
       border-top: 2px solid var(--ink);
     }
 
@@ -219,7 +209,7 @@
     }
 
     .section-head p {
-      max-width: 620px;
+      max-width: 650px;
       margin: 0;
       color: var(--muted);
       font-size: 13px;
@@ -227,2451 +217,220 @@
       text-align: right;
     }
 
-    .mock-block {
-      margin: 0 0 44px;
-    }
-
-    .mock-caption {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 900;
-      letter-spacing: .08em;
-    }
-
-    .mock-caption strong {
-      color: var(--ink);
-      font-size: 15px;
-      letter-spacing: 0;
-    }
-
-    .device-scroll {
-      overflow-x: auto;
-      padding: 4px 8px 14px 4px;
-    }
-
-    .device-shell {
-      display: inline-block;
-      padding: 11px;
-      border: 1px solid #bdbab1;
-      border-radius: 28px;
-      background: linear-gradient(145deg, #e4e2db, #cdcac0);
-      box-shadow: 0 24px 70px rgba(43, 41, 34, .16);
-    }
-
-    .artboard {
-      position: relative;
-      display: flex;
-      overflow: hidden;
-      background: var(--paper);
-      color: var(--ink);
-    }
-
-    .artboard.portrait {
-      width: 684px;
-      height: 1216px;
-      flex-direction: column;
-    }
-
-    .artboard.landscape {
-      width: 1216px;
-      height: 684px;
-      flex-direction: row;
-    }
-
-    .artboard .app {
-      position: relative;
-      overflow: hidden;
-      background: var(--paper);
-    }
-
-    .artboard.portrait .app {
-      width: 684px;
-      height: 1182px;
-      padding: 20px 24px 12px;
-    }
-
-    .artboard.landscape .app {
-      width: 1182px;
-      height: 684px;
-      padding: 18px 24px;
-    }
-
-    .softbar {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 20px;
-      background: #efeee8;
-      color: var(--ink);
-    }
-
-    .artboard.portrait .softbar {
-      width: 684px;
-      height: 34px;
-      border-top: 2px solid var(--line);
-    }
-
-    .artboard.landscape .softbar {
-      width: 34px;
-      height: 684px;
-      flex-direction: column;
-      gap: 18px;
-      border-left: 2px solid var(--line);
-    }
-
-    .softkey {
+    .boards {
       display: grid;
-      place-items: center;
-      min-width: 108px;
-      height: 30px;
-      padding: 0 12px;
-      border: 2px solid var(--ink);
-      border-radius: 12px 12px 0 0;
-      background: var(--paper);
-      font-size: 12px;
-      font-weight: 800;
-    }
-
-    .softkey.home {
-      border-color: var(--line);
-      color: var(--muted);
-    }
-
-    .artboard.landscape .softkey {
-      min-width: 0;
-      width: 28px;
-      height: 104px;
-      padding: 8px 0;
-      border-radius: 12px 0 0 12px;
-      border-right: 0;
-      writing-mode: vertical-rl;
-      text-orientation: upright;
-      letter-spacing: 2px;
-    }
-
-    .topbar {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex: 0 0 auto;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-width: 0;
-      flex: 1;
-    }
-
-    .brand-logo {
-      width: 56px;
-      height: 56px;
-      flex: 0 0 56px;
-      padding: 7px;
-      border: 4px solid var(--ink);
-      border-radius: 16px;
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: var(--shadow-sm);
-    }
-
-    .brand-logo svg { display: block; width: 100%; height: 100%; }
-
-    .brand-zh {
-      font-size: 34px;
-      font-weight: 900;
-      letter-spacing: 2px;
-      line-height: 1;
-    }
-
-    .brand-en {
-      margin-top: 6px;
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 1.7px;
-    }
-
-    .icon-btn {
-      display: grid;
-      width: 54px;
-      height: 54px;
-      flex: 0 0 54px;
-      place-items: center;
-      padding: 0;
-      border: 4px solid var(--ink);
-      border-radius: 16px;
-      background: var(--white);
-      color: var(--ink);
-      box-shadow: var(--shadow-sm);
-      font-size: 27px;
-      font-weight: 900;
-      line-height: 1;
-    }
-
-    .icon-btn svg { display: block; width: 25px; height: 25px; }
-
-    .panel {
-      border: 4px solid var(--ink);
-      border-radius: 22px;
-      background: var(--white);
-      box-shadow: var(--shadow);
-    }
-
-    .ink-panel {
-      border: 4px solid var(--ink);
-      border-radius: 22px;
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: 7px 7px 0 var(--surface);
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 24px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 10px;
-      font-weight: 900;
-      letter-spacing: 1px;
-      line-height: 1;
-      white-space: nowrap;
-    }
-
-    .pill.light {
-      border: 2px solid var(--ink);
-      background: var(--paper);
-      color: var(--ink);
-    }
-
-    .pill.ghost {
-      border: 2px solid var(--line);
-      background: var(--surface);
-      color: var(--muted);
-    }
-
-    .micro {
-      font-size: 10px;
-      font-weight: 900;
-      letter-spacing: 1.6px;
-      line-height: 1.2;
-      text-transform: uppercase;
-    }
-
-    .hero-card {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 16px 18px;
-    }
-
-    .hero-card.hero-portrait { height: 214px; }
-    .hero-card.hero-land { height: 198px; padding: 13px 16px; }
-
-    .hero-top {
-      display: flex;
-      justify-content: space-between;
-      gap: 14px;
-    }
-
-    .hero-copy { min-width: 0; }
-
-    .hero-card .micro { color: var(--surface-2); }
-
-    .hero-title {
-      margin-top: 8px;
-      font-size: 30px;
-      font-weight: 900;
-      letter-spacing: -.02em;
-      line-height: 1.08;
-      white-space: nowrap;
-    }
-
-    .hero-card.hero-land .hero-title { margin-top: 6px; font-size: 21px; }
-
-    .hero-sub {
-      margin-top: 8px;
-      color: var(--paper);
-      font-size: 15px;
-      font-weight: 700;
-    }
-
-    .hero-sub span {
-      margin-left: 6px;
-      color: var(--surface-2);
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 1px;
-    }
-
-    .hero-count {
-      min-width: 96px;
-      text-align: right;
-    }
-
-    .hero-num {
-      font-size: 54px;
-      font-weight: 900;
-      letter-spacing: -3px;
-      line-height: .86;
-    }
-
-    .hero-card.hero-land .hero-num { font-size: 42px; }
-
-    .hero-total {
-      margin-top: 4px;
-      color: var(--paper);
-      font-size: 15px;
-      font-weight: 800;
-    }
-
-    .hero-cap {
-      margin-top: 4px;
-      color: var(--surface-2);
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 1px;
-    }
-
-    .hero-bottom {
-      display: flex;
-      align-items: flex-end;
-      gap: 14px;
-    }
-
-    .hero-progress { flex: 1; min-width: 0; }
-
-    .hero-progress-label {
-      display: flex;
-      justify-content: space-between;
-      margin-top: 6px;
-      color: var(--surface-2);
-      font-size: 10px;
-      font-weight: 800;
-    }
-
-    .cta {
-      height: 44px;
-      padding: 0 18px;
-      border: 3px solid var(--ink);
-      border-radius: 14px;
-      font-size: 15px;
-      font-weight: 900;
-      white-space: nowrap;
-    }
-
-    .cta.light {
-      border-color: var(--paper);
-      background: var(--paper);
-      color: var(--ink);
-    }
-
-    .cta.dark {
-      border-color: var(--ink);
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: var(--shadow-sm);
-    }
-
-    .segbar {
-      display: flex;
-      gap: 3px;
-      width: 100%;
-    }
-
-    .seg {
-      position: relative;
-      flex: 1;
-      height: 9px;
-      overflow: hidden;
-      border: 2px solid var(--ink);
-      border-radius: 3px;
-      background: var(--surface);
-    }
-
-    .seg i {
-      display: block;
-      height: 100%;
-      background: var(--ink);
-    }
-
-    .segbar.on-dark .seg {
-      border-color: var(--paper);
-      background: #3c3c37;
-    }
-
-    .segbar.on-dark .seg i { background: var(--paper); }
-
-    .segbar.dim .seg { border-color: var(--line); background: var(--wash); }
-    .segbar.dim .seg i { background: var(--line); }
-
-    .stats {
-      display: grid;
-      gap: 10px;
-    }
-
-    .stats.stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-
-    .stat {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-width: 0;
-      padding: 9px 12px;
-      border: 3px solid var(--ink);
-      border-radius: 15px;
-      background: var(--white);
-      box-shadow: 3px 3px 0 var(--surface);
-    }
-
-    .stat.wash { background: var(--wash); }
-
-    .stat.dark {
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: 3px 3px 0 var(--surface-2);
-    }
-
-    .stat .label {
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 900;
-      letter-spacing: 1px;
-      line-height: 1.15;
-      text-transform: uppercase;
-    }
-
-    .stat.dark .label { color: var(--surface-2); }
-
-    .stat .value {
-      font-size: 27px;
-      font-weight: 900;
-      letter-spacing: -.03em;
-      line-height: 1;
-    }
-
-    .section-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex: 0 0 auto;
-    }
-
-    .section-title {
-      font-size: 21px;
-      font-weight: 900;
-      letter-spacing: -.01em;
-    }
-
-    .section-en {
-      margin-left: 8px;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 900;
-      letter-spacing: 1.4px;
-    }
-
-    .rule-chip {
-      padding: 5px 10px;
-      border: 2px solid var(--ink);
-      border-radius: 999px;
-      background: var(--wash);
-      font-size: 10px;
-      font-weight: 800;
-      white-space: nowrap;
-    }
-
-    .screen-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex: 0 0 auto;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 700;
-    }
-
-    .barcode {
-      width: 62px;
-      height: 12px;
-      opacity: .55;
-      background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 5px);
-    }
-
-    .chapter-grid {
-      display: grid;
-      gap: 12px;
-      min-height: 0;
-    }
-
-    .chapter-grid.portrait-grid {
-      flex: 1;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      grid-template-rows: repeat(4, minmax(0, 1fr));
-    }
-
-    .chapter-grid.landscape-grid {
-      flex: 1;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      grid-template-rows: repeat(3, minmax(0, 1fr));
-    }
-
-    .chapter-card {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      min-height: 0;
-      overflow: hidden;
-      padding: 10px 12px 9px;
-      border: 4px solid var(--ink);
-      border-radius: 17px;
-      background: var(--white);
-      box-shadow: 3px 3px 0 var(--surface);
-    }
-
-    .chapter-card.open { background: var(--wash); }
-    .chapter-card.done { background: var(--white); }
-
-    .chapter-card.active {
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: 4px 4px 0 var(--surface-2);
-    }
-
-    .chapter-card.locked {
-      border-width: 3px;
-      border-color: var(--line);
-      background:
-        repeating-linear-gradient(135deg, transparent 0 10px, rgba(21,21,19,.11) 10px 13px),
-        var(--surface);
-      box-shadow: none;
-      color: var(--muted);
-    }
-
-    .cc-top {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 6px;
-    }
-
-    .cc-num {
-      font-size: 37px;
-      font-weight: 900;
-      letter-spacing: -2px;
-      line-height: .9;
-    }
-
-    .chapter-card.active .cc-num { color: var(--paper); }
-    .chapter-card.locked .cc-num { color: var(--muted); }
-
-    .chapter-card.active .pill {
-      border: 2px solid var(--paper);
-      background: var(--paper);
-      color: var(--ink);
-    }
-
-    .chapter-card.locked .pill {
-      border: 2px solid var(--line);
-      background: var(--surface-2);
-      color: var(--muted);
-    }
-
-    .cc-name {
-      margin-top: 8px;
-      overflow: hidden;
-      font-size: 19px;
-      font-weight: 900;
-      letter-spacing: -.03em;
-      line-height: 1.1;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .chapter-card.locked .cc-name { color: var(--muted); }
-
-    .cc-en {
-      margin-top: 4px;
-      overflow: hidden;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 900;
-      letter-spacing: 1px;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .chapter-card.active .cc-en { color: var(--surface-2); }
-
-    .cc-spacer { flex: 1; }
-
-    .cc-lock {
-      position: absolute;
-      top: 48px;
-      right: 10px;
-      width: 43px;
-      height: 43px;
-      opacity: .72;
-    }
-
-    .cc-lock svg { display: block; width: 100%; height: 100%; }
-
-    .cc-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin-top: 7px;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 800;
-      white-space: nowrap;
-    }
-
-    .chapter-card.active .cc-foot { color: var(--surface-2); }
-
-    .chapter-card.active .seg {
-      border-color: var(--paper);
-      background: #3c3c37;
-    }
-
-    .chapter-card.active .seg i { background: var(--paper); }
-
-    .cc-tag {
-      padding: 3px 7px;
-      border-radius: 999px;
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 9px;
-      font-weight: 900;
-    }
-
-    .chapter-card.active .cc-tag {
-      background: var(--paper);
-      color: var(--ink);
-    }
-
-    .chapter-card.done .cc-tag { background: var(--ink); color: var(--paper); }
-
-    /* Home layout */
-    .home-portrait {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .home-portrait .topbar { height: 58px; }
-    .home-portrait .chapter-grid { flex: 1; }
-
-    .home-land {
-      display: grid;
-      grid-template-columns: 352px minmax(0, 1fr);
-      gap: 20px;
-    }
-
-    .home-land-left,
-    .home-land-right {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      min-height: 0;
-    }
-
-    .home-land .topbar { height: 52px; }
-
-    .home-land .brand-logo {
-      width: 50px;
-      height: 50px;
-      flex-basis: 50px;
-    }
-
-    .home-land .brand-zh { font-size: 29px; }
-    .home-land .brand-en { margin-top: 4px; font-size: 9px; }
-
-    .home-land .icon-btn {
-      width: 50px;
-      height: 50px;
-      flex-basis: 50px;
-    }
-
-    .home-land .stat .value {
-      font-size: 18px;
-      letter-spacing: -.5px;
-      white-space: nowrap;
-    }
-    .home-land .stat { padding: 7px 9px; }
-    .home-land .stat .label { font-size: 8px; }
-
-    .volume-panel {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 0;
-      padding: 13px 15px;
-      border: 4px solid var(--ink);
-      border-radius: 20px;
-      background: var(--white);
-      box-shadow: var(--shadow);
-    }
-
-    .vp-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .vp-head .micro { color: var(--muted); }
-
-    .vp-main {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-top: 4px;
-    }
-
-    .vp-num {
-      font-size: 70px;
-      font-weight: 900;
-      letter-spacing: -5px;
-      line-height: .82;
-    }
-
-    .vp-name {
-      font-size: 22px;
-      font-weight: 900;
-      line-height: 1.1;
-    }
-
-    .vp-en {
-      margin-top: 4px;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 900;
-      letter-spacing: 1px;
-    }
-
-    .pips {
-      display: grid;
-      gap: 3px;
-    }
-
-    .pips.pips-30 { grid-template-columns: repeat(10, 1fr); }
-
-    .pip {
-      height: 15px;
-      border: 2px solid var(--ink);
-      border-radius: 3px;
-      background: var(--paper);
-    }
-
-    .pip.on { background: var(--ink); }
-
-    .pips.on-dark .pip {
-      border-color: var(--paper);
-      background: #3c3c37;
-    }
-
-    .pips.on-dark .pip.on { background: var(--paper); }
-
-    .pips.muted .pip {
-      border-color: var(--line);
-      background: var(--surface);
-    }
-
-    .pips.muted .pip.on { background: var(--muted); }
-
-    .vp-foot {
-      display: flex;
-      justify-content: space-between;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 800;
-    }
-
-    .vp-foot strong { color: var(--ink); font-size: 15px; }
-
-    /* Levels landscape */
-    .levels-app {
-      display: grid;
-      grid-template-columns: 286px minmax(0, 1fr);
       gap: 18px;
     }
 
-    .level-poster {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      padding: 14px 16px;
-      border: 4px solid var(--ink);
+    .board {
+      padding: 14px;
+      border: 3px solid var(--ink);
       border-radius: 22px;
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: 7px 7px 0 var(--surface);
-    }
-
-    .lp-top {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-    }
-
-    .lp-top .icon-btn {
-      width: 46px;
-      height: 46px;
-      flex-basis: 46px;
-      border-color: var(--paper);
-      border-width: 3px;
-      box-shadow: none;
-    }
-
-    .lp-top .icon-btn:first-child { font-size: 24px; }
-    .lp-top .icon-btn:last-child { font-size: 22px; }
-
-    .level-poster > .pill {
-      align-self: flex-start;
-      margin-top: 12px;
-    }
-
-    .lp-num {
-      margin-top: 2px;
-      font-size: 104px;
-      font-weight: 900;
-      letter-spacing: -7px;
-      line-height: .88;
-    }
-
-    .lp-name {
-      font-size: 27px;
-      font-weight: 900;
-      letter-spacing: -.03em;
-      line-height: 1.1;
-    }
-
-    .lp-en {
-      margin-top: 4px;
-      color: var(--surface-2);
-      font-size: 9px;
-      font-weight: 900;
-      letter-spacing: 1.1px;
-    }
-
-    .level-poster .pips { margin-top: 14px; }
-
-    .lp-stats {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 12px;
-    }
-
-    .lp-stats div {
-      padding: 8px 9px;
-      border: 2px solid var(--paper);
-      border-radius: 12px;
-    }
-
-    .lp-stats span {
-      display: block;
-      color: var(--surface-2);
-      font-size: 9px;
-      font-weight: 800;
-      letter-spacing: .8px;
-    }
-
-    .lp-stats strong {
-      display: block;
-      margin-top: 3px;
-      font-size: 20px;
-      font-weight: 900;
-      line-height: 1;
-    }
-
-    .lp-note {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      margin-top: 12px;
-      color: var(--surface-2);
-      font-size: 10px;
-      font-weight: 700;
-      line-height: 1.35;
-    }
-
-    .lp-unlock {
-      align-self: flex-start;
-      padding: 4px 8px;
-      border-radius: 999px;
-      background: var(--paper);
-      color: var(--ink);
-      font-size: 9px;
-      font-weight: 900;
-    }
-
-    .level-poster .cta {
-      margin-top: auto;
-      width: 100%;
-    }
-
-    .level-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-      min-height: 0;
-    }
-
-    .level-list-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 32px;
-      flex: 0 0 32px;
-    }
-
-    .legend {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 800;
-    }
-
-    .legend i {
-      display: inline-block;
-      width: 9px;
-      height: 9px;
-      margin-right: 4px;
-      border: 2px solid var(--ink);
-      vertical-align: -1px;
-    }
-
-    .legend i.dark { background: var(--ink); }
-    .legend i.check { border-radius: 50%; background: var(--ink); }
-    .legend i.hatch { background: var(--surface); border-color: var(--line); }
-
-    .level-grid {
-      display: grid;
-      flex: 1;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      grid-template-rows: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      min-height: 0;
-    }
-
-    .level-tile {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-width: 0;
-      min-height: 0;
-      padding: 8px 9px 7px;
-      border: 4px solid var(--ink);
-      border-radius: 14px;
-      background: var(--white);
-      box-shadow: 3px 3px 0 var(--surface);
-    }
-
-    .level-tile.current {
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: 4px 4px 0 var(--surface-2);
-    }
-
-    .level-tile.locked {
-      border-width: 3px;
-      border-color: var(--line);
-      background:
-        repeating-linear-gradient(135deg, transparent 0 9px, rgba(21,21,19,.10) 9px 12px),
-        var(--surface);
-      box-shadow: none;
-      color: var(--muted);
-    }
-
-    .lt-top {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 4px;
-    }
-
-    .lt-num {
-      font-size: 28px;
-      font-weight: 900;
-      letter-spacing: -1.5px;
-      line-height: .9;
-    }
-
-    .level-tile.locked .lt-num { color: var(--muted); }
-
-    .lt-check {
-      display: grid;
-      width: 19px;
-      height: 19px;
-      place-items: center;
-      border-radius: 50%;
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 12px;
-      font-weight: 900;
-      line-height: 1;
-    }
-
-    .lt-next {
-      padding: 3px 5px;
-      border-radius: 999px;
-      background: var(--paper);
-      color: var(--ink);
-      font-size: 8px;
-      font-weight: 900;
-      letter-spacing: .7px;
-    }
-
-    .lt-lock {
-      width: 18px;
-      height: 18px;
-      opacity: .6;
-    }
-
-    .lt-lock svg { display: block; width: 100%; height: 100%; }
-
-    .lt-stars {
-      display: flex;
-      gap: 3px;
-      margin-top: auto;
-    }
-
-    .star-svg {
-      display: block;
-      width: 13px;
-      height: 13px;
-      fill: var(--ink);
-      stroke: var(--ink);
-      stroke-width: 1.4;
-      stroke-linejoin: round;
-    }
-
-    .star-svg.off { fill: none; stroke: var(--line); }
-    .level-tile.current .star-svg.on { fill: var(--paper); stroke: var(--paper); }
-    .level-tile.current .star-svg.off { stroke: #6a6a63; }
-    .level-tile.locked .star-svg { fill: none; stroke: var(--line); }
-    .level-tile.locked .star-svg.on { fill: var(--line); stroke: var(--line); }
-
-    .lt-meta {
-      margin-top: 5px;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 800;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .level-tile.current .lt-meta { color: var(--surface-2); }
-    .level-tile.locked .lt-meta { color: var(--muted); }
-
-    /* Game */
-    .game-portrait {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .game-land {
-      display: grid;
-      grid-template-columns: 628px minmax(0, 1fr);
-      gap: 20px;
-    }
-
-    .game-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      height: 58px;
-      flex: 0 0 58px;
-    }
-
-    .level-plate {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-width: 190px;
-      height: 52px;
-      padding: 0 14px;
-      border-radius: 16px;
-      background: var(--ink);
-      color: var(--paper);
-    }
-
-    .game-top .level-plate { flex: 1; max-width: 290px; }
-
-    .lp-code {
-      font-size: 27px;
-      font-weight: 900;
-      letter-spacing: .5px;
-      line-height: 1;
-    }
-
-    .lp-sub {
-      margin-top: 3px;
-      color: var(--surface-2);
-      font-size: 9px;
-      font-weight: 800;
-      letter-spacing: .8px;
-      white-space: nowrap;
-    }
-
-    .game-top .icon-btn,
-    .game-head .icon-btn {
-      width: 52px;
-      height: 52px;
-      flex-basis: 52px;
-    }
-
-    .game-stats .stat { height: 76px; }
-    .game-stats .value { font-size: 31px; }
-
-    .board-area {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      min-height: 0;
+      background: #efeee9;
+      box-shadow: 7px 7px 0 var(--shadow);
     }
 
     .board-head {
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      width: 100%;
-      margin-bottom: 5px;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 900;
-      letter-spacing: 1px;
-    }
-
-    .board-frame {
-      padding: 10px;
-      border-radius: 22px;
-      background: var(--ink);
-      box-shadow: 7px 7px 0 var(--surface);
-    }
-
-    .board-grid {
-      display: grid;
-      grid-template-columns: repeat(10, 59px);
-      grid-auto-rows: 59px;
-      gap: 2px;
-      background: var(--ink);
-    }
-
-    .game-land .board-grid {
-      grid-template-columns: repeat(10, 58px);
-      grid-auto-rows: 58px;
-    }
-
-    .cell {
-      position: relative;
-      display: grid;
-      place-items: center;
-    }
-
-    .cell.floor {
-      border-radius: 6px;
-      background: var(--white);
-      box-shadow: inset 0 0 0 1px #e2e2dc;
-    }
-
-    .cell.floor::after {
-      position: absolute;
-      width: 3px;
-      height: 3px;
-      border-radius: 50%;
-      background: #d3d3cc;
-      content: "";
-    }
-
-    .cell.wall {
-      border-radius: 6px;
-      background: #b9bab2;
-      box-shadow: inset 0 0 0 3px var(--ink);
-    }
-
-    .cell.wall::before {
-      position: absolute;
-      inset: 8px;
-      background:
-        linear-gradient(var(--ink), var(--ink)) left top / 10px 2px no-repeat,
-        linear-gradient(var(--ink), var(--ink)) left top / 2px 10px no-repeat,
-        linear-gradient(var(--ink), var(--ink)) right bottom / 10px 2px no-repeat,
-        linear-gradient(var(--ink), var(--ink)) right bottom / 2px 10px no-repeat;
-      content: "";
-    }
-
-    .goal-mark {
-      position: absolute;
-      width: 25px;
-      height: 25px;
-      border: 4px solid var(--ink);
-      border-radius: 50%;
-    }
-
-    .goal-mark::after {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--ink);
-      content: "";
-      transform: translate(-50%, -50%);
-    }
-
-    .piece {
-      position: relative;
-      z-index: 2;
-      display: block;
-    }
-
-    .piece.crate { width: 45px; height: 45px; }
-    .piece.crate.settled { width: 47px; height: 47px; }
-    .piece.player { width: 38px; height: 43px; }
-
-    .piece svg { display: block; width: 100%; height: 100%; }
-
-    .mission-card {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      min-height: 60px;
-      padding: 8px 14px;
-      border: 4px solid var(--ink);
-      border-radius: 17px;
-      background: var(--wash);
-      box-shadow: 3px 3px 0 var(--surface);
-    }
-
-    .mission-block { flex: 0 0 auto; }
-
-    .mission-block .micro {
-      display: block;
-      color: var(--muted);
-      font-size: 9px;
-    }
-
-    .mission-count {
-      margin-top: 2px;
-      font-size: 31px;
-      font-weight: 900;
-      letter-spacing: -2px;
-      line-height: .9;
-    }
-
-    .mission-count span {
-      color: var(--muted);
-      font-size: 15px;
-      letter-spacing: 0;
-    }
-
-    .mission-pips {
-      display: flex;
-      gap: 6px;
-      margin-left: auto;
-    }
-
-    .mpip {
-      width: 23px;
-      height: 23px;
-      border: 4px solid var(--ink);
-      border-radius: 50%;
-      background: var(--paper);
-    }
-
-    .mpip.on { background: var(--ink); }
-
-    .mission-text {
-      max-width: 110px;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 800;
-      line-height: 1.35;
-      text-align: right;
-    }
-
-    .gesture-band {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      height: 46px;
-      padding: 0 14px;
-      border-radius: 14px;
-      background: var(--ink);
-      color: var(--paper);
-    }
-
-    .gesture-icon {
-      width: 26px;
-      height: 26px;
-      flex: 0 0 26px;
-    }
-
-    .gesture-icon svg { display: block; width: 100%; height: 100%; }
-
-    .gesture-copy {
-      display: flex;
-      flex: 1;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .gesture-copy strong {
-      font-size: 14px;
-      font-weight: 900;
-      white-space: nowrap;
-    }
-
-    .gesture-copy span {
-      color: var(--surface-2);
-      font-size: 9px;
-      font-weight: 800;
-      letter-spacing: .8px;
-      text-align: right;
-    }
-
-    .action-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    .action-btn {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      height: 60px;
-      border: 4px solid var(--ink);
-      border-radius: 18px;
-      font-size: 18px;
-      font-weight: 900;
-    }
-
-    .action-btn svg { display: block; width: 23px; height: 23px; }
-
-    .action-btn.dark {
-      background: var(--ink);
-      color: var(--paper);
-      box-shadow: 4px 4px 0 var(--surface-2);
-    }
-
-    .action-btn.light {
-      background: var(--white);
-      color: var(--ink);
-      box-shadow: 4px 4px 0 var(--surface);
-    }
-
-    .game-info {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      min-width: 0;
-    }
-
-    .game-head {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      height: 58px;
-      flex: 0 0 58px;
-    }
-
-    .game-head .level-plate {
-      align-items: flex-start;
-      flex: 1;
-      height: 56px;
-      padding: 0 14px;
-    }
-
-    .game-head .lp-code { font-size: 28px; }
-    .game-head .lp-sub { margin-top: 2px; }
-
-    .game-head-btns {
-      display: flex;
-      gap: 8px;
-    }
-
-    .game-head-btns .icon-btn {
-      width: 48px;
-      height: 48px;
-      flex-basis: 48px;
-      border-width: 3px;
-      box-shadow: none;
-    }
-
-    .game-land .game-stats .stat { height: 84px; }
-    .game-land .game-stats .value { font-size: 34px; }
-
-    .game-land .mission-card {
-      min-height: 132px;
-      padding: 12px 16px;
-    }
-
-    .game-land .mission-count { font-size: 52px; }
-    .game-land .mission-count span { font-size: 20px; }
-    .game-land .mpip { width: 30px; height: 30px; }
-    .game-land .mission-text { max-width: 150px; font-size: 11px; }
-
-    .volume-mini {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 0;
-      padding: 12px 14px;
-      border: 4px solid var(--ink);
-      border-radius: 18px;
-      background: var(--white);
-      box-shadow: 3px 3px 0 var(--surface);
-    }
-
-    .vm-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .vm-head .micro { color: var(--muted); }
-
-    .vm-main {
-      display: flex;
-      align-items: baseline;
-      gap: 10px;
-      margin-top: 3px;
-    }
-
-    .vm-num {
-      font-size: 47px;
-      font-weight: 900;
-      letter-spacing: -3px;
-      line-height: .85;
-    }
-
-    .vm-name {
-      font-size: 18px;
-      font-weight: 900;
-    }
-
-    .vm-foot {
-      display: flex;
-      justify-content: space-between;
-      margin-top: 6px;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 800;
-    }
-
-    /* Win overlay */
-    .win-stage {
-      position: relative;
-      display: grid;
-      width: 100%;
-      height: 100%;
-      place-items: center;
-      background:
-        repeating-linear-gradient(135deg, transparent 0 15px, rgba(21,21,19,.07) 15px 18px),
-        var(--surface);
-    }
-
-    .win-card {
-      width: 574px;
-      overflow: hidden;
-      border: 5px solid var(--ink);
-      border-radius: 26px;
-      background: var(--paper);
-      box-shadow: 10px 10px 0 #8d8d86;
-    }
-
-    .win-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      padding: 14px 20px 16px;
-      background: var(--ink);
-      color: var(--paper);
-    }
-
-    .win-headline { display: flex; flex-direction: column; }
-    .win-headline .micro { color: var(--surface-2); }
-
-    .win-code {
-      margin-top: 3px;
-      font-size: 43px;
-      font-weight: 900;
-      letter-spacing: -2px;
-      line-height: .95;
-    }
-
-    .win-chapter {
-      margin-top: 4px;
-      color: var(--surface-2);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: .5px;
-    }
-
-    .win-brand {
-      color: var(--surface-2);
-      font-size: 11px;
-      font-weight: 900;
-      letter-spacing: 1.5px;
-    }
-
-    .win-body {
-      position: relative;
-      padding: 16px 22px 20px;
-      text-align: center;
-    }
-
-    .win-body::before {
-      position: absolute;
-      top: 0;
-      left: 18px;
-      right: 18px;
-      border-top: 2px dashed var(--line);
-      content: "";
-    }
-
-    .win-stars {
-      display: flex;
-      justify-content: center;
       gap: 16px;
-      margin: 5px 0 5px;
-    }
-
-    .win-stars .star-svg {
-      width: 58px;
-      height: 58px;
-      stroke-width: 1;
-    }
-
-    .win-sub {
+      padding: 2px 4px 12px;
       color: var(--muted);
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: .7px;
-    }
-
-    .win-stats {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 9px;
-      margin-top: 15px;
-      text-align: left;
-    }
-
-    .win-stat {
-      padding: 8px 10px;
-      border: 3px solid var(--ink);
-      border-radius: 12px;
-      background: var(--white);
-    }
-
-    .win-stat.wash { background: var(--wash); }
-    .win-stat.dark { background: var(--ink); color: var(--paper); }
-
-    .win-stat span {
-      display: block;
-      color: var(--muted);
-      font-size: 9px;
-      font-weight: 900;
-      letter-spacing: .7px;
-    }
-
-    .win-stat.dark span { color: var(--surface-2); }
-
-    .win-stat strong {
-      display: block;
-      margin-top: 4px;
-      font-size: 25px;
-      font-weight: 900;
-      line-height: 1;
-      text-align: right;
-    }
-
-    .win-ribbon {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-top: 14px;
-    }
-
-    .ribbon {
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 10px;
-      font-weight: 900;
-      letter-spacing: 1px;
-    }
-
-    .win-ribbon span:last-child {
-      color: var(--muted);
-      font-size: 11px;
-      font-weight: 800;
-    }
-
-    .win-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1.2fr;
-      gap: 9px;
-      margin-top: 16px;
-    }
-
-    .win-btn {
-      height: 54px;
-      border: 3px solid var(--ink);
-      border-radius: 14px;
-      background: var(--white);
-      color: var(--ink);
-      font-size: 15px;
-      font-weight: 900;
-    }
-
-    .win-btn.dark {
-      background: var(--ink);
-      color: var(--paper);
-    }
-
-    /* Component gallery */
-    .component-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 22px;
-      margin: 24px 0 42px;
-    }
-
-    .component-card {
-      padding: 24px;
-      border: 3px solid var(--ink);
-      border-radius: 24px;
-      background: var(--paper);
-      box-shadow: var(--shadow);
-    }
-
-    .component-card h3 {
-      margin: 0 0 14px;
-      font-size: 18px;
-      font-weight: 900;
-    }
-
-    .demo-help {
-      padding: 20px;
-      border: 4px solid var(--ink);
-      border-radius: 20px;
-      background: var(--white);
-      box-shadow: 6px 6px 0 var(--surface);
-    }
-
-    .demo-help-top {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      padding-bottom: 10px;
-      border-bottom: 3px solid var(--ink);
-    }
-
-    .demo-help-top strong { font-size: 24px; font-weight: 900; }
-    .demo-help-top span { color: var(--muted); font-size: 10px; font-weight: 900; letter-spacing: 1px; }
-
-    .help-line {
-      display: grid;
-      grid-template-columns: 30px 1fr;
-      gap: 10px;
-      align-items: center;
-      margin-top: 10px;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .help-line b {
-      display: grid;
-      width: 26px;
-      height: 26px;
-      place-items: center;
-      border-radius: 8px;
-      background: var(--ink);
-      color: var(--paper);
       font-size: 12px;
-    }
-
-    .demo-cta {
-      height: 44px;
-      margin-top: 16px;
-      border: 3px solid var(--ink);
-      border-radius: 13px;
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 14px;
-      font-weight: 900;
-      width: 100%;
-    }
-
-    .demo-locked {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 20px;
-      border: 4px solid var(--ink);
-      border-radius: 20px;
-      background: var(--white);
-      box-shadow: 6px 6px 0 var(--surface);
-      text-align: center;
-    }
-
-    .demo-lock-art {
-      width: 92px;
-      height: 92px;
-      margin-bottom: 8px;
-      color: var(--ink);
-    }
-
-    .demo-lock-art svg { display: block; width: 100%; height: 100%; }
-
-    .demo-locked h4 {
-      margin: 0;
-      font-size: 26px;
-      font-weight: 900;
-    }
-
-    .demo-locked p {
-      margin: 8px 0 0;
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1.55;
-    }
-
-    .demo-locked small {
-      display: inline-block;
-      margin-top: 10px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      background: var(--wash);
-      color: var(--muted);
-      font-size: 10px;
       font-weight: 800;
     }
 
-    .piece-legend {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 12px;
-      margin-top: 16px;
+    .board-head strong {
+      color: var(--ink);
+      font-size: 16px;
     }
 
-    .legend-tile {
-      padding: 12px;
-      border: 2px solid var(--ink);
+    .board img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+    }
+
+    .pair {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .pair .portrait img { max-height: 960px; object-fit: contain; }
+
+    .note {
+      margin: 18px 0 0;
+      padding: 16px 18px;
+      border: 2px solid var(--line);
       border-radius: 16px;
-      background: var(--white);
-      text-align: center;
-    }
-
-    .legend-art {
-      display: grid;
-      width: 58px;
-      height: 58px;
-      margin: 0 auto 8px;
-      place-items: center;
-      border-radius: 12px;
       background: var(--paper);
-    }
-
-    .legend-art.wall {
-      position: relative;
-      border-radius: 8px;
-      background: #b9bab2;
-      box-shadow: inset 0 0 0 4px var(--ink);
-    }
-
-    .legend-art.wall::before {
-      position: absolute;
-      inset: 11px;
-      background:
-        linear-gradient(var(--ink), var(--ink)) left top / 12px 2px no-repeat,
-        linear-gradient(var(--ink), var(--ink)) left top / 2px 12px no-repeat,
-        linear-gradient(var(--ink), var(--ink)) right bottom / 12px 2px no-repeat,
-        linear-gradient(var(--ink), var(--ink)) right bottom / 2px 12px no-repeat;
-      content: "";
-    }
-
-    .legend-tile b { display: block; font-size: 11px; }
-    .legend-tile span { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; font-weight: 700; }
-
-    .notes-table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 22px 0 36px;
-      border: 3px solid var(--ink);
-      background: var(--paper);
-      font-size: 13px;
-    }
-
-    .notes-table th,
-    .notes-table td {
-      padding: 12px 14px;
-      border-bottom: 1px solid var(--line);
-      text-align: left;
-      vertical-align: top;
-    }
-
-    .notes-table th {
-      background: var(--ink);
-      color: var(--paper);
-      font-size: 11px;
-      font-weight: 900;
-      letter-spacing: .7px;
-    }
-
-    .notes-table tr:last-child td { border-bottom: 0; }
-    .notes-table td:first-child { width: 180px; font-weight: 900; }
-    .notes-table td:last-child { color: var(--muted); line-height: 1.55; }
-
-    .footer-note {
       color: var(--muted);
-      font-size: 12px;
+      font-size: 13px;
       line-height: 1.65;
     }
 
-    /* Export mode: ?export-... via hash renders a single exact-size artboard */
-    body.export {
-      margin: 0;
-      overflow: hidden;
-      background: var(--paper);
-    }
+    .note b { color: var(--ink); }
 
-    body.export .page {
-      width: auto;
-      margin: 0;
-      padding: 0;
-    }
-
-    body.export .page > *:not(.showcase) { display: none !important; }
-    body.export .showcase > *:not(.exporting) { display: none !important; }
-    body.export .mock-block.exporting { display: block !important; margin: 0; }
-    body.export .mock-block.exporting .mock-caption { display: none !important; }
-    body.export .mock-block.exporting .device-scroll { overflow: visible; padding: 0; }
-    body.export .mock-block.exporting .device-shell {
-      display: block;
-      width: auto;
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
+    code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--wash);
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .92em;
     }
 
     @media (max-width: 900px) {
-      .concept-grid,
-      .principle-row,
-      .component-grid { grid-template-columns: 1fr; }
-      .hero { grid-template-columns: 1fr; }
+      .hero { align-items: flex-start; flex-direction: column; }
+      .grid-2, .principles, .pair { grid-template-columns: 1fr; }
       .section-head { align-items: flex-start; flex-direction: column; }
       .section-head p { text-align: left; }
-      .piece-legend { grid-template-columns: repeat(3, 1fr); }
     }
   </style>
 </head>
 <body>
-  <div class="page">
+  <main class="page">
     <header class="hero">
       <div>
-        <div class="eyebrow">Boxoban · Cargo Ledger Design / 01</div>
-        <h1>货运档案<span>CARGO LEDGER · BOLD E-INK SYSTEM</span></h1>
-        <p>保留仓库档案感，但把视觉重心从“清淡的蓝图卡片”推向更硬朗的工业票据：粗黑边框、强反转卡片、货运编号、分段进度与高对比棋盘。没有方向键，滑动操作与关卡规则保持不变。</p>
+        <div class="eyebrow">Lumi Apps · Boxoban / 360 Levels</div>
+        <h1>推箱子<span>CARGO LEDGER · UI BASELINE</span></h1>
+        <p>
+          当前真机版本的“货运档案”视觉基线：以纸白票据卡、浅灰分区、粗墨线和中灰钢板墙建立层级；
+          大字号优先，不使用渐变、彩色或动画。
+        </p>
       </div>
-      <div class="draft-tag">已实现 · apps/boxoban</div>
+      <div class="status">已实现 · 与 main.lua 同步</div>
     </header>
 
-    <section class="concept-grid">
-      <article class="concept-card">
+    <section class="grid-2">
+      <article class="card">
         <h2>设计方向</h2>
-        <p>把每卷当成一张货运单，把每关当成一枚编号牌。Sokoban 的“粗黑线 + 大字号 + 强烈反转”负责第一眼冲击，Boxoban 的“仓库档案 / 工程图”负责长期耐看。只使用 6 级灰阶，不引入彩色、渐变或动画。</p>
-        <div class="chip-row">
-          <span class="chip dark">4–5px 墨线</span>
-          <span class="chip">黑色主卡</span>
-          <span class="chip">货运编号</span>
-          <span class="chip">分段进度</span>
-          <span class="chip">钢印 / 标签</span>
-          <span class="chip">强对比棋盘</span>
+        <p>
+          界面借用仓库平面图、货运单据和归档编号的语言。继续卡、选关海报、当前卷明细和结算层都使用票据式结构，
+          但大面积保持纸白 / 浅灰，只有主按钮、标签、锁图标与棋子使用墨黑。弹层打开时隐藏系统软键栏，灰底覆盖整屏。
+        </p>
+        <div class="chips">
+          <span class="chip">360 关 · 12 卷</span>
+          <span class="chip">纯手势移动</span>
+          <span class="chip">每关撤销 3 次</span>
+          <span class="chip">残局 + 最佳记录自动保存</span>
+          <span class="chip">4 种真机视口</span>
         </div>
       </article>
-      <aside class="palette-card">
-        <h2>灰阶色板</h2>
+      <article class="card">
+        <h2>灰阶</h2>
         <div class="swatches">
           <div class="swatch" style="background:#ffffff"></div>
-          <div class="swatch" style="background:#f7f7f2"></div>
-          <div class="swatch" style="background:#e7e7e1"></div>
-          <div class="swatch" style="background:#cfcfc8"></div>
-          <div class="swatch" style="background:#96968f"></div>
-          <div class="swatch" style="background:#151513"></div>
+          <div class="swatch" style="background:#eeeeee"></div>
+          <div class="swatch" style="background:#cccccc"></div>
+          <div class="swatch" style="background:#bcbcbc"></div>
+          <div class="swatch" style="background:#bababa"></div>
+          <div class="swatch" style="background:#999999"></div>
+          <div class="swatch" style="background:#575757"></div>
+          <div class="swatch" style="background:#0d0d0d"></div>
         </div>
-        <div class="palette-legend">
-          <span>255</span><span>247</span><span>231</span><span>207</span><span>150</span><span>21</span>
+        <div class="swatch-label">
+          <span>纸白</span><span>浅灰</span><span>灰面</span><span>钢板</span>
+          <span>阴影</span><span>细线</span><span>弱字</span><span>墨黑</span>
         </div>
-        <p class="footer-note" style="margin-top:14px">黑色只承担 3 件事：主卡片、当前选择、主操作。其余区域靠纸白、浅灰与粗线分层，避免整屏发黑。</p>
-      </aside>
+      </article>
     </section>
 
-    <section class="principle-row">
-      <div class="principle"><b>01 · 更强轮廓</b><span>卡片从 2px 细线升级为 4–5px 墨线，统一 7px 硬阴影，第一眼就有重量。</span></div>
-      <div class="principle"><b>02 · 票据语言</b><span>大号卷号、编号牌、虚线撕口、条码刻度与钢印标签，让信息像档案而不是普通表单。</span></div>
-      <div class="principle"><b>03 · 棋盘主角</b><span>墙体用中灰钢板、墨线包边与角标压住层次，箱子加粗框与斜撑，归位箱子反转；目标环与玩家剪影一眼可辨。</span></div>
-      <div class="principle"><b>04 · 手势优先</b><span>依旧没有方向键。滑动提示做成一条黑色说明带，四向箭头只是图标，不是可点按钮。</span></div>
+    <section class="principles">
+      <article class="principle"><b>票据卡片</b><span>3–5px 墨线、14–24px 圆角、4–9px 硬阴影，统一所有页面与弹层。</span></article>
+      <article class="principle"><b>中灰钢板</b><span>墙体使用灰阶 188 + 墨线包边 + 角标，降低大面积黑块带来的压迫感与残影。</span></article>
+      <article class="principle"><b>信息放大</b><span>最小字号 11px；选关图例 / PAR / 里程碑 13px，游戏统计数值 32px。</span></article>
+      <article class="principle"><b>手势优先</b><span>不提供屏幕方向键；撤销、重开和系统软键保留可靠触控入口。</span></article>
     </section>
 
-    <section class="showcase">
-      <div class="section-head" style="margin-top:0;padding-top:0;border-top:0">
-        <h2>主界面预览</h2>
-        <p>以下均为 684×1216 / 1216×684 真机像素画板，包含对应的系统软键区；示意进度为第 02 卷 22/30 关、当前 02-23。</p>
-      </div>
-
-      <div class="mock-block">
-        <div class="mock-caption"><strong>01 · 卷册主页 · 竖屏</strong><span>684 × 1216 / 含底部系统软键</span></div>
-        <div class="device-scroll">
-          <div class="device-shell"><div class="artboard portrait" id="home-portrait"></div></div>
-        </div>
-      </div>
-
-      <div class="mock-block">
-        <div class="mock-caption"><strong>02 · 卷册主页 · 横屏</strong><span>1216 × 684 / 含右侧系统软键</span></div>
-        <div class="device-scroll">
-          <div class="device-shell"><div class="artboard landscape" id="home-landscape"></div></div>
-        </div>
-      </div>
-
-      <div class="mock-block">
-        <div class="mock-caption"><strong>03 · 卷内选关 · 横屏</strong><span>1216 × 684 / 第 02 卷 22 关完成</span></div>
-        <div class="device-scroll">
-          <div class="device-shell"><div class="artboard landscape" id="levels-landscape"></div></div>
-        </div>
-      </div>
-
-      <div class="mock-block">
-        <div class="mock-caption"><strong>04 · 游戏页 · 竖屏</strong><span>684 × 1216 / 纯手势 · 无方向键</span></div>
-        <div class="device-scroll">
-          <div class="device-shell"><div class="artboard portrait" id="game-portrait"></div></div>
-        </div>
-      </div>
-
-      <div class="mock-block">
-        <div class="mock-caption"><strong>05 · 游戏页 · 横屏</strong><span>1216 × 684 / 棋盘 + 侧栏信息</span></div>
-        <div class="device-scroll">
-          <div class="device-shell"><div class="artboard landscape" id="game-landscape"></div></div>
-        </div>
-      </div>
-
-      <div class="mock-block">
-        <div class="mock-caption"><strong>06 · 过关层 · 竖屏</strong><span>684 × 1216 / 票据式结算卡</span></div>
-        <div class="device-scroll">
-          <div class="device-shell"><div class="artboard portrait" id="win-portrait"></div></div>
-        </div>
+    <div class="section-head">
+      <h2>卷册主页</h2>
+      <p>白色票据继续卡、三张统计卡与 12 张卷卡；横屏左栏补充当前卷明细卡。</p>
+    </div>
+    <section class="boards">
+      <div class="pair">
+        <article class="board portrait">
+          <div class="board-head"><strong>竖屏</strong><span>684 × 1216 · 3 × 4 卷卡</span></div>
+          <img src="home-portrait.png" alt="竖屏卷册主页">
+        </article>
+        <article class="board">
+          <div class="board-head"><strong>横屏</strong><span>1216 × 684 · 左栏 + 4 × 3 卷卡</span></div>
+          <img src="home-landscape.png" alt="横屏卷册主页">
+        </article>
       </div>
     </section>
 
     <div class="section-head">
-      <h2>卡片与棋盘组件</h2>
-      <p>弹层沿用同一套粗线票据语言；棋盘格子在真机上均由 gfx 圆角、线段与填充绘制，不依赖位图。</p>
+      <h2>选关页</h2>
+      <p>30 格卷内矩阵、卷内目标里程碑与 30 张关卡牌；锁定牌同时显示锁图标和 PAR。</p>
     </div>
-
-    <section class="component-grid">
-      <div class="component-card">
-        <h3>玩法说明 · 弹层</h3>
-        <div class="demo-help">
-          <div class="demo-help-top"><strong>怎么玩</strong><span>BOXOBAN / RULES</span></div>
-          <div class="help-line"><b>1</b><span>在棋盘上滑动，每次移动一格</span></div>
-          <div class="help-line"><b>2</b><span>只能推箱子，不能拉</span></div>
-          <div class="help-line"><b>3</b><span>把 4 个箱子全部推到目标点上</span></div>
-          <div class="help-line"><b>4</b><span>完成本卷 20 关开启下一卷</span></div>
-          <div class="help-line"><b>5</b><span>步数越接近参考值，星级越高</span></div>
-          <div class="help-line"><b>6</b><span>进度自动保存；退出后可继续上次挑战</span></div>
-          <button class="demo-cta">开始挑战 →</button>
-        </div>
-      </div>
-      <div class="component-card">
-        <h3>未解锁 · 弹层</h3>
-        <div class="demo-locked">
-          <div class="demo-lock-art" id="demo-lock"></div>
-          <h4>尚未解锁</h4>
-          <p>完成第 01 卷的 20 个关卡后开启。<br>当前进度：30 / 30。</p>
-          <small>第 02 卷已满足解锁条件</small>
-          <button class="demo-cta">知道了</button>
-        </div>
+    <section class="boards">
+      <div class="pair">
+        <article class="board portrait">
+          <div class="board-head"><strong>竖屏</strong><span>184px 进度卡 + 5 × 6 关卡牌</span></div>
+          <img src="levels-portrait.png" alt="竖屏选关页">
+        </article>
+        <article class="board">
+          <div class="board-head"><strong>横屏</strong><span>卷册海报 + 6 × 5 关卡牌</span></div>
+          <img src="levels-landscape.png" alt="横屏选关页">
+        </article>
       </div>
     </section>
 
-    <div class="component-card" style="margin-bottom:28px">
-      <h3>棋盘图元</h3>
-      <div class="piece-legend">
-        <div class="legend-tile"><div class="legend-art wall"></div><b>钢制墙</b><span>中灰 + 墨线角标</span></div>
-        <div class="legend-tile"><div class="legend-art"><span class="goal-mark"></span></div><b>目标点</b><span>双环 + 中心点</span></div>
-        <div class="legend-tile"><div class="legend-art"><span class="piece crate" id="legend-crate"></span></div><b>箱子</b><span>白身 + 墨框 + 斜撑</span></div>
-        <div class="legend-tile"><div class="legend-art" style="background:var(--ink)"><span class="piece crate settled" id="legend-settled"></span></div><b>归位箱</b><span>反转 + 纸白内框</span></div>
-        <div class="legend-tile"><div class="legend-art"><span class="piece player" id="legend-player"></span></div><b>搬运工</b><span>帽檐 + 身体剪影</span></div>
-        <div class="legend-tile"><div class="legend-art" style="background:var(--white);box-shadow:inset 0 0 0 1px #e2e2dc"></div><b>地砖</b><span>纸白 + 定位微点</span></div>
-      </div>
+    <div class="section-head">
+      <h2>游戏页</h2>
+      <p>10 × 10 棋盘固定；竖屏 608px 棋盘与加高的归位 / 手势 / 操作区，横屏棋盘与右栏纵向排布。</p>
     </div>
+    <section class="boards">
+      <div class="pair">
+        <article class="board portrait">
+          <div class="board-head"><strong>竖屏</strong><span>608px 棋盘 · 撤销 3/3</span></div>
+          <img src="game-portrait.png" alt="竖屏游戏页">
+        </article>
+        <article class="board">
+          <div class="board-head"><strong>横屏</strong><span>598px 棋盘 + 318px 右栏</span></div>
+          <img src="game-landscape.png" alt="横屏游戏页">
+        </article>
+      </div>
+    </section>
 
     <div class="section-head">
-      <h2>改版重点</h2>
-      <p>只改视觉与信息层级，不改 360 关数据、解锁规则、滑动方向、存档策略或真机像素布局。</p>
+      <h2>弹层</h2>
+      <p>帮助、未解锁与过关层使用覆盖整屏的灰底背景，临时隐藏系统软键；关闭后按原状态恢复。</p>
     </div>
+    <section class="boards">
+      <div class="pair">
+        <article class="board portrait">
+          <div class="board-head"><strong>过关层 · 竖屏</strong><span>票据式结算卡</span></div>
+          <img src="win-portrait.png" alt="竖屏过关层">
+        </article>
+        <article class="board">
+          <div class="board-head"><strong>过关层 · 横屏</strong><span>1216 × 684</span></div>
+          <img src="win-landscape.png" alt="横屏过关层">
+        </article>
+      </div>
+      <div class="pair">
+        <article class="board portrait">
+          <div class="board-head"><strong>帮助层 · 竖屏</strong><span>680 × 560 上限</span></div>
+          <img src="help-portrait.png" alt="竖屏帮助层">
+        </article>
+        <article class="board">
+          <div class="board-head"><strong>帮助层 · 横屏</strong><span>整屏灰底 + 票据卡</span></div>
+          <img src="help-landscape.png" alt="横屏帮助层">
+        </article>
+      </div>
+    </section>
 
-    <table class="notes-table">
-      <thead><tr><th>模块</th><th>这次怎么改</th></tr></thead>
-      <tbody>
-        <tr><td>卷册主页</td><td>继续卡改为墨黑主卡 + 纸白大数字；章节卡加入粗边框、分段进度、状态标签与锁定斜线；横屏左栏增加“当前卷”明细卡。</td></tr>
-        <tr><td>选关页</td><td>横屏左栏改为墨黑章节海报，放超大卷号与 30 格进度；右侧关卡牌按完成 / 当前 / 锁定三态区分，补上继续按钮。</td></tr>
-        <tr><td>游戏页</td><td>棋盘墙体改为中灰钢板 + 墨线角标，箱子加重；统计卡使用白 / 灰 / 墨黑三档；归位进度改为 4 个大目标点；手势提示收进一条黑色说明带。</td></tr>
-        <tr><td>过关层</td><td>改成票据式结算卡：黑底票头、大号钢印星、三格数据、NEW BEST 标签与更大的下一关按钮。</td></tr>
-        <tr><td>保持不变</td><td>360 关 Boxoban 地图与参考步数、20 关解锁下一卷、手势反向修正与 120ms 去重、20 次 / 30 秒存档节流与失败重试。</td></tr>
-      </tbody>
-    </table>
-
-    <p class="footer-note">本设计已落地到 `apps/boxoban/payload/main.lua`：颜色、边框、字体、棋盘符号与布局均已按真机像素实现，并同步了四视口、整数绘制、文字重叠与 360 关回归。此文件保留为界面设计基线与画板导出源。</p>
-  </div>
-
-  <script>
-    const C = {
-      paper: "#f7f7f2",
-      white: "#ffffff",
-      wash: "#e7e7e1",
-      surface: "#cfcfc8",
-      surface2: "#b8b8b1",
-      line: "#96968f",
-      muted: "#5b5b55",
-      ink: "#151513"
-    };
-
-    const chapters = [
-      { id: "01", zh: "初入库房", en: "FIRST STEPS", tier: "入门", state: "done", done: 30 },
-      { id: "02", zh: "窄道练习", en: "NARROW PATHS", tier: "入门", state: "active", done: 22 },
-      { id: "03", zh: "转角空间", en: "TURNING POINT", tier: "入门", state: "open", done: 0 },
-      { id: "04", zh: "中央货区", en: "CENTRAL BAY", tier: "入门", state: "locked", done: 0 },
-      { id: "05", zh: "交错站台", en: "CROSSING", tier: "进阶", state: "locked", done: 0 },
-      { id: "06", zh: "侧门仓库", en: "SIDE DOORS", tier: "进阶", state: "locked", done: 0 },
-      { id: "07", zh: "深巷", en: "DEEP AISLES", tier: "进阶", state: "locked", done: 0 },
-      { id: "08", zh: "回廊", en: "GALLERY", tier: "进阶", state: "locked", done: 0 },
-      { id: "09", zh: "锁链区", en: "LOCK ZONE", tier: "挑战", state: "locked", done: 0 },
-      { id: "10", zh: "重载区", en: "HEAVY FREIGHT", tier: "挑战", state: "locked", done: 0 },
-      { id: "11", zh: "终局", en: "ENDGAME", tier: "挑战", state: "locked", done: 0 },
-      { id: "12", zh: "大师库房", en: "MASTER VAULT", tier: "挑战", state: "locked", done: 0 }
-    ];
-
-    const boardRows = [
-      "##########",
-      "####__####",
-      "#__#*__###",
-      "#._$__####",
-      "#_$@___###",
-      "#_###._###",
-      "#_____._##",
-      "#_$_____##",
-      "#####__###",
-      "##########"
-    ];
-
-    const svg = {
-      crateGrey: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="6" width="52" height="52" rx="12" fill="none" stroke="currentColor" stroke-width="4"/><rect x="18" y="18" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3"/><path d="M19 19 45 45M45 19 19 45" stroke="currentColor" stroke-width="4"/><circle cx="13.5" cy="13.5" r="2.2" fill="currentColor"/><circle cx="50.5" cy="13.5" r="2.2" fill="currentColor"/><circle cx="13.5" cy="50.5" r="2.2" fill="currentColor"/><circle cx="50.5" cy="50.5" r="2.2" fill="currentColor"/></svg>`,
-      crate: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="3.5" y="3.5" width="41" height="41" rx="6" fill="${C.paper}" stroke="${C.ink}" stroke-width="5"/><rect x="12" y="12" width="24" height="24" fill="none" stroke="${C.ink}" stroke-width="2.5"/><path d="M13.5 13.5 34.5 34.5M34.5 13.5 13.5 34.5" stroke="${C.ink}" stroke-width="4"/><circle cx="9" cy="9" r="1.9" fill="${C.ink}"/><circle cx="39" cy="9" r="1.9" fill="${C.ink}"/><circle cx="9" cy="39" r="1.9" fill="${C.ink}"/><circle cx="39" cy="39" r="1.9" fill="${C.ink}"/></svg>`,
-      settled: `<svg viewBox="0 0 50 50" aria-hidden="true"></svg>`,
-      player: `<svg viewBox="0 0 44 50" aria-hidden="true"><path d="M11 28c0-3 3-5 11-5s11 2 11 5v9c0 3-2 5-5 5H16c-3 0-5-2-5-5z" fill="${C.ink}"/><rect x="17" y="36" width="4.5" height="8" rx="2" fill="${C.ink}"/><rect x="24.5" y="36" width="4.5" height="8" rx="2" fill="${C.ink}"/><circle cx="22" cy="15" r="9" fill="${C.ink}"/><rect x="8.5" y="10" width="27" height="5.5" rx="2.7" fill="${C.ink}"/><rect x="18.5" y="14" width="10" height="3" rx="1.5" fill="${C.paper}"/><circle cx="18.5" cy="14.8" r="1.4" fill="${C.ink}"/><path d="M17 29h10" stroke="${C.paper}" stroke-width="2" stroke-linecap="round"/></svg>`,
-      lock: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 29v-7a12 12 0 0 1 24 0v7" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><rect x="15" y="28" width="34" height="28" rx="8" fill="currentColor"/><circle cx="32" cy="40" r="4" fill="${C.paper}"/><rect x="30" y="41" width="4" height="9" rx="2" fill="${C.paper}"/></svg>`,
-      lockSmall: `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M21 29v-7a11 11 0 0 1 22 0v7" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/><rect x="16" y="28" width="32" height="27" rx="7" fill="currentColor"/><circle cx="32" cy="40" r="4" fill="${C.paper}"/></svg>`,
-      grid: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1.5" fill="currentColor"/><rect x="14" y="2" width="8" height="8" rx="1.5" fill="currentColor"/><rect x="2" y="14" width="8" height="8" rx="1.5" fill="currentColor"/><rect x="14" y="14" width="8" height="8" rx="1.5" fill="currentColor"/></svg>`,
-      arrows: `<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4v24M4 16h24M16 4l-4 4M16 4l4 4M16 28l-4-4M16 28l4-4M4 16l4-4M4 16l4 4M28 16l-4-4M28 16l-4 4"/></svg>`,
-      undo: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7H4v4"/><path d="M4 11a8 8 0 1 1 2 7"/></svg>`,
-      restart: `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg>`
-    };
-
-    // Fix the settled crate icon without depending on template interpolation quirks.
-    svg.settled = `<svg viewBox="0 0 50 50" aria-hidden="true"><rect x="3.5" y="3.5" width="43" height="43" rx="7" fill="${C.ink}" stroke="${C.paper}" stroke-width="2"/><rect x="11.5" y="11.5" width="27" height="27" fill="none" stroke="${C.paper}" stroke-width="3.5"/><path d="M13.5 13.5 36.5 36.5M36.5 13.5 13.5 36.5" stroke="${C.paper}" stroke-width="4"/><path d="M25 7v4M25 39v4M7 25h4M39 25h4" stroke="${C.paper}" stroke-width="2.5"/></svg>`;
-
-    function starSvg(filled, extraClass = "") {
-      return `<svg class="star-svg ${filled ? "on" : "off"} ${extraClass}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2l3 6.1 6.8.9-4.9 4.7 1.2 6.7-6.1-3.2-6.1 3.2 1.2-6.7L2.2 9.2 9 8.3z"/></svg>`;
-    }
-
-    function segbar(value, max, count = 10, cls = "") {
-      const per = max / count;
-      let html = `<div class="segbar ${cls}">`;
-      for (let i = 0; i < count; i++) {
-        const fill = Math.max(0, Math.min(1, (value - i * per) / per));
-        html += `<span class="seg"><i style="width:${Math.round(fill * 100)}%"></i></span>`;
-      }
-      return html + "</div>";
-    }
-
-    function pips(value, count, cls = "") {
-      let html = `<div class="pips pips-30 ${cls}">`;
-      for (let i = 0; i < count; i++) html += `<span class="pip ${i < value ? "on" : ""}"></span>`;
-      return html + "</div>";
-    }
-
-    function softbar(orientation, labels) {
-      return `<div class="softbar">${labels.map((label, i) =>
-        `<span class="softkey ${i === 1 ? "home" : ""}">${label}</span>`).join("")}</div>`;
-    }
-
-    function brand() {
-      return `<div class="brand">
-        <div class="brand-logo">${svg.crateGrey}</div>
-        <div>
-          <div class="brand-zh">推箱子</div>
-          <div class="brand-en">BOXOBAN · 360 LEVELS</div>
-        </div>
-      </div>`;
-    }
-
-    function iconButton(content) {
-      return `<button class="icon-btn" type="button">${content}</button>`;
-    }
-
-    function chapterCard(c) {
-      const cls = c.state;
-      const status = cls === "done" ? "已通关" : cls === "active" ? "继续" : cls === "open" ? "已解锁" : "";
-      const footLeft = cls === "locked"
-        ? "需前卷 20 关"
-        : `${String(c.done).padStart(2, "0")} / 30`;
-      const tag = status ? `<span class="cc-tag">${status}</span>` : "";
-      const bar = segbar(c.done, 30, 10, cls === "locked" ? "dim" : "");
-      return `<div class="chapter-card ${cls}">
-        <div class="cc-top"><span class="cc-num">${c.id}</span><span class="pill ${cls === "locked" ? "" : ""}">${c.tier}</span></div>
-        <div class="cc-name">${c.zh}</div>
-        <div class="cc-en">${c.en}</div>
-        ${cls === "locked" ? `<span class="cc-lock">${svg.lock}</span>` : ""}
-        <div class="cc-spacer"></div>
-        ${bar}
-        <div class="cc-foot"><span>${footLeft}</span>${tag}</div>
-      </div>`;
-    }
-
-    function stat(label, value, cls = "") {
-      return `<div class="stat ${cls}"><span class="label">${label}</span><span class="value">${value}</span></div>`;
-    }
-
-    function heroBlock(landscape = false) {
-      const cls = landscape ? "hero-land" : "hero-portrait";
-      return `<section class="hero-card ${cls} ink-panel">
-        <div class="hero-top">
-          <div class="hero-copy">
-            <div class="micro">CONTINUE / 继续挑战</div>
-            <div class="hero-title">第 02 卷 · 第 23 关</div>
-            <div class="hero-sub">窄道练习 <span>NARROW PATHS</span></div>
-          </div>
-          <div class="hero-count">
-            <div class="hero-num">052</div>
-            <div class="hero-total">/ 360</div>
-            <div class="hero-cap">已完成</div>
-          </div>
-        </div>
-        <div class="hero-bottom">
-          <div class="hero-progress">
-            ${segbar(52, 360, 12, "on-dark")}
-            <div class="hero-progress-label"><span>总进度 052 / 360</span><span>本卷 22 / 30</span></div>
-          </div>
-          <button class="cta light" type="button">继续挑战 →</button>
-        </div>
-      </section>`;
-    }
-
-    function homePortraitHtml() {
-      return `<div class="app home-portrait">
-        <header class="topbar">${brand()}${iconButton("?")}</header>
-        ${heroBlock(false)}
-        <section class="stats stats-3">
-          ${stat("已完成 / CLEARED", "052 / 360")}
-          ${stat("星章 / STARS", "126 / 1080", "wash")}
-          ${stat("当前卷 / VOLUME", "22 / 30", "dark")}
-        </section>
-        <div class="section-row">
-          <div><span class="section-title">卷册</span><span class="section-en">VOLUMES</span></div>
-          <span class="rule-chip">完成 20 关解锁下一卷</span>
-        </div>
-        <section class="chapter-grid portrait-grid">${chapters.map(chapterCard).join("")}</section>
-        <footer class="screen-foot"><span>选择卷册 · 进度自动保存</span><span class="barcode"></span><span>12 卷 · 360 关</span></footer>
-      </div>`;
-    }
-
-    function volumePanel() {
-      return `<section class="volume-panel">
-        <div class="vp-head"><span class="micro">CURRENT VOLUME / 当前卷</span><span class="pill">第 03 卷已解锁</span></div>
-        <div class="vp-main">
-          <div class="vp-num">02</div>
-          <div><div class="vp-name">窄道练习</div><div class="vp-en">NARROW PATHS · 入门</div></div>
-        </div>
-        ${pips(22, 30)}
-        <div class="vp-foot"><span><strong>22</strong> / 30 已完成</span><span>星章 57 / 90</span></div>
-      </section>`;
-    }
-
-    function homeLandscapeHtml() {
-      return `<div class="app home-land">
-        <div class="home-land-left">
-          <header class="topbar">${brand()}${iconButton("?")}</header>
-          ${heroBlock(true)}
-          <section class="stats stats-3">
-            ${stat("已完成 / CLEARED", "052 / 360")}
-            ${stat("星章 / STARS", "126 / 1080", "wash")}
-            ${stat("当前卷 / VOLUME", "22 / 30", "dark")}
-          </section>
-          ${volumePanel()}
-          <footer class="screen-foot"><span>进度自动保存</span><span class="barcode"></span><span>12 卷 · 360 关</span></footer>
-        </div>
-        <div class="home-land-right">
-          <div class="section-row">
-            <div><span class="section-title">卷册</span><span class="section-en">VOLUMES</span></div>
-            <span class="rule-chip">完成 20 关解锁下一卷</span>
-          </div>
-          <section class="chapter-grid landscape-grid">${chapters.map(chapterCard).join("")}</section>
-        </div>
-      </div>`;
-    }
-
-    function levelTile(i) {
-      const completed = i <= 22;
-      const current = i === 23;
-      const locked = i > 23;
-      const stars = completed ? (i % 7 === 0 ? 1 : i % 3 === 0 ? 2 : 3) : 0;
-      const best = 18 + ((i * 7) % 16);
-      const cls = completed ? "done" : current ? "current" : "locked";
-      let badge = "";
-      if (completed) badge = `<span class="lt-check">✓</span>`;
-      else if (current) badge = `<span class="lt-next">NEXT</span>`;
-      else badge = `<span class="lt-lock">${svg.lockSmall}</span>`;
-      let starHtml = "";
-      if (!locked) {
-        starHtml = `<div class="lt-stars">${[1, 2, 3].map(n => starSvg(n <= stars)).join("")}</div>`;
-      }
-      const meta = completed ? `最佳 ${best} 步` : current ? "未完成 · PAR 32" : "锁定";
-      return `<div class="level-tile ${cls}" style="${locked ? "" : completed ? "" : ""}">
-        <div class="lt-top"><span class="lt-num">${String(i).padStart(2, "0")}</span>${badge}</div>
-        ${starHtml}
-        <div class="lt-meta">${meta}</div>
-      </div>`;
-    }
-
-    function levelsLandscapeHtml() {
-      return `<div class="app levels-app">
-        <section class="level-poster">
-          <div class="lp-top">${iconButton("←")}${iconButton("?")}</div>
-          <span class="pill light">入门 · EASY</span>
-          <div class="lp-num">02</div>
-          <div class="lp-name">窄道练习</div>
-          <div class="lp-en">NARROW PATHS / VOL.02</div>
-          ${pips(22, 30, "on-dark")}
-          <div class="lp-stats">
-            <div><span>已完成</span><strong>22 / 30</strong></div>
-            <div><span>星章</span><strong>57 / 90</strong></div>
-          </div>
-          <div class="lp-note"><span class="lp-unlock">第 03 卷已解锁</span><span>再完成 8 关即可打完本卷</span></div>
-          <button class="cta light" type="button">继续第 23 关 →</button>
-        </section>
-        <section class="level-list">
-          <div class="level-list-head">
-            <div><span class="section-title">关卡</span><span class="section-en">LEVELS</span></div>
-            <div class="legend"><span><i class="dark"></i>当前</span><span><i class="check"></i>已完成</span><span><i class="hatch"></i>锁定</span></div>
-          </div>
-          <div class="level-grid">${Array.from({ length: 30 }, (_, i) => levelTile(i + 1)).join("")}</div>
-        </section>
-      </div>`;
-    }
-
-    function renderBoard() {
-      let html = "";
-      for (const row of boardRows) {
-        for (const ch of row) {
-          let cls = "cell floor";
-          let inner = "";
-          if (ch === "#") cls = "cell wall";
-          if (ch === "." || ch === "*") inner += `<span class="goal-mark"></span>`;
-          if (ch === "$") inner += `<span class="piece crate">${svg.crate}</span>`;
-          if (ch === "*") inner += `<span class="piece crate settled">${svg.settled}</span>`;
-          if (ch === "@") inner += `<span class="piece player">${svg.player}</span>`;
-          html += `<div class="${cls}">${inner}</div>`;
-        }
-      }
-      return html;
-    }
-
-    function statsGame() {
-      return `<section class="stats stats-3 game-stats">
-        ${stat("步数 / MOVES", "18")}
-        ${stat("推动 / PUSHES", "05", "wash")}
-        ${stat("参考 / PAR", "32", "dark")}
-      </section>`;
-    }
-
-    function missionBlock(landscape = false) {
-      return `<section class="mission-card">
-        <div class="mission-block"><span class="micro">TARGETS / 归位进度</span><div class="mission-count">1<span>/4</span></div></div>
-        <div class="mission-pips"><span class="mpip on"></span><span class="mpip"></span><span class="mpip"></span><span class="mpip"></span></div>
-        <div class="mission-text">把 4 个箱子推入目标位${landscape ? "，全部归位即过关。" : ""}</div>
-      </section>`;
-    }
-
-    function gestureBand() {
-      return `<section class="gesture-band">
-        <span class="gesture-icon">${svg.arrows}</span>
-        <div class="gesture-copy"><strong>滑动棋盘移动 · 每次一格</strong><span>SWIPE TO MOVE · NO D-PAD</span></div>
-      </section>`;
-    }
-
-    function actionRow() {
-      return `<section class="action-row">
-        <button class="action-btn dark" type="button">${svg.undo}撤销</button>
-        <button class="action-btn light" type="button">${svg.restart}重开</button>
-      </section>`;
-    }
-
-    function gamePortraitHtml() {
-      return `<div class="app game-portrait">
-        <header class="game-top">
-          ${iconButton(svg.grid)}
-          <div class="level-plate"><span class="lp-code">02-23</span><span class="lp-sub">窄道练习 · NARROW PATHS</span></div>
-          ${iconButton("?")}
-        </header>
-        ${statsGame()}
-        <section class="board-area">
-          <div class="board-head"><span>FLOOR PLAN / 仓库平面</span><span>10 × 10 · 4 CRATES</span></div>
-          <div class="board-frame"><div class="board-grid">${renderBoard()}</div></div>
-        </section>
-        ${missionBlock(false)}
-        ${gestureBand()}
-        ${actionRow()}
-      </div>`;
-    }
-
-    function volumeMini() {
-      return `<section class="volume-mini">
-        <div class="vm-head"><span class="micro">CURRENT VOLUME / 当前卷</span><span class="pill">第 03 卷已解锁</span></div>
-        <div class="vm-main"><div class="vm-num">02</div><div><div class="vm-name">窄道练习</div><div class="vp-en">NARROW PATHS · 22 / 30</div></div></div>
-        ${pips(22, 30)}
-        <div class="vm-foot"><span>再完成 8 关打完本卷</span><span>星章 57 / 90</span></div>
-      </section>`;
-    }
-
-    function gameLandscapeHtml() {
-      return `<div class="app game-land">
-        <section class="board-col">
-          <div class="board-head"><span>FLOOR PLAN / 仓库平面</span><span>10 × 10 · 4 CRATES</span></div>
-          <div class="board-frame"><div class="board-grid">${renderBoard()}</div></div>
-        </section>
-        <div class="game-info">
-          <header class="game-head">
-            <div class="level-plate"><span class="lp-code">02-23</span><span class="lp-sub">窄道练习 · NARROW PATHS</span></div>
-            <div class="game-head-btns">${iconButton(svg.grid)}${iconButton("?")}</div>
-          </header>
-          ${statsGame()}
-          ${missionBlock(true)}
-          ${volumeMini()}
-          ${gestureBand()}
-          ${actionRow()}
-        </div>
-      </div>`;
-    }
-
-    function winPortraitHtml() {
-      return `<div class="app" style="padding:0">
-        <div class="win-stage">
-          <div class="win-card">
-            <header class="win-head">
-              <div class="win-headline">
-                <span class="micro">LEVEL CLEAR / 关卡完成</span>
-                <span class="win-code">02-23</span>
-                <span class="win-chapter">窄道练习 · NARROW PATHS</span>
-              </div>
-              <span class="win-brand">BOXOBAN</span>
-            </header>
-            <div class="win-body">
-              <div class="win-stars">${starSvg(true)}${starSvg(true)}${starSvg(true)}</div>
-              <div class="win-sub">最佳路线 · PAR 32</div>
-              <div class="win-stats">
-                <div class="win-stat"><span>本次 / MOVES</span><strong>34</strong></div>
-                <div class="win-stat wash"><span>参考 / PAR</span><strong>32</strong></div>
-                <div class="win-stat dark"><span>最佳 / BEST</span><strong>32</strong></div>
-              </div>
-              <div class="win-ribbon"><span class="ribbon">NEW BEST</span><span>下一关 02-24 已解锁</span></div>
-              <div class="win-actions">
-                <button class="win-btn" type="button">撤销</button>
-                <button class="win-btn" type="button">重玩</button>
-                <button class="win-btn dark" type="button">下一关 →</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>`;
-    }
-
-    function mountArtboards() {
-      const map = [
-        ["home-portrait", "portrait", homePortraitHtml(), ["退出", "首页", "继续"]],
-        ["home-landscape", "landscape", homeLandscapeHtml(), ["退出", "首页", "继续"]],
-        ["levels-landscape", "landscape", levelsLandscapeHtml(), ["卷册", "首页", "继续"]],
-        ["game-portrait", "portrait", gamePortraitHtml(), ["选关", "首页", "撤销"]],
-        ["game-landscape", "landscape", gameLandscapeHtml(), ["选关", "首页", "撤销"]],
-        ["win-portrait", "portrait", winPortraitHtml(), ["选关", "首页", "下一关"]]
-      ];
-      for (const [id, orientation, html, labels] of map) {
-        const node = document.getElementById(id);
-        if (node) node.innerHTML = html + softbar(orientation, labels);
-      }
-      const lock = document.getElementById("demo-lock");
-      if (lock) lock.innerHTML = svg.lock;
-      const lc = document.getElementById("legend-crate");
-      if (lc) lc.innerHTML = svg.crate;
-      const ls = document.getElementById("legend-settled");
-      if (ls) ls.innerHTML = svg.settled;
-      const lp = document.getElementById("legend-player");
-      if (lp) lp.innerHTML = svg.player;
-    }
-
-    function applyExportMode() {
-      const match = location.hash.match(/^#export-(.+)$/);
-      document.body.classList.toggle("export", Boolean(match));
-      document.querySelectorAll(".mock-block").forEach(el => el.classList.remove("exporting"));
-      if (match) {
-        const target = document.getElementById(match[1]);
-        const block = target && target.closest(".mock-block");
-        if (block) block.classList.add("exporting");
-      }
-    }
-
-    mountArtboards();
-    applyExportMode();
-    window.addEventListener("hashchange", applyExportMode);
-  </script>
+    <div class="note">
+      <b>实现约束：</b>所有尺寸直接使用真机像素并读取 <code>gfx.size()</code>，不使用全局缩放；所有 <code>gfx</code>
+      数值参数在适配层取整。存档版本 2 将完成记录压缩为按关整数数组，未完成残局单独保存，
+      读取时兼容版本 1 并自动迁移。详细布局与交互规则见 <code>README.md</code>。
+    </div>
+  </main>
 </body>
 </html>

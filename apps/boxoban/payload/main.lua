@@ -119,14 +119,14 @@ end
 local G = gfx.G
 
 local SAVE_FILE = "save.json"
-local SAVE_VERSION = 1
+local SAVE_VERSION = 2
 local CHAPTER_COUNT = 12
 local LEVELS_PER_CHAPTER = 30
 local LEVEL_COUNT = CHAPTER_COUNT * LEVELS_PER_CHAPTER
 local UNLOCK_PER_CHAPTER = 20
 local GRID_N = 10
 local MAP_CHARS = 100
-local MAX_UNDO = 300
+local MAX_UNDO = 3
 local FULL_REFRESH_AFTER = 30
 local SAVE_THROTTLE_MS = 30000
 local SAVE_DIRTY_LIMIT = 20
@@ -260,6 +260,7 @@ local CHAPTER_TIERS = {
 }
 
 local records = {}
+local states = {}
 local last_level = 1
 local seen_help = false
 local chapter_summary_cache = nil
@@ -286,6 +287,7 @@ local pushes = 0
 local won = false
 local win_info = nil
 local undo_stack = {}
+local undo_remaining = MAX_UNDO
 local level_ready = false
 local actions_since_full = 0
 local save_dirty = false
@@ -446,30 +448,26 @@ local function raw_map(level)
     return result
 end
 
-local function ensure_record(level)
-    local record = records[level]
-    if type(record) ~= "table" then
-        record = {}
-        records[level] = record
-    end
-    record.completed = record.completed == true
-    record.best_moves = safe_nonneg(record.best_moves)
-    record.best_pushes = safe_nonneg(record.best_pushes)
-    record.stars = clamp(math.floor(tonumber(record.stars) or 0), 0, 3)
-    return record
+local function pack_record(completed, best_moves, best_pushes, stars)
+    local move_value = math.min(safe_nonneg(best_moves), 1048575)
+    local push_value = math.min(safe_nonneg(best_pushes), 1048575)
+    local star_value = clamp(math.floor(tonumber(stars) or 0), 0, 3)
+    local head = (completed == true and 4 or 0) + star_value
+    return (head * 1048576 + move_value) * 1048576 + push_value
 end
 
-local function record_for(level)
-    local record = records[level]
-    if type(record) ~= "table" then
-        return nil
+local function unpack_record(value)
+    if type(value) ~= "number" or value <= 0 then
+        return false, 0, 0, 0
     end
-    return record
-end
-
-local function record_completed(level)
-    local record = records[level]
-    return type(record) == "table" and record.completed == true
+    local number = math.floor(value)
+    local best_pushes = number % 1048576
+    local head = number // 1048576
+    local best_moves = head % 1048576
+    head = head // 1048576
+    local stars = head % 4
+    local completed = head >= 4
+    return completed, best_moves, best_pushes, stars
 end
 
 local function chapter_summary()
@@ -485,10 +483,12 @@ local function chapter_summary()
         local count = 0
         local stars = 0
         for local_id = 1, LEVELS_PER_CHAPTER do
-            local record = records[base + local_id]
-            if type(record) == "table" and record.completed == true then
+            local completed, _, _, star_count = unpack_record(
+                records[base + local_id]
+            )
+            if completed then
                 count = count + 1
-                stars = stars + clamp(floor(tonumber(record.stars) or 0), 0, 3)
+                stars = stars + star_count
             end
         end
         summary[chapter_id] = {completed = count, stars = stars}
@@ -538,7 +538,7 @@ local function level_unlocked(level)
     if local_id <= 1 then
         return true
     end
-    return record_completed(level - 1)
+    return (unpack_record(records[level - 1]))
 end
 
 local function continue_target()
@@ -549,12 +549,12 @@ local function continue_target()
     local result
     if valid_level(last_level)
         and level_unlocked(last_level)
-        and not record_completed(last_level) then
+        and not (unpack_record(records[last_level])) then
         result = last_level
     else
         result = valid_level(last_level) or 1
         for level = 1, LEVEL_COUNT do
-            if level_unlocked(level) and not record_completed(level) then
+            if level_unlocked(level) and not (unpack_record(records[level])) then
                 result = level
                 break
             end
@@ -571,12 +571,12 @@ local function chapter_continue_target(chapter_id)
     if valid_level(last_level)
         and chapter_of(last_level) == chapter_id
         and level_unlocked(last_level)
-        and not record_completed(last_level) then
+        and not (unpack_record(records[last_level])) then
         return last_level
     end
     for local_id = 1, LEVELS_PER_CHAPTER do
         local level = base + local_id
-        if level_unlocked(level) and not record_completed(level) then
+        if level_unlocked(level) and not (unpack_record(records[level])) then
             return level
         end
     end
@@ -600,10 +600,13 @@ end
 
 local function snapshot_state()
     return {
-        player = player,
-        crates = {crates[1], crates[2], crates[3], crates[4]},
-        moves = moves,
-        pushes = pushes,
+        player,
+        crates[1],
+        crates[2],
+        crates[3],
+        crates[4],
+        moves,
+        pushes,
     }
 end
 
@@ -689,6 +692,11 @@ local function validate_saved_state(parsed, saved)
         crates = result_crates,
         moves = safe_nonneg(saved.moves),
         pushes = safe_nonneg(saved.pushes),
+        undo_remaining = clamp(
+            math.floor(tonumber(saved.undo_remaining) or MAX_UNDO),
+            0,
+            MAX_UNDO
+        ),
     }
 end
 
@@ -709,6 +717,7 @@ local function reset_level_state(level, saved)
     moves = 0
     pushes = 0
     undo_stack = {}
+    undo_remaining = MAX_UNDO
     won = false
     win_info = nil
     current_level = level
@@ -720,6 +729,7 @@ local function reset_level_state(level, saved)
         crates = restored.crates
         moves = restored.moves
         pushes = restored.pushes
+        undo_remaining = restored.undo_remaining
     end
     if is_solved() then
         player = parsed.player
@@ -731,6 +741,7 @@ local function reset_level_state(level, saved)
         }
         moves = 0
         pushes = 0
+        undo_remaining = MAX_UNDO
     end
     won = false
     return true
@@ -740,34 +751,53 @@ local function sync_current_record()
     if not level_ready or screen_id ~= "game" then
         return
     end
-    local record = ensure_record(current_level)
-    if record.completed then
-        record.state = nil
+    if (unpack_record(records[current_level])) then
+        states[current_level] = nil
         return
     end
     if moves > 0 and not won then
-        record.state = {
+        states[current_level] = {
             player = player,
             crates = {crates[1], crates[2], crates[3], crates[4]},
             moves = moves,
             pushes = pushes,
+            undo_remaining = undo_remaining,
         }
     else
-        record.state = nil
+        states[current_level] = nil
+    end
+end
+
+local function collect_garbage()
+    if collectgarbage then
+        pcall(collectgarbage, "collect")
     end
 end
 
 local function save_now()
     sync_current_record()
+    collect_garbage()
+    local highest = 0
+    for level = 1, LEVEL_COUNT do
+        local value = records[level]
+        if type(value) == "number" and value > 0 then
+            highest = level
+        end
+    end
     local saved_records = {}
-    for level, record in pairs(records) do
-        if type(record) == "table" then
-            if record.completed then
-                record.state = nil
-            elseif type(record.state) ~= "table" then
-                record.state = nil
-            end
-            saved_records[tostring(level)] = record
+    for level = 1, highest do
+        local value = records[level]
+        if type(value) == "number" and value > 0 then
+            saved_records[level] = math.floor(value)
+        else
+            saved_records[level] = 0
+        end
+    end
+    local saved_states = {}
+    for level = 1, LEVEL_COUNT do
+        local state = states[level]
+        if type(state) == "table" and not (unpack_record(records[level])) then
+            saved_states[tostring(level)] = state
         end
     end
     local data = {
@@ -775,6 +805,7 @@ local function save_now()
         last_level = last_level,
         seen_help = seen_help == true,
         records = saved_records,
+        states = saved_states,
     }
     local encoded_ok, encoded = pcall(json.encode, data)
     if not encoded_ok or type(encoded) ~= "string" then
@@ -782,6 +813,11 @@ local function save_now()
         if save_dirty_at == nil then
             save_dirty_at = current_ms()
         end
+        saved_records = nil
+        saved_states = nil
+        data = nil
+        encoded = nil
+        collect_garbage()
         return false
     end
     local written_ok, written, write_err = pcall(fs.write, SAVE_FILE, encoded)
@@ -792,19 +828,57 @@ local function save_now()
         if save_dirty_at == nil then
             save_dirty_at = current_ms()
         end
+        saved_records = nil
+        saved_states = nil
+        data = nil
+        encoded = nil
+        collect_garbage()
         return false
     end
     save_dirty = false
     save_dirty_at = nil
     save_dirty_count = 0
+    saved_records = nil
+    saved_states = nil
+    data = nil
+    encoded = nil
+    collect_garbage()
     return true
 end
 
 local function load_state()
     records = {}
+    states = {}
     last_level = 1
     seen_help = false
     invalidate_progress_cache()
+    local function copy_saved_state(saved)
+        if type(saved) ~= "table" or type(saved.crates) ~= "table" then
+            return nil
+        end
+        local player_value = tonumber(saved.player)
+        local crate_values = {}
+        for index = 1, 4 do
+            local value = tonumber(saved.crates[index])
+            if not value then
+                return nil
+            end
+            crate_values[index] = math.floor(value)
+        end
+        if not player_value then
+            return nil
+        end
+        local remaining = tonumber(saved.undo_remaining)
+        return {
+            player = math.floor(player_value),
+            crates = crate_values,
+            moves = safe_nonneg(saved.moves),
+            pushes = safe_nonneg(saved.pushes),
+            undo_remaining = remaining == nil
+                and MAX_UNDO
+                or clamp(math.floor(remaining), 0, MAX_UNDO),
+        }
+    end
     local read_ok, raw = pcall(fs.read, SAVE_FILE)
     if not read_ok or type(raw) ~= "string" or raw == "" then
         return
@@ -813,7 +887,8 @@ local function load_state()
     if not decode_ok or type(data) ~= "table" then
         return
     end
-    if tonumber(data.version) ~= SAVE_VERSION then
+    local version = tonumber(data.version)
+    if version ~= SAVE_VERSION and version ~= 1 then
         return
     end
     last_level = valid_level(data.last_level) or 1
@@ -821,18 +896,51 @@ local function load_state()
     if type(data.records) ~= "table" then
         return
     end
-    for key, item in pairs(data.records) do
+    if version == 1 then
+        for key, item in pairs(data.records) do
+            local level = valid_level(key)
+            if level and type(item) == "table" then
+                local completed = item.completed == true
+                local best_moves = safe_nonneg(item.best_moves)
+                local best_pushes = safe_nonneg(item.best_pushes)
+                local stars = clamp(math.floor(tonumber(item.stars) or 0), 0, 3)
+                if completed
+                    or best_moves > 0
+                    or best_pushes > 0
+                    or stars > 0 then
+                    records[level] = pack_record(
+                        completed,
+                        best_moves,
+                        best_pushes,
+                        stars
+                    )
+                end
+                if not completed then
+                    states[level] = copy_saved_state(item.state)
+                end
+            end
+        end
+        return
+    end
+    for key, value in pairs(data.records) do
         local level = valid_level(key)
-        if level and type(item) == "table" then
-            local record = ensure_record(level)
-            record.completed = item.completed == true
-            record.best_moves = safe_nonneg(item.best_moves)
-            record.best_pushes = safe_nonneg(item.best_pushes)
-            record.stars = clamp(math.floor(tonumber(item.stars) or 0), 0, 3)
-            if not record.completed and type(item.state) == "table" then
-                record.state = item.state
-            else
-                record.state = nil
+        if level and type(value) == "number" then
+            local completed, best_moves, best_pushes, stars = unpack_record(value)
+            if completed or best_moves > 0 or best_pushes > 0 or stars > 0 then
+                records[level] = pack_record(
+                    completed,
+                    best_moves,
+                    best_pushes,
+                    stars
+                )
+            end
+        end
+    end
+    if type(data.states) == "table" then
+        for key, item in pairs(data.states) do
+            local level = valid_level(key)
+            if level and not (unpack_record(records[level])) then
+                states[level] = copy_saved_state(item)
             end
         end
     end
@@ -919,9 +1027,13 @@ local function try_move(direction)
         end
     end
 
-    undo_stack[#undo_stack + 1] = before
-    if #undo_stack > MAX_UNDO then
-        table.remove(undo_stack, 1)
+    if undo_remaining > 0 then
+        undo_stack[#undo_stack + 1] = before
+        if #undo_stack > MAX_UNDO then
+            table.remove(undo_stack, 1)
+        end
+    else
+        undo_stack = {}
     end
     if crate_slot then
         crates[crate_slot] = destination
@@ -936,27 +1048,25 @@ local function try_move(direction)
         after = after,
         before_solved = before_solved,
         after_solved = solved_count(),
-        had_undo = #undo_stack == 1,
+        had_undo = undo_remaining > 0 and #undo_stack == 1,
     }
 end
 
 local function restore_snapshot(snapshot)
-    player = snapshot.player
-    crates = {
-        snapshot.crates[1],
-        snapshot.crates[2],
-        snapshot.crates[3],
-        snapshot.crates[4],
-    }
-    moves = snapshot.moves
-    pushes = snapshot.pushes
+    player = snapshot[1]
+    crates[1] = snapshot[2]
+    crates[2] = snapshot[3]
+    crates[3] = snapshot[4]
+    crates[4] = snapshot[5]
+    moves = snapshot[6]
+    pushes = snapshot[7]
     won = false
 end
 
 local function complete_current_level()
-    local record = ensure_record(current_level)
+    local _, previous_best, previous_best_pushes, previous_stars =
+        unpack_record(records[current_level])
     local stars = stars_for(current_level, moves)
-    local previous_best = record.best_moves
     local new_best = previous_best == 0 or moves < previous_best
     local chapter_id = chapter_of(current_level)
     local unlocked_chapter = nil
@@ -965,15 +1075,22 @@ local function complete_current_level()
         and not chapter_unlocked(chapter_id + 1) then
         unlocked_chapter = chapter_id + 1
     end
-    record.completed = true
-    record.state = nil
-    record.stars = math.max(record.stars or 0, stars)
+    local next_stars = math.max(previous_stars, stars)
+    local next_best = previous_best
+    local next_best_pushes = previous_best_pushes
     if previous_best == 0 or moves < previous_best then
-        record.best_moves = moves
+        next_best = moves
     end
-    if record.best_pushes == 0 or pushes < record.best_pushes then
-        record.best_pushes = pushes
+    if previous_best_pushes == 0 or pushes < previous_best_pushes then
+        next_best_pushes = pushes
     end
+    records[current_level] = pack_record(
+        true,
+        next_best,
+        next_best_pushes,
+        next_stars
+    )
+    states[current_level] = nil
     invalidate_progress_cache()
     win_info = {
         stars = stars,
@@ -981,7 +1098,7 @@ local function complete_current_level()
         par = current_par,
         moves = moves,
         pushes = pushes,
-        best_moves = record.best_moves,
+        best_moves = next_best,
         unlocked_chapter = unlocked_chapter,
     }
     mark_dirty()
@@ -1179,21 +1296,6 @@ local function draw_round_pips(x, y, solved, count, size, gap)
     end
 end
 
-local function draw_progress(x, y, width, height, value, maximum, fill, background, border)
-    local ratio = 0
-    if maximum and maximum > 0 then
-        ratio = clamp(value / maximum, 0, 1)
-    end
-    gfx.rrect(x, y, width, height, math.floor(height / 2), background)
-    if ratio > 0 then
-        local inner = math.max(4, math.floor((width - 4) * ratio))
-        gfx.rrect(x + 2, y + 2, inner, height - 4, math.max(2, math.floor((height - 4) / 2)), fill)
-    end
-    if border then
-        gfx.ring(x, y, width, height, math.floor(height / 2), 1, border)
-    end
-end
-
 local function star_points(cx, cy, radius)
     local points = {}
     for index = 0, 9 do
@@ -1238,18 +1340,6 @@ local function draw_stars(cx, cy, stars, radius, gap, color)
             index <= stars,
             index <= stars and color or TONE.line
         )
-    end
-end
-
-local function draw_pips(x, y, solved, count, size, gap)
-    for index = 1, count do
-        local px = x + (index - 1) * (size + gap)
-        if index <= solved then
-            gfx.rrect(px, y, size, size, 3, TONE.ink)
-        else
-            gfx.rrect(px, y, size, size, 3, TONE.paper)
-            gfx.ring(px, y, size, size, 3, 2, TONE.ink)
-        end
     end
 end
 
@@ -2599,8 +2689,7 @@ end
 
 local function draw_level_tile(level, local_id, box)
     local locked = not level_unlocked(level)
-    local record = record_for(level)
-    local completed = record ~= nil and record.completed == true
+    local completed, best_moves, _, best_stars = unpack_record(records[level])
     local current = not locked and not completed and (current_level == level or last_level == level)
     local fill = TONE.white
     local border = TONE.ink
@@ -2677,9 +2766,7 @@ local function draw_level_tile(level, local_id, box)
             box.w - 12
         )
     else
-        local stars = completed
-            and clamp(math.floor(tonumber(record.stars) or 0), 0, 3)
-            or 0
+        local stars = completed and best_stars or 0
         draw_stars(
             box.x + math.floor(box.w / 2),
             box.y + box.h - 43,
@@ -2690,7 +2777,7 @@ local function draw_level_tile(level, local_id, box)
         )
         local meta
         if completed then
-            meta = string.format(L("最佳 %d 步", "BEST %d"), record.best_moves)
+            meta = string.format(L("最佳 %d 步", "BEST %d"), best_moves)
         else
             local par = get_par(level)
             meta = par > 0
@@ -3403,12 +3490,17 @@ local function draw_gesture_band(box)
 end
 
 local function draw_game_controls()
+    local available = undo_remaining > 0 and #undo_stack > 0
     draw_action_button(
         ui.undo,
-        L("撤销", "UNDO"),
+        string.format(
+            L("撤销 %d/%d", "UNDO %d/%d"),
+            undo_remaining,
+            MAX_UNDO
+        ),
         "undo",
         true,
-        #undo_stack == 0
+        not available
     )
     draw_action_button(
         ui.restart,
@@ -3469,14 +3561,14 @@ local function draw_help_overlay()
         "把 4 个箱子全部推到目标点即可过关",
         "卷内逐关解锁；完成本卷 20 关开启下一卷",
         "步数越接近参考值，过关星级越高（最高 3 星）",
-        "进度自动保存；退出后可继续上次挑战",
+        "每关可撤销 3 次；进度自动保存，退出后可续玩",
     } or {
         "Swipe the board in any direction to move one cell.",
         "Push crates only; walls and crates block movement.",
         "Put all 4 crates on the targets to clear the level.",
         "Levels unlock in order; 20 clears open the next volume.",
         "Fewer moves earn up to 3 stars against the par.",
-        "Progress is saved automatically between sessions.",
+        "Undo up to 3 times per level; progress saves automatically.",
     }
     local row_y = card.y + 82
     for index, line in ipairs(lines) do
@@ -3785,7 +3877,16 @@ local function draw_win_overlay()
         0,
         hint_width
     )
-    draw_button(ui.win_undo, L("撤销", "UNDO"), false, #undo_stack == 0)
+    draw_button(
+        ui.win_undo,
+        string.format(
+            L("撤销 %d/%d", "UNDO %d/%d"),
+            undo_remaining,
+            MAX_UNDO
+        ),
+        false,
+        undo_remaining <= 0 or #undo_stack == 0
+    )
     draw_button(ui.win_restart, L("重玩", "REPLAY"), false, false)
     local next_label
     if unlocked_chapter then
@@ -3827,7 +3928,7 @@ local function update_keys()
         set_soft_keys(L("卷册", "Volumes"), L("继续", "Continue"))
         return
     end
-    local right_label = L("撤销", "Undo")
+    local right_label = string.format(L("撤销 %d", "Undo %d"), undo_remaining)
     if won then
         if win_info and win_info.unlocked_chapter then
             right_label = string.format(
@@ -3965,14 +4066,14 @@ local function changed_board_rect(before, after)
         max_x = max_x and math.max(max_x, rect.x + rect.w) or rect.x + rect.w
         max_y = max_y and math.max(max_y, rect.y + rect.h) or rect.y + rect.h
     end
-    if before.player ~= after.player then
-        add(before.player)
-        add(after.player)
+    if before[1] ~= after[1] then
+        add(before[1])
+        add(after[1])
     end
-    for index = 1, 4 do
-        if before.crates[index] ~= after.crates[index] then
-            add(before.crates[index])
-            add(after.crates[index])
+    for index = 2, 5 do
+        if before[index] ~= after[index] then
+            add(before[index])
+            add(after[index])
         end
     end
     if not min_x then
@@ -4027,7 +4128,10 @@ local function perform_move(direction)
 end
 
 local function perform_undo(from_overlay)
-    if screen_id ~= "game" or #undo_stack == 0 or (won and not from_overlay) then
+    if screen_id ~= "game"
+        or undo_remaining <= 0
+        or #undo_stack == 0
+        or (won and not from_overlay) then
         return
     end
     stop_sound()
@@ -4036,6 +4140,7 @@ local function perform_undo(from_overlay)
     local before_won = won
     local snapshot = table.remove(undo_stack)
     restore_snapshot(snapshot)
+    undo_remaining = undo_remaining - 1
     win_info = nil
     local after = snapshot_state()
     local after_solved = solved_count()
@@ -4061,9 +4166,7 @@ local function perform_undo(from_overlay)
     if before_solved ~= after_solved then
         flush_fast(expand_rect(ui.mission, 2))
     end
-    if #undo_stack == 0 then
-        flush_fast(expand_rect(ui.undo, 2))
-    end
+    flush_fast(expand_rect(ui.undo, 2))
 end
 
 local function restart_level()
@@ -4071,10 +4174,7 @@ local function restart_level()
         return
     end
     stop_sound()
-    local record = ensure_record(current_level)
-    if not record.completed then
-        record.state = nil
-    end
+    states[current_level] = nil
     reset_level_state(current_level, nil)
     actions_since_full = 0
     mark_dirty()
@@ -4108,6 +4208,7 @@ local function open_chapters()
     if screen_id == "game" and save_dirty then
         save_now()
     end
+    undo_stack = {}
     screen_id = "chapters"
     modal = nil
     press_id = nil
@@ -4129,6 +4230,7 @@ local function open_levels(chapter_id)
     if screen_id == "game" and save_dirty then
         save_now()
     end
+    undo_stack = {}
     chapter = target
     screen_id = "levels"
     modal = nil
@@ -4161,10 +4263,9 @@ local function select_level(level)
     press_id = nil
     swipe_from = nil
     actions_since_full = 0
-    local record = ensure_record(target)
     local saved_state = nil
-    if not record.completed then
-        saved_state = record.state
+    if not (unpack_record(records[target])) then
+        saved_state = states[target]
     end
     if not reset_level_state(target, saved_state) then
         return
@@ -4286,6 +4387,7 @@ end
 
 function on_init()
     load_state()
+    collect_garbage()
     chapter = chapter_of(last_level)
     screen_id = "chapters"
     modal = (not seen_help) and {kind = "help"} or nil

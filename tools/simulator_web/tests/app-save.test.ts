@@ -162,8 +162,8 @@ describe("application save throttling", () => {
 
     const firstSavedText = first.files.read("/data/boxoban/save.json")!;
     const firstSaved = JSON.parse(firstSavedText);
-    expect(firstSaved.version).toBe(1);
-    const firstState = firstSaved.records["1"].state;
+    expect(firstSaved.version).toBe(2);
+    const firstState = firstSaved.states["1"];
     expect(firstState.moves).toBeGreaterThan(0);
     const firstMoves = firstState.moves;
 
@@ -183,7 +183,7 @@ describe("application save throttling", () => {
     const secondSaved = JSON.parse(
       second.files.read("/data/boxoban/save.json")!,
     );
-    expect(secondSaved.records["1"].state.moves).toBeGreaterThanOrEqual(
+    expect(secondSaved.states["1"].moves).toBeGreaterThanOrEqual(
       firstMoves,
     );
     second.session.close();
@@ -202,7 +202,7 @@ describe("application save throttling", () => {
     expect(session.error).toBeNull();
     expect(writes.length).toBeGreaterThanOrEqual(3);
     expect(writes.length).toBeLessThan(12);
-    expect(JSON.parse(writes.at(-1)!).version).toBe(1);
+    expect(JSON.parse(writes.at(-1)!).version).toBe(2);
     session.close();
   });
 });

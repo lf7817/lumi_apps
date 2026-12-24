@@ -1,123 +1,82 @@
-# Boxoban App Design
+# 推箱子（Boxoban）应用设计
 
-**Date:** 2026-12-24
+**更新：** 2026-12-24
 
-## Goal
+## 目标
 
-Add a separate Boxoban-based Sokoban application under `apps/boxoban/` without changing the existing `apps/sokoban/`. The new app uses the original Boxoban rules and level data from `google-deepmind/boxoban-levels` (Apache-2.0), with a larger campaign, clearer progression, gesture-only movement, and a more polished e-ink interface.
+`apps/boxoban/` 是基于 `google-deepmind/boxoban-levels`（Apache-2.0）的 360 关推箱子应用。启动器与应用内显示名为「推箱子 / Sokoban」，应用 ID、DAP 文件名与存档目录保留 `boxoban`。旧的 `apps/sokoban/` 已移除。
 
-## Product Structure
+## 产品结构
 
-- **App identity:** appId `boxoban`; launcher names `箱庭推箱子` / `箱庭推箱子` / `Boxoban`.
-- **Campaign:** 360 Boxoban levels in 12 chapters of 30 levels. Chapters increase in difficulty and each chapter maps to a three-tier difficulty band.
-- **Progression:** chapter 1 starts unlocked. Within a chapter, levels unlock sequentially. A chapter unlocks after 20 of the previous chapter's 30 levels are cleared, so one hard puzzle does not block the whole campaign.
-- **Records:** each level stores completion, best moves, best pushes, and 1–3 stars. Moving efficiency determines stars:
-  - 3 stars: moves <= reference minimum moves;
-  - 2 stars: moves <= reference minimum moves + max(6, 25% of reference);
-  - 1 star: cleared.
-- **Continue:** the campaign page opens the last unfinished unlocked level, otherwise the first unfinished unlocked level, otherwise the most recently played level for replay.
-- **Attribution:** the help screen and project docs credit Google DeepMind's Boxoban levels and Apache-2.0; no existing Sokoban levels are modified or reused by the new app.
+- **关卡：** 12 卷 × 30 关，共 360 关；每关为原版 10×10、4 箱、4 目标，离线求解器验证可解并记录参考步数。
+- **解锁：** 第 1 卷默认解锁；卷内逐关解锁；完成当前卷 20 关开启下一卷，剩余 10 关作为补星内容。
+- **评价：** 每关记录完成状态、最佳步数、最佳推动数与 1–3 星；3 星要求步数不超过参考值，2 星允许 `参考 + max(6, ceil(参考 × 25%))`。
+- **继续：** 优先进入本卷最近的未完成可玩关；全部完成后进入最近游玩的关卡。
+- **撤销：** 每关最多撤销 3 次，按钮与软键显示剩余次数；重开本关恢复 3 次。剩余次数随未完成残局保存，撤销历史本身不落盘。
+- **署名：** 帮助页、README 与 `payload/boxoban-NOTICE.txt` 标注 Google DeepMind Boxoban 数据与 Apache-2.0。
 
-## Visual Direction
+## 视觉方向
 
-An e-ink “archive / blueprint” look instead of the existing Game Boy-style warehouse:
+“货运档案 / Cargo Ledger”电子墨水界面：
 
-- paper background, deep ink typography, five neutral grayscale tones;
-- broad outlined cards, hairline construction grids, oversized level numerals;
-- crates drawn as framed wooden/industrial boxes with braces and corner nails;
-- walls as dark blueprint blocks with an inner highlight, goals as concentric targets, and the keeper as a compact pawn silhouette;
-- no gradients, no color, no animation, and no decorative noise that harms e-ink legibility.
+- 纸白、浅灰票据卡与中灰钢板墙；墨黑仅用于主按钮、标签、锁定图标、棋子等小面积强调；
+- 粗墨线卡片、硬阴影、票据编号、分段进度、30 格卷内矩阵与大字号；
+- 墙体为中灰钢板 + 墨线包边 + 墨色角标；箱子白身墨框斜撑，归位后反色；目标为双环，玩家为帽檐剪影；
+- 不使用渐变、彩色或动画。完整画板与字号基线见 [`docs/design/boxoban/`](../../design/boxoban/README.md)。
 
-## Screens
+## 页面与布局
 
-### 1. Campaign / Chapter Select
+所有尺寸使用真机像素并读取 `gfx.size()`，适配 `684×1182`、`1182×684`、`684×1216`、`1216×684`，不使用全局缩放。
 
-Portrait (`684×1182` or `684×1216`):
+### 1. 卷册主页
 
-| Element | Real-pixel layout |
-| --- | --- |
-| Brand row | `x=30`, top `24`; help button `54×54` at `x=W-84` |
-| Continue hero | `x=30, y=108, w=624, h=188`; chapter/level, progress bar, primary continue action |
-| Summary cards | `y=310, h=74`; three equal cards with 15px gaps |
-| Chapter grid | top `402`, bottom `H-88`; 3 columns × 4 rows, 14px gaps, 198px wide |
-| Footer | centered at `y=H-58` |
+- **竖屏：** 白色票据继续卡（`y=90, h=214`），白 / 浅灰 / 中灰三张统计卡（`h=84`），3×4 卷卡网格。
+- **横屏：** 左栏宽 `352px`，含继续卡、三张统计卡与当前卷明细卡；右栏为 4×3 卷卡网格。
 
-Landscape (`1182×684` or `1216×684`):
+### 2. 选关页
 
-| Element | Real-pixel layout |
-| --- | --- |
-| Left panel | `x=36`, width `352`; brand, continue hero, three summary cards |
-| Right chapter grid | `x=416`, width `W-452`; 4 columns × 3 rows, 14px gaps, top `94`, bottom `H-32` |
-| Footer | left panel at `y=H-66` |
+- **竖屏：** 顶部进度卡 `h=184`，包含 30 格矩阵、完成数、星章统计、解锁提示与“继续挑战”；下方为 5×6 紧凑关卡牌。
+- **横屏：** 左侧宽 `286px` 的浅灰卷册海报，含大号卷号、难度标签、30 格矩阵、统计、“卷内目标”三行里程碑与继续按钮；右侧为 6×5 关卡牌。
+- 关卡牌区分未完成、已完成、当前 / 上次游玩与锁定四态；锁定牌显示锁图标与 PAR，不叠加底纹或角标。
 
-### 2. Chapter / Level Select
+### 3. 游戏页
 
-Portrait:
+移动仅使用手势，不提供屏幕方向键：
 
-| Element | Real-pixel layout |
-| --- | --- |
-| Header | back `54×54` at `x=30, y=24`; chapter title starts `x=102`; completion text right aligned |
-| Chapter summary | `x=30, y=100, w=624, h=76` |
-| Level grid | `x=30`, top `196`, bottom `H-70`; 5 columns × 6 rows, 12px gaps |
-| Footer | centered at `y=H-48` |
+- **竖屏：** 顶部关卡牌与三张统计卡；居中 `608×608` 棋盘（格 `59px`、缝 `2px`）；下方依次为 `96px` 归位任务卡、`60px` 手势说明带与 `60px` 撤销 / 重开按钮。
+- **横屏：** 左侧 `598×598` 棋盘（格 `58px`、缝 `2px`）；右栏依次为关卡牌、统计卡、归位任务卡、当前卷明细卡、手势说明带与撤销 / 重开按钮。
+- 手势阈值 `max(24, cell × 0.22)`；系统 `on_swipe` / `on_vswipe` 按真机反向修正；原始触摸与系统回调共享 120ms 去重。
+- 撤销按钮显示 `撤销 N/3`；无可用撤销时禁用。
 
-Landscape:
+### 4. 帮助、未解锁与过关层
 
-| Element | Real-pixel layout |
-| --- | --- |
-| Left panel | `x=36`, width `286`; back button, oversized chapter number, title, progress, legend |
-| Right grid | `x=350`, right margin `34`, top `88`, bottom `H-30`; 6 columns × 5 rows, 12px gaps |
+- 帮助、未解锁与过关层为全屏灰底 + 居中票据卡；打开时调用 `sys.keys_visible(false)` 隐藏系统软键，关闭或进入下一屏后按原状态恢复。
+- 帮助卡最大 `680×560`，标题 32px、规则正文 15–19px、来源说明 13px；规则注明每关可撤销 3 次。
+- 过关层为浅灰票头 + 白色结算卡，显示三星、本次 / 参考 / 最佳步数、新纪录徽标与“撤销 / 重玩 / 下一关（或下一卷 / 完成）”。
+- 未解锁提示卡说明所需卷册、20 关进度与当前完成数。
 
-Locked levels are visibly hatched and muted. Completed levels show 1–3 stars; the current/last-played level uses an inverted ink tile.
+## 刷新与存档
 
-### 3. Game
-
-Movement is **gesture-only**. There is no on-screen D-pad. Swipe anywhere outside a control to move one cell. The physical/system soft keys remain for level select and undo; screen buttons duplicate undo and restart.
-
-Portrait:
-
-| Element | Real-pixel layout |
-| --- | --- |
-| Header | level-select button `58×58` at `x=24, y=20`; help button at `x=W-82`; centered level title |
-| Stats | `x=24, y=92, h=72`; three equal cards for moves, pushes, reference |
-| Board | 10×10; side computed from available `W,H`, capped at 630px; centered in the vertical play region |
-| Gesture hint | `h=48`, directly above the bottom controls |
-| Bottom controls | `y=H-128, h=86`; two equal 312px buttons: undo and restart |
-
-Landscape:
-
-| Element | Real-pixel layout |
-| --- | --- |
-| Board | 10×10; side capped at 630px, starting at `x=24, y=27` |
-| Right panel | starts after board + 24px gap, width `W-panel_x-30`; level identity, stats, reference/stars, gesture hint, bottom undo/restart |
-| Bottom controls | `y=H-126, h=84`; two equal buttons inside the right panel |
-
-Board cells are at least 56px on all supported viewports. Swipe threshold is `max(24, cell * 0.22)`; raw touch and system swipe callbacks share a 120ms dedupe window. `on_swipe` horizontal sign follows the device's reversed callback; raw touch uses natural finger direction.
-
-### 4. Win and Help Overlays
-
-- Win overlay: centered `min(560, W-60)` wide card, three large star slots, moves/par comparison, new-record badge, secondary replay button and primary next-level button. If clearing a level unlocks the next chapter, the primary action names that chapter.
-- Help overlay: centered card with gesture instructions, progression rule, and Boxoban attribution; shown on first launch and available from every top-level screen.
-- Locked-chapter tap shows a compact centered explanation card with a single close action.
-
-## Refresh and Data
-
-- A move redraws the framebuffer and flushes only the changed board cells plus the stat strip. Victory, screen changes, restart, help, and wake use `"page"`. Every 30 effective moves uses `"full"` to clear ghosting.
-- Save data is sparse and versioned:
+- 普通移动只刷新变化的棋盘格、统计卡与状态变化的归位 / 撤销区域；过关、切页、重开、弹层与唤醒使用 `"page"`；每 30 次有效操作使用 `"full"` 清残影。
+- `save.json` 使用版本 2：
 
 ```text
-version = 1
+version = 2
 last_level = 1..360
 seen_help = boolean
-records[level] = { completed, best_moves, best_pushes, stars }
+records[level] = 按关压缩的整数（完成 / 最佳步数 / 最佳推动 / 星数）
+states["level"] = { player, crates[4], moves, pushes, undo_remaining }
 ```
 
-- Ordinary moves/undo are saved with the existing low-write strategy: flush after 20 dirty operations, 30 seconds, or on immediate checkpoints (win, level change, restart, exit).
-- Level map data is embedded in `payload/main.lua` as fixed-width 100-character records and parsed only when a level opens, keeping the Lua heap comfortably below the firmware 384 KiB limit.
+- 完成记录以单个整数保存，360 关满进度约 8 KiB；仅未完成残局写入 `states`。
+- 读取兼容版本 1 的稀疏对象记录，在内存中迁移并在下次保存时写为版本 2；旧残局缺少 `undo_remaining` 时按 3 次处理。
+- 普通移动 / 撤销按 `20 次脏改动 / 30 秒` 节流；过关、选关、重开、关闭帮助立即写入；退出仅补写脏状态。`fs.write` 返回 `false`、`nil + err` 或抛错都保留脏状态重试。
+- 地图 RLE 与参考步数保持纯文本常量；打开关卡时才解码当前 100 字符地图。撤销栈只保留最近 3 个紧凑数组快照，离开游戏页即清空；保存前后释放临时表并回收垃圾，控制 384 KiB Lua 堆峰值。
 
-## Validation Plan
+## 验证
 
-- All 360 maps come from Boxoban data, remain 10×10, and contain four crates and four goals.
-- Every selected level is solved offline to produce a verified reference path and exact minimum-move reference.
-- Runtime mock tests drive every reference move through the real app, verify completion/stars/save updates and chapter unlock rules, and cover corrupted saves.
-- Layout and hit areas are checked in all four viewports: `684×1182`, `1182×684`, `684×1216`, `1216×684`.
+- 360 张地图与筛选数据逐字符一致；360 条参考解（17,563 步）全部通过真实状态机，并完成 250 关主流程 + 110 关补星流程。
+- 回归解锁、继续目标、残局恢复、损坏存档回退、版本 1 → 2 迁移、存档失败重试、节流与单次退出写入。
+- 回归每关 3 次撤销、重开重置、剩余次数持久化、手势去重与反向修正。
+- 四种视口检查文字不越界 / 不重叠 / 不被 `max_width` 截断、整数 `gfx` 参数、弹层隐藏软键与恢复。
+- 满进度内存测量、`texluac -p`、DAP 打包与浏览器模拟器测试。
