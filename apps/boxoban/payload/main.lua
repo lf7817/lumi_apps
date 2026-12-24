@@ -1880,8 +1880,8 @@ end
 
 local function layout_modal()
     if modal and modal.kind == "help" then
-        local card_w = math.min(580, W - 48)
-        local card_h = 520
+        local card_w = math.min(680, W - 48)
+        local card_h = 560
         local card_x = math.floor((W - card_w) / 2)
         local card_y = math.floor((H - card_h) / 2)
         ui.modal_card = {x = card_x, y = card_y, w = card_w, h = card_h}
@@ -3441,7 +3441,7 @@ local function draw_help_overlay()
         card.x + 28,
         card.y + 22,
         L("怎么玩", "HOW TO PLAY"),
-        29,
+        32,
         true,
         TONE.ink,
         0
@@ -3450,7 +3450,7 @@ local function draw_help_overlay()
         card.x + card.w - 28,
         card.y + 34,
         "SOKOBAN / RULES",
-        11,
+        12,
         true,
         TONE.muted,
         2
@@ -3478,31 +3478,31 @@ local function draw_help_overlay()
         "Fewer moves earn up to 3 stars against the par.",
         "Progress is saved automatically between sessions.",
     }
-    local row_y = card.y + 80
+    local row_y = card.y + 82
     for index, line in ipairs(lines) do
         gfx.rrect(
             card.x + 28,
             row_y,
-            26,
-            26,
+            32,
+            32,
             8,
             TONE.ink
         )
         gfx.text(
-            card.x + 41,
-            row_y + 5,
+            card.x + 44,
+            row_y + 7,
             tostring(index),
-            12,
+            14,
             true,
             TONE.paper,
             1
         )
-        local text_x = card.x + 64
+        local text_x = card.x + 72
         local max_width = card.x + card.w - 28 - text_x
-        local line_size = fit_font_size(line, max_width, 16, 12)
+        local line_size = fit_font_size(line, max_width, 19, 15)
         gfx.text(
             text_x,
-            row_y + math.floor((26 - line_size * 1.15) / 2),
+            row_y + math.floor((32 - line_size * 1.15) / 2),
             line,
             line_size,
             false,
@@ -3510,9 +3510,9 @@ local function draw_help_overlay()
             0,
             max_width
         )
-        row_y = row_y + 34
+        row_y = row_y + 42
     end
-    local attr_y = card.y + card.h - 144
+    local attr_y = card.y + card.h - 156
     local attr1 = L(
         "关卡数据：Google DeepMind Boxoban（Apache-2.0）",
         "Level data: Google DeepMind Boxoban (Apache-2.0)"
@@ -3526,7 +3526,7 @@ local function draw_help_overlay()
         card.x + 28,
         attr_y,
         attr1,
-        fit_font_size(attr1, attr_max, 12, 10),
+        fit_font_size(attr1, attr_max, 13, 11),
         false,
         TONE.muted,
         0,
@@ -3534,9 +3534,9 @@ local function draw_help_overlay()
     )
     gfx.text(
         card.x + 28,
-        attr_y + 20,
+        attr_y + 22,
         attr2,
-        fit_font_size(attr2, attr_max, 12, 10),
+        fit_font_size(attr2, attr_max, 13, 11),
         false,
         TONE.muted,
         0,
@@ -3845,7 +3845,42 @@ local function update_keys()
     set_soft_keys(L("选关", "Levels"), right_label)
 end
 
+local overlay_keys_hidden = false
+local overlay_keys_visible_before = true
+
+local function set_overlay_fullscreen(fullscreen)
+    if not sys.keys_visible then
+        overlay_keys_hidden = fullscreen
+        return
+    end
+    if fullscreen == overlay_keys_hidden then
+        return
+    end
+    if fullscreen then
+        local ok, visible = pcall(sys.keys_visible)
+        if ok then
+            overlay_keys_visible_before = visible ~= false
+        else
+            overlay_keys_visible_before = true
+        end
+        if overlay_keys_visible_before then
+            pcall(sys.keys_visible, false)
+        end
+    elseif overlay_keys_visible_before then
+        pcall(sys.keys_visible, true)
+    end
+    overlay_keys_hidden = fullscreen
+end
+
+local function restore_overlay_keys()
+    if overlay_keys_hidden and overlay_keys_visible_before and sys.keys_visible then
+        pcall(sys.keys_visible, true)
+    end
+    overlay_keys_hidden = false
+end
+
 local function draw_all()
+    set_overlay_fullscreen(modal ~= nil or (screen_id == "game" and won))
     layout()
     gfx.clear(G.PAPER)
     if screen_id == "chapters" then
@@ -4162,6 +4197,7 @@ local function leave_app()
         save_now()
     end
     stop_sound()
+    restore_overlay_keys()
     if sys.drag_mode then
         pcall(sys.drag_mode, false)
     end
@@ -4275,6 +4311,7 @@ function on_exit()
         save_now()
     end
     stop_sound()
+    restore_overlay_keys()
     if sys.drag_mode then
         pcall(sys.drag_mode, false)
     end
