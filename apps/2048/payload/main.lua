@@ -2436,11 +2436,10 @@ local function update_keys()
     if modal_active() then
         set_soft_keys(L("取消", "Cancel"), L("确定", "OK"))
     elseif screen == "home" then
-        if game_active then
-            pcall(sys.keys, L("继续", "Continue"), L("退出", "Exit"))
-        else
-            pcall(sys.keys, L("开始", "Start"), L("退出", "Exit"))
-        end
+        local primary_label = game_active
+            and L("继续", "Continue")
+            or L("开始", "Start")
+        set_soft_keys(L("退出", "Exit"), primary_label)
     elseif screen == "game" then
         local primary_label
         if over then
@@ -2931,10 +2930,10 @@ function on_key(key)
             activate("confirm_ok")
         end
     elseif screen == "home" then
-        if key == 0 then
-            activate("primary")
-        elseif key == 2 then
+        if key == left_key then
             leave_app()
+        elseif key == right_key then
+            activate("primary")
         end
     elseif screen == "game" then
         if key == left_key then

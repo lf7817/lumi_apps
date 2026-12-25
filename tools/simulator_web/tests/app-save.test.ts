@@ -63,7 +63,7 @@ describe("application save throttling", () => {
   test("2048 batches moves and flushes on timer, checkpoint, and exit", async () => {
     const { session, files, writes } = await bootApp("2048", "2048");
     let now = 1000;
-    session.dispatch({ cmd: "key", key: 0, now_ms: now });
+    session.dispatch({ cmd: "key", key: 2, now_ms: now });
     expect(session.error).toBeNull();
     expect(writes.length).toBe(1);
     expect(JSON.parse(writes[0]!).game.size).toBe(4);
@@ -93,7 +93,7 @@ describe("application save throttling", () => {
   test("2048 flushes after the dirty-change limit without writing every move", async () => {
     const { session, writes } = await bootApp("2048", "2048");
     let now = 1000;
-    session.dispatch({ cmd: "key", key: 0, now_ms: now });
+    session.dispatch({ cmd: "key", key: 2, now_ms: now });
     for (let index = 0; index < 120; index += 1) {
       now += 200;
       session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });
@@ -122,7 +122,7 @@ describe("application save throttling", () => {
     };
     const { session, files, writes } = await bootApp("2048", "2048", seed);
     let now = 1000;
-    session.dispatch({ cmd: "key", key: 0, now_ms: now });
+    session.dispatch({ cmd: "key", key: 2, now_ms: now });
     for (let index = 0; index < 8; index += 1) {
       now += 200;
       session.dispatch({ ...SWIPES[index % SWIPES.length]!, now_ms: now });

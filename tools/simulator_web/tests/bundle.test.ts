@@ -331,7 +331,7 @@ describe("bundled web assets", () => {
     try {
       expect(session.initialError).toBeNull();
       expect(session.initialExited).toBe(false);
-      expect(session.initialState.keys).toEqual(["开始", "退出"]);
+      expect(session.initialState.keys).toEqual(["退出", "开始"]);
     } finally {
       session.close();
     }

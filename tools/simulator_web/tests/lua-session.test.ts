@@ -55,7 +55,7 @@ describe("browser Lua session", () => {
       expect(session.initialState.width).toBe(684);
       expect(session.initialState.height).toBe(1182);
       expect(session.initialState.bar).toBe("bottom");
-      expect(session.initialState.keys).toEqual(["开始", "退出"]);
+      expect(session.initialState.keys).toEqual(["退出", "开始"]);
       expect(
         session.initialItems.some(
           (item) => item.op === "flush" || item.type === "screen",
@@ -71,6 +71,7 @@ describe("browser Lua session", () => {
       expect(session.currentState.width).toBe(1182);
       expect(session.currentState.height).toBe(684);
       expect(session.currentState.bar).toBe("right");
+      expect(session.currentState.keys).toEqual(["开始", "退出"]);
       expect(findItems(resized.items, "screen").length).toBeGreaterThan(0);
     } finally {
       session.close();

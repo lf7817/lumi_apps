@@ -49,6 +49,7 @@
 - Prefer `gfx`, `sys`, `fs`, and `json`. Do not assume standard `io`/`os` or native extensions are available.
 - E-ink UI should redraw into the framebuffer and flush only changed rectangles where possible. Use `"page"` for large changes and periodic `"full"` refresh to clear ghosting.
 - Keep reliable on-screen controls for essential actions. System swipe callbacks have real-device quirks: `on_swipe(dir)` is reversed relative to finger direction (`dir < 0` moves right), and raw `on_touch` may duplicate a system swipe. Debounce mixed gesture paths (~120 ms).
+- All apps share one system soft-key convention: the physical left key (portrait `0`, landscape `2`) handles back / close / cancel, and exits the app on a root screen with no parent; the physical right key (portrait `2`, landscape `0`) handles start / continue / confirm and other primary actions but must never exit the app. Swap `sys.keys()` labels and `on_key()` branches when `W > H` so physical left/right stay consistent across orientations.
 - Firmware global sound/mute settings are not exposed to Lua. An in-app sound switch can only gate the app's own sound calls; do not claim it controls system audio.
 - If enabling `sys.drag_mode(true)`, always restore `sys.drag_mode(false)` in `on_exit()`.
 - `sys.app_info()` on 1.0.4+ returns `id`, `name`, `version`, `from_sd`, `signed`, and `capabilities`; do not rely on `author` or `description`.
