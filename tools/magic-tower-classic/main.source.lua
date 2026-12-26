@@ -608,6 +608,7 @@ local audio_ops = {
     sequence_at = 1,
     pending_burst = nil,
     transition_delay = 450,
+    dialogue_delay = 260,
     bgm_step = 220,
     bgm = {
         {440, 2}, {659, 1}, {587, 1}, {523, 2}, {494, 1}, {440, 1},
@@ -635,6 +636,7 @@ local audio_ops = {
         battle_start = {220, 45, 330, 35, 440, 35, 660, 65},
         enter_start = {392, 28, 523, 28, 659, 32, 784, 62},
         enter_continue = {523, 24, 659, 24, 784, 52},
+        dialogue = {659, 24, 784, 24, 988, 48},
         attack = {880, 14, 1319, 14, 1760, 26},
         counter = {330, 22, 262, 22, 220, 48},
         crit = {1760, 14, 1319, 14, 1760, 14, 2093, 34},
@@ -734,6 +736,10 @@ audio_ops.sfx = function(name)
     if not track then
         return
     end
+    if audio_ops.timer_owner == "transition" then
+        audio_ops.pending_burst = nil
+        audio_ops.timer_clear("transition")
+    end
     audio_ops.sequence = track
     audio_ops.sequence_at = 1
     audio_ops.set_next_sfx(
@@ -746,6 +752,9 @@ audio_ops.burst = function(name)
         return
     end
     audio_ops.pending_burst = nil
+    if audio_ops.timer_owner == "transition" then
+        audio_ops.timer_clear("transition")
+    end
     local track = audio_ops.burst_tracks[name]
     if not track then
         return
@@ -760,9 +769,15 @@ audio_ops.burst = function(name)
     end
 end
 
-audio_ops.delay_burst = function(name)
+audio_ops.delay_burst = function(name, delay)
+    if not settings or not settings.sound then
+        return
+    end
     audio_ops.pending_burst = name
-    audio_ops.timer_set("transition", audio_ops.transition_delay)
+    audio_ops.timer_set(
+        "transition",
+        delay or audio_ops.transition_delay
+    )
 end
 
 audio_ops.start_note = function()
@@ -1450,6 +1465,12 @@ local function start_dialogue(key, callback, fullscreen)
         index = 1,
         callback = callback,
     }
+    if not overlay.fullscreen then
+        audio_ops.delay_burst(
+            "dialogue",
+            audio_ops.dialogue_delay
+        )
+    end
 end
 
 local function start_info(title, body, callback)

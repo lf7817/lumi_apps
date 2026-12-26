@@ -2615,7 +2615,32 @@ local function check_audio()
             and timer_ms == 0,
         "background music did not stop when entering game"
     )
-    local cells = app.debug_enter(1, 5, 5)
+    local cells = app.debug_enter(0, 5, 9)
+    before = beep_count
+    local dialogue_flush_before = #flush_history
+    swipe("up")
+    local dialogue_overlay = select(3, app.debug_state())
+    assert(
+        dialogue_overlay
+            and dialogue_overlay.kind == "dialogue"
+            and beep_count == before
+            and app.debug_audio().timer == "transition"
+            and timer_ms == 260
+            and #flush_history > dialogue_flush_before,
+        "dialogue trigger sound was not delayed until after the modal refresh"
+    )
+    run_audio_timer()
+    assert(
+        beep_count == before + 3
+            and app.debug_audio().timer == "idle",
+        "dialogue trigger sound did not finish"
+    )
+    assert_beep_tail(
+        {659, 784, 988},
+        "dialogue trigger sound mismatch"
+    )
+    close_dialogues()
+    cells = app.debug_enter(1, 5, 5)
     cells[index_of(5, 6)] = 0
     before = beep_count
     swipe("right")
