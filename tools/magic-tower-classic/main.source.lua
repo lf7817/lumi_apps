@@ -637,6 +637,7 @@ local audio_ops = {
         enter_start = {392, 28, 523, 28, 659, 32, 784, 62},
         enter_continue = {523, 24, 659, 24, 784, 52},
         dialogue = {659, 24, 784, 24, 988, 48},
+        blocked = {220, 24, 200, 52},
         attack = {880, 14, 1319, 14, 1760, 26},
         counter = {330, 22, 262, 22, 220, 48},
         crit = {1760, 14, 1319, 14, 1760, 14, 2093, 34},
@@ -2109,11 +2110,13 @@ local function try_battle(floor, row, column, tile)
     local loss, monster = battle_loss(index)
     if not loss then
         message = "无法战胜：" .. monster.name .. "。"
+        audio_ops.burst("blocked")
         return false
     end
     if loss >= state.hp then
         message = "无法战胜：" .. monster.name
             .. "，预计损血 " .. loss .. "。"
+        audio_ops.burst("blocked")
         return false
     end
     if settings and settings.auto_skip_battle then
@@ -2140,6 +2143,7 @@ local function attempt_move(dx, dy)
     local column = state.x + dx
     if row < 0 or row >= GRID or column < 0 or column >= GRID then
         message = "前方无法通行。"
+        audio_ops.burst("blocked")
         return "fast"
     end
     local tile = get_cell(floor, row, column)
@@ -2182,7 +2186,7 @@ local function attempt_move(dx, dy)
             audio_ops.sfx("door")
         else
             message = label .. "紧闭着，你还缺少对应的钥匙。"
-            audio_ops.sfx("denied")
+            audio_ops.burst("blocked")
         end
         fast_ops.mark_dirty()
         return "fast"
@@ -2207,6 +2211,7 @@ local function attempt_move(dx, dy)
         else
             message = "这块石头纹丝不动。"
         end
+        audio_ops.burst("blocked")
         return "fast"
     elseif tile == 13 then
         local target
@@ -2227,6 +2232,7 @@ local function attempt_move(dx, dy)
             return "page"
         end
         message = "这道楼梯目前无法使用。"
+        audio_ops.burst("blocked")
         return "fast"
     elseif tile == 14 then
         local target
@@ -2241,6 +2247,7 @@ local function attempt_move(dx, dy)
             return "page"
         end
         message = "这里没有向下的路。"
+        audio_ops.burst("blocked")
         return "fast"
     elseif tile == 22 then
         if floor == 3 then
@@ -2298,9 +2305,11 @@ local function attempt_move(dx, dy)
         return overlay and "modal" or "fast"
     elseif tile >= 181 and tile <= 199 then
         message = "必须从正面中央挑战地下层的首领。"
+        audio_ops.burst("blocked")
         return "fast"
     end
     message = "前方无法通行。"
+    audio_ops.burst("blocked")
     return "fast"
 end
 

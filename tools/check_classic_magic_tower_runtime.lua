@@ -2652,6 +2652,41 @@ local function check_audio()
         "ordinary movement beeped or scheduled audio"
     )
 
+    cells = app.debug_enter(1, 10, 5)
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.x == 10 and beep_count == before + 2,
+        "boundary block did not play feedback"
+    )
+    assert_beep_tail({220, 200}, "boundary block sound mismatch")
+
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 1
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.x == 5
+            and cells[index_of(5, 6)] == 1
+            and beep_count == before + 2,
+        "wall block did not play feedback"
+    )
+    assert_beep_tail({220, 200}, "wall block sound mismatch")
+
+    current_state.yk = 0
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 2
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.x == 5
+            and current_state.yk == 0
+            and cells[index_of(5, 6)] == 2
+            and beep_count == before + 2,
+        "locked door did not play feedback"
+    )
+    assert_beep_tail({220, 200}, "locked door block sound mismatch")
+
     current_state.yk = 1
     cells = app.debug_enter(1, 5, 5)
     cells[index_of(5, 6)] = 2
