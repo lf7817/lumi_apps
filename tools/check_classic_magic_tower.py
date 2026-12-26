@@ -141,6 +141,9 @@ def check_data(source):
     assert 'local SETTINGS_FILE = "settings.json"' in source
     assert "auto_skip_battle" in source
     assert "auto_skip_result" in source
+    assert "bgm = true" in source
+    assert "sfx_tracks" in source
+    assert "burst_tracks" in source
     for forbidden in ("ui_scale", "ui_px", "design_width", "design_height"):
         assert forbidden not in source, f"不应引入全局缩放层：{forbidden}"
     assert maps[26][3 * GRID + 5] == 188
@@ -167,6 +170,7 @@ def check_manifest():
     )
     capabilities = manifest.get("capabilities", [])
     assert isinstance(capabilities, list) and len(capabilities) <= 12
+    assert "AUDIO.BUZZER" in capabilities
     assert all(
         isinstance(capability, str)
         and 0 < len(capability.encode("utf-8")) <= 31
@@ -187,7 +191,7 @@ def check_manifest():
 
 def check_built_file():
     assert BUILT_FILE.exists(), "缺少构建后的 main.lua"
-    assert BUILT_FILE.stat().st_size < 140_000, "main.lua 过大"
+    assert BUILT_FILE.stat().st_size < 145_000, "main.lua 过大"
     lua = shutil.which("texluac")
     if lua:
         subprocess.run(

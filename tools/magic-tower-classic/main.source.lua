@@ -552,6 +552,7 @@ settings_ops.new = function()
         auto_skip_battle = false,
         auto_skip_result = true,
         battle_speed = "normal",
+        bgm = true,
         sound = true,
         gesture_hint = true,
         item_popup = true,
@@ -567,6 +568,7 @@ settings_ops.sanitize = function(raw)
     result.auto_skip_battle = raw.auto_skip_battle == true
     result.auto_skip_result = raw.auto_skip_result ~= false
     result.battle_speed = raw.battle_speed == "fast" and "fast" or "normal"
+    result.bgm = raw.bgm ~= false
     result.sound = raw.sound ~= false
     result.gesture_hint = raw.gesture_hint ~= false
     result.item_popup = raw.item_popup ~= false
@@ -597,6 +599,257 @@ settings_ops.save = function()
     if ok and type(encoded) == "string" then
         pcall(fs.write, SETTINGS_FILE, encoded)
     end
+end
+
+local audio_ops = {
+    timer_owner = "idle",
+    index = 1,
+    sequence = nil,
+    sequence_at = 1,
+    pending_burst = nil,
+    transition_delay = 450,
+    bgm_step = 220,
+    bgm = {
+        {440, 2}, {659, 1}, {587, 1}, {523, 2}, {494, 1}, {440, 1},
+        {330, 2}, {440, 1}, {523, 1}, {659, 2}, {587, 1}, {523, 1},
+        {349, 2}, {523, 1}, {440, 1}, {392, 2}, {330, 1}, {392, 1},
+        {440, 1}, {494, 1}, {523, 1}, {587, 1}, {659, 2}, {0, 2},
+        {659, 1}, {784, 1}, {698, 1}, {659, 1}, {587, 2}, {523, 1},
+        {494, 1}, {523, 1}, {587, 1}, {659, 1}, {698, 1}, {784, 2},
+        {659, 2}, {587, 1}, {523, 1}, {494, 1}, {440, 1}, {440, 2},
+        {0, 2},
+    },
+    sfx_tracks = {
+        door = {392, 35, 22, 523, 40, 22, 784, 75, 28},
+        gate = {300, 40, 20, 420, 65, 28},
+        stairs_up = {392, 30, 16, 523, 30, 16, 659, 40, 18, 880, 75, 24},
+        stairs_down = {784, 35, 18, 587, 30, 16, 440, 35, 18, 330, 75, 24},
+        pickup = {659, 35, 18, 880, 40, 18, 1175, 80, 26},
+        treasure = {523, 30, 14, 659, 30, 14, 784, 35, 16, 1047, 85, 28},
+        buy = {880, 35, 18, 1175, 70, 26},
+        denied = {280, 35, 18, 220, 65, 26},
+        magic = {587, 30, 14, 880, 30, 14, 1175, 40, 16, 1568, 85, 28},
+        ui = {880, 16, 10},
+    },
+    burst_tracks = {
+        battle_start = {220, 45, 330, 35, 440, 35, 660, 65},
+        enter_start = {392, 28, 523, 28, 659, 32, 784, 62},
+        enter_continue = {523, 24, 659, 24, 784, 52},
+        attack = {880, 14, 1319, 14, 1760, 26},
+        counter = {330, 22, 262, 22, 220, 48},
+        crit = {1760, 14, 1319, 14, 1760, 14, 2093, 34},
+        skip = {1319, 16, 1047, 16, 784, 28},
+        settle = {784, 22, 988, 22, 1319, 26, 1568, 44},
+        victory = {523, 30, 659, 30, 784, 30, 1047, 40, 1319, 70},
+        defeat = {440, 40, 349, 40, 294, 45, 220, 75},
+        reward = {1047, 28, 1319, 32, 1568, 55},
+    },
+}
+
+audio_ops.timer_set = function(owner, delay)
+    if owner ~= "transition" then
+        audio_ops.pending_burst = nil
+    end
+    delay = math.max(1, math.floor(delay))
+    audio_ops.timer_owner = owner
+    if sys.set_timer then
+        pcall(sys.set_timer, delay)
+    end
+end
+
+audio_ops.timer_clear = function(owner)
+    if owner and audio_ops.timer_owner ~= owner then
+        return
+    end
+    audio_ops.timer_owner = "idle"
+    if sys.set_timer then
+        pcall(sys.set_timer, 0)
+    end
+end
+
+audio_ops.tone = function(frequency, duration, music)
+    if not settings
+        or (not music and not settings.sound)
+        or not sys.beep then
+        return
+    end
+    pcall(
+        sys.beep,
+        math.floor(clamp(frequency, 200, 8000)),
+        math.floor(clamp(duration, 10, 1500))
+    )
+end
+
+audio_ops.game_busy = function()
+    if fast_ops.walk then
+        return true
+    end
+    if audio_ops.timer_owner == "battle"
+        or audio_ops.timer_owner == "walk" then
+        return true
+    end
+    return screen == "game"
+        and overlay
+        and overlay.kind == "battle"
+        and (overlay.phase == "hero" or overlay.phase == "monster")
+end
+
+audio_ops.should_play_bgm = function()
+    return settings
+        and settings.bgm
+        and sys.beep
+        and sys.set_timer
+        and screen == "home"
+        and not overlay
+end
+
+audio_ops.set_next_sfx = function(allow_timer)
+    local track = audio_ops.sequence
+    local position = audio_ops.sequence_at
+    if not track or not position then
+        return
+    end
+    local frequency = track[position]
+    local duration = track[position + 1]
+    local gap = track[position + 2] or 16
+    audio_ops.tone(frequency, duration)
+    local next_position = position + 3
+    if allow_timer and next_position <= #track then
+        audio_ops.sequence_at = next_position
+        audio_ops.timer_set("sfx", gap)
+        return
+    end
+    audio_ops.sequence = nil
+    audio_ops.sequence_at = 1
+    if audio_ops.timer_owner == "sfx" then
+        audio_ops.timer_clear("sfx")
+    end
+end
+
+audio_ops.sfx = function(name)
+    if not settings or not settings.sound then
+        return
+    end
+    local track = audio_ops.sfx_tracks[name]
+    if not track then
+        return
+    end
+    audio_ops.sequence = track
+    audio_ops.sequence_at = 1
+    audio_ops.set_next_sfx(
+        sys.set_timer and not audio_ops.game_busy()
+    )
+end
+
+audio_ops.burst = function(name)
+    if not settings or not settings.sound then
+        return
+    end
+    audio_ops.pending_burst = nil
+    local track = audio_ops.burst_tracks[name]
+    if not track then
+        return
+    end
+    audio_ops.sequence = nil
+    audio_ops.sequence_at = 1
+    if audio_ops.timer_owner == "sfx" then
+        audio_ops.timer_clear("sfx")
+    end
+    for index = 1, #track, 2 do
+        audio_ops.tone(track[index], track[index + 1])
+    end
+end
+
+audio_ops.delay_burst = function(name)
+    audio_ops.pending_burst = name
+    audio_ops.timer_set("transition", audio_ops.transition_delay)
+end
+
+audio_ops.start_note = function()
+    local note = audio_ops.bgm[audio_ops.index]
+    audio_ops.index = audio_ops.index % #audio_ops.bgm + 1
+    local slot = note[2] * audio_ops.bgm_step
+    local started = current_ms()
+    if note[1] > 0 then
+        audio_ops.tone(note[1], math.floor(slot * 0.2), true)
+    end
+    local elapsed = current_ms() - started
+    local delay = slot - elapsed
+    if delay < 20 then
+        delay = 20
+    end
+    audio_ops.timer_set("music", delay)
+end
+
+audio_ops.sync = function()
+    if not audio_ops.should_play_bgm() then
+        if audio_ops.timer_owner == "music" then
+            audio_ops.timer_clear("music")
+            if sys.beep_stop then
+                pcall(sys.beep_stop)
+            end
+        end
+        return
+    end
+    if audio_ops.timer_owner == "sfx" then
+        audio_ops.sequence = nil
+        audio_ops.sequence_at = 1
+        audio_ops.timer_clear("sfx")
+    end
+    if audio_ops.timer_owner == "music" then
+        return
+    end
+    audio_ops.start_note()
+end
+
+audio_ops.tick = function()
+    local owner = audio_ops.timer_owner
+    if owner == "music" then
+        audio_ops.timer_clear("music")
+        if audio_ops.should_play_bgm() then
+            audio_ops.start_note()
+        end
+        return
+    end
+    if owner ~= "sfx" then
+        return
+    end
+    audio_ops.timer_clear("sfx")
+    if not audio_ops.sequence then
+        return
+    end
+    if audio_ops.game_busy() then
+        audio_ops.sequence = nil
+        audio_ops.sequence_at = 1
+        return
+    end
+    audio_ops.set_next_sfx(true)
+end
+
+audio_ops.stop = function()
+    audio_ops.sequence = nil
+    audio_ops.sequence_at = 1
+    audio_ops.pending_burst = nil
+    if audio_ops.timer_owner == "music"
+        or audio_ops.timer_owner == "sfx"
+        or audio_ops.timer_owner == "transition" then
+        audio_ops.timer_clear(audio_ops.timer_owner)
+    end
+    if sys.beep_stop then
+        pcall(sys.beep_stop)
+    end
+end
+
+audio_ops.resume_after_wake = function()
+    if audio_ops.timer_owner == "music"
+        or audio_ops.timer_owner == "sfx"
+        or audio_ops.timer_owner == "transition" then
+        audio_ops.timer_clear(audio_ops.timer_owner)
+    end
+    audio_ops.sequence = nil
+    audio_ops.sequence_at = 1
+    audio_ops.pending_burst = nil
+    audio_ops.sync()
 end
 
 local function static_cells(floor)
@@ -901,12 +1154,6 @@ local battle_ops = {
     refreshes = 0,
 }
 
-local function app_beep(frequency, duration)
-    if settings and settings.sound and sys.beep then
-        pcall(sys.beep, frequency, duration)
-    end
-end
-
 battle_ops.special_loss = function(index, hp)
     if index == 20 then
         return 100
@@ -934,16 +1181,12 @@ end
 
 battle_ops.stop_timer = function()
     battle_ops.awaiting_start = false
-    if sys.set_timer then
-        pcall(sys.set_timer, 0)
-    end
+    audio_ops.timer_clear("battle")
 end
 
 battle_ops.start_timer = function()
-    if sys.set_timer then
-        local delay = overlay and overlay.tick_ms or battle_ops.step_ms
-        pcall(sys.set_timer, delay)
-    end
+    local delay = overlay and overlay.tick_ms or battle_ops.step_ms
+    audio_ops.timer_set("battle", delay)
 end
 
 battle_ops.maybe_start_timer = function()
@@ -999,7 +1242,7 @@ battle_ops.start = function(floor, row, column, tile, index, monster)
     battle_ops.refreshes = 0
     battle_ops.touch_paused = false
     battle_ops.awaiting_start = true
-    app_beep(880, 35)
+    audio_ops.burst("battle_start")
     return true
 end
 
@@ -1013,6 +1256,7 @@ battle_ops.auto_skip = function(floor, row, column, tile, index, monster)
         monster
     )
     battle_ops.stop_timer()
+    audio_ops.burst("skip")
     local guard = 0
     while overlay.phase == "hero" or overlay.phase == "monster" do
         if not battle_ops.step() then
@@ -1025,6 +1269,7 @@ battle_ops.auto_skip = function(floor, row, column, tile, index, monster)
         end
     end
     if overlay.phase == "victory" then
+        audio_ops.burst("victory")
         if settings and settings.auto_skip_result == false then
             local context = overlay
             overlay = nil
@@ -1034,11 +1279,10 @@ battle_ops.auto_skip = function(floor, row, column, tile, index, monster)
         end
         overlay.kind = "battle_result"
         overlay.last_event = "击败 " .. monster.name
-        app_beep(1600, 80)
     else
         overlay.kind = "battle"
         overlay.phase = "defeat"
-        app_beep(260, 160)
+        audio_ops.burst("defeat")
     end
     return true
 end
@@ -1389,6 +1633,7 @@ local function buy_shop(index)
     end
     if not can_afford(spec, option) then
         modal_note = currency_label(spec.currency) .. "不足"
+        audio_ops.sfx("denied")
         return "modal"
     end
     if spec.currency == "gold" then
@@ -1433,6 +1678,7 @@ local function buy_shop(index)
         state.gold = state.gold + option.cost
         modal_note = "金币 +" .. option.cost
     end
+    audio_ops.sfx("buy")
     if spec.one_time then
         local cell = spec.one_time
         set_cell(cell.floor, cell.row, cell.column, 0)
@@ -1446,6 +1692,10 @@ local function buy_shop(index)
 end
 
 local function grant_item(floor, row, column, tile)
+    local special = tile == 30 or tile == 31 or tile == 32
+        or tile == 33 or tile == 34 or tile == 35 or tile == 38
+        or tile == 202 or tile == 203
+    audio_ops.sfx(special and "treasure" or "pickup")
     set_cell(floor, row, column, 0)
     selected = nil
     local notice_text
@@ -1908,8 +2158,10 @@ local function attempt_move(dx, dy)
             state[key] = state[key] - 1
             set_cell(floor, row, column, 0)
             message = "消耗一把钥匙，打开了" .. label .. "。"
+            audio_ops.sfx("door")
         else
             message = label .. "紧闭着，你还缺少对应的钥匙。"
+            audio_ops.sfx("denied")
         end
         fast_ops.mark_dirty()
         return "fast"
@@ -1926,6 +2178,7 @@ local function attempt_move(dx, dy)
                         set_cell(26, boss_row, boss_column, value)
                     end
                 end
+                audio_ops.sfx("magic")
                 change_floor(26, 97)
                 return "page"
             end
@@ -1948,6 +2201,7 @@ local function attempt_move(dx, dy)
             target = floor + 1
         end
         if target then
+            audio_ops.sfx("stairs_up")
             change_floor(target, 97)
             return "page"
         end
@@ -1961,6 +2215,7 @@ local function attempt_move(dx, dy)
             target = floor - 1
         end
         if target then
+            audio_ops.sfx("stairs_down")
             change_floor(target, 98)
             return "page"
         end
@@ -1980,11 +2235,13 @@ local function attempt_move(dx, dy)
     elseif tile == 115 then
         set_cell(floor, row, column, 0)
         message = "铁栅门被打开了。"
+        audio_ops.sfx("gate")
         persist()
         return "fast"
     elseif tile == 119 then
         if not state.flags.rune then
             state.flags.rune = true
+            audio_ops.sfx("magic")
             start_dialogue("oldman16_hint", function()
                 set_cell(16, 4, 5, 0)
             end)
@@ -1992,11 +2249,13 @@ local function attempt_move(dx, dy)
             return "modal"
         end
         set_cell(floor, row, column, 0)
+        audio_ops.sfx("gate")
         persist()
         return "fast"
     elseif tile == 129 then
         if not state.flags.boss19_seen then
             state.flags.boss19_seen = true
+            audio_ops.sfx("magic")
             start_dialogue("boss19_pre", function()
                 set_cell(19, 7, 5, 0)
             end)
@@ -2004,6 +2263,7 @@ local function attempt_move(dx, dy)
             return "modal"
         end
         set_cell(floor, row, column, 0)
+        audio_ops.sfx("gate")
         persist()
         return "fast"
     elseif tile >= 6 and tile <= 12 then
@@ -2320,6 +2580,64 @@ local function draw_settings()
         end
     end
 
+    local function draw_audio_feedback(region)
+        local half = math.floor((region.w - 28 - 12) / 2)
+        local second_x = region.x + 14 + half + 12
+        gfx.text(
+            region.x + 22,
+            region.y + 14,
+            "背景音乐",
+            23,
+            true,
+            G.INK,
+            0,
+            half - 126
+        )
+        draw_toggle(ui.settings_bgm, settings.bgm)
+        gfx.text(
+            second_x + 10,
+            region.y + 14,
+            "应用音效",
+            23,
+            true,
+            G.INK,
+            0,
+            half - 126
+        )
+        draw_toggle(ui.settings_sound, settings.sound)
+        gfx.text(
+            region.x + 22,
+            region.y + 58,
+            "仅首页播放，进入游戏后停止",
+            16,
+            false,
+            G.MUTED,
+            0,
+            half - 16
+        )
+        gfx.text(
+            second_x + 10,
+            region.y + 58,
+            "门、楼梯、拾取、战斗",
+            16,
+            false,
+            G.MUTED,
+            0,
+            half - 16
+        )
+        gfx.text(
+            region.x + 22,
+            region.y + 84,
+            "仅控制应用的 sys.beep，不等于系统全局静音。",
+            15,
+            false,
+            G.MUTED,
+            0,
+            region.w - 44
+        )
+        draw_refresh_row(region)
+    end
+
     if ui.landscape then
         local battle = ui.settings_battle
         gfx.text(
@@ -2465,49 +2783,7 @@ local function draw_settings()
             interface.w - 44
         )
 
-        local feedback = ui.settings_feedback
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 16,
-            "应用提示音",
-            24,
-            true,
-            G.INK,
-            0,
-            feedback.w - 190
-        )
-        draw_toggle(ui.settings_sound, settings.sound)
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 58,
-            "控制魔塔自己的攻击、会心、胜利与按钮提示音。",
-            16,
-            false,
-            G.MUTED,
-            0,
-            feedback.w - 44
-        )
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 84,
-            "不等于系统全局静音；系统音量仍由设备设置决定。",
-            16,
-            false,
-            G.MUTED,
-            0,
-            feedback.w - 44
-        )
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 110,
-            "关闭后只停止应用主动调用的 sys.beep。",
-            16,
-            false,
-            G.MUTED,
-            0,
-            feedback.w - 44
-        )
-        draw_refresh_row(feedback)
+        draw_audio_feedback(ui.settings_feedback)
 
         local result = ui.settings_result_card
         gfx.text(
@@ -2565,7 +2841,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 52,
-            "自动跳过、结算弹窗、节奏、声音、提示与全刷间隔独立保存。",
+            "自动跳过、结算、节奏、音乐、音效、提示与全刷间隔独立保存。",
             15,
             false,
             G.MUTED,
@@ -2686,38 +2962,7 @@ local function draw_settings()
             G.INK,
             0
         )
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 16,
-            "应用提示音",
-            24,
-            true,
-            G.INK,
-            0,
-            feedback.w - 190
-        )
-        draw_toggle(ui.settings_sound, settings.sound)
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 58,
-            "控制魔塔自己的攻击、会心、胜利与按钮提示音。",
-            16,
-            false,
-            G.MUTED,
-            0,
-            feedback.w - 44
-        )
-        gfx.text(
-            feedback.x + 22,
-            feedback.y + 84,
-            "不等于系统全局静音；系统音量仍由设备设置决定。",
-            16,
-            false,
-            G.MUTED,
-            0,
-            feedback.w - 44
-        )
-        draw_refresh_row(feedback)
+        draw_audio_feedback(feedback)
 
         local interface = ui.settings_interface
         gfx.text(
@@ -2855,7 +3100,7 @@ local function draw_settings()
         gfx.text(
             ui.settings_note.x + 22,
             ui.settings_note.y + 40,
-            "自动跳过、结算弹窗、节奏、声音、提示与全刷间隔独立保存。",
+            "自动跳过、结算、节奏、音乐、音效、提示与全刷间隔独立保存。",
             15,
             false,
             G.INK,
@@ -4455,12 +4700,6 @@ local function layout_settings()
                 44
             )
         end
-        ui.settings_sound = box(
-            ui.settings_feedback.x + ui.settings_feedback.w - 148,
-            ui.settings_feedback.y + 12,
-            130,
-            44
-        )
         ui.settings_hint = box(
             ui.settings_interface.x + ui.settings_interface.w - 148,
             ui.settings_interface.y + 12,
@@ -4502,12 +4741,6 @@ local function layout_settings()
                 44
             )
         end
-        ui.settings_sound = box(
-            right - 130,
-            ui.settings_feedback.y + 8,
-            130,
-            44
-        )
         ui.settings_hint = box(
             right - 130,
             ui.settings_interface.y + 12,
@@ -4527,8 +4760,23 @@ local function layout_settings()
             44
         )
     end
-    ui.settings_refresh = {}
     local feedback = ui.settings_feedback
+    local audio_gap = 12
+    local audio_half = math.floor((feedback.w - 28 - audio_gap) / 2)
+    local toggle_w = 112
+    ui.settings_bgm = box(
+        feedback.x + 14 + audio_half - toggle_w,
+        feedback.y + (ui.landscape and 12 or 8),
+        toggle_w,
+        44
+    )
+    ui.settings_sound = box(
+        feedback.x + 14 + audio_half + audio_gap + audio_half - toggle_w,
+        feedback.y + (ui.landscape and 12 or 8),
+        toggle_w,
+        44
+    )
+    ui.settings_refresh = {}
     local refresh_w = 76
     local refresh_gap = 6
     local count = #settings_ops.refresh_values
@@ -5998,6 +6246,7 @@ do
             maybe_full_refresh()
         end
         battle_ops.maybe_start_timer()
+        audio_ops.sync()
     end
 
     local directions = {-GRID, GRID, -1, 1}
@@ -6174,7 +6423,7 @@ do
         fast_ops.walk_at = nil
         fast_ops.walk_moving = nil
         fast_ops.walk_msg = nil
-        battle_ops.stop_timer()
+        audio_ops.timer_clear("walk")
         if was_moving and not silent
             and screen == "game" and not overlay then
             draw_inspector()
@@ -6307,9 +6556,7 @@ do
         fast_ops.walk_moving = false
         fast_ops.walk_msg = nil
         update_keys()
-        if sys.set_timer then
-            pcall(sys.set_timer, 1)
-        end
+        audio_ops.timer_set("walk", 1)
         return true
     end
 
@@ -6328,9 +6575,7 @@ do
             fast_ops.tapAt = -10000
             return
         end
-        if sys.set_timer then
-            pcall(sys.set_timer, 0)
-        end
+        audio_ops.timer_clear("walk")
         if not fast_ops.walk_moving then
             fast_ops.walk_moving = true
             selected = nil
@@ -6385,9 +6630,7 @@ do
             return
         end
         fast_ops.walk_at = cursor
-        if sys.set_timer then
-            pcall(sys.set_timer, 900)
-        end
+        audio_ops.timer_set("walk", 900)
     end
 
     fast_ops.snap = capture_fast_view
@@ -6430,6 +6673,7 @@ present = function(mode)
             region
         )
         battle_ops.maybe_start_timer()
+        audio_ops.sync()
         return
     end
     if mode == "fast" and screen == "game" and not overlay then
@@ -6438,12 +6682,14 @@ present = function(mode)
         action_counter = action_counter + 1
         fast_ops.full()
         battle_ops.maybe_start_timer()
+        audio_ops.sync()
         return
     end
     draw_current()
     gfx.flush("page")
     action_counter = 0
     battle_ops.maybe_start_timer()
+    audio_ops.sync()
 end
 
 battle_ops.step = function()
@@ -6513,15 +6759,15 @@ battle_ops.tick = function()
     if battle.phase == "victory" then
         battle_ops.stop_timer()
         battle_ops.touch_paused = false
-        app_beep(1600, 120)
+        audio_ops.burst("victory")
     elseif battle.phase == "defeat" then
         battle_ops.stop_timer()
         battle_ops.touch_paused = false
-        app_beep(260, 180)
+        audio_ops.burst("defeat")
     elseif previous_phase == "hero" then
-        app_beep(720, 25)
+        audio_ops.burst(battle.last_critical and "crit" or "attack")
     else
-        app_beep(620, 20)
+        audio_ops.burst("counter")
     end
     battle_ops.refreshes = battle_ops.refreshes + 1
     if terminal then
@@ -6580,6 +6826,7 @@ battle_ops.skip = function()
     end
     battle_ops.touch_paused = false
     battle_ops.stop_timer()
+    audio_ops.burst("skip")
     local guard = 0
     while battle.phase == "hero" or battle.phase == "monster" do
         if not battle_ops.step() then
@@ -6592,9 +6839,9 @@ battle_ops.skip = function()
         end
     end
     if battle.phase == "victory" then
-        app_beep(1600, 120)
+        audio_ops.burst("victory")
     elseif battle.phase == "defeat" then
-        app_beep(260, 180)
+        audio_ops.burst("defeat")
     end
     present("modal")
 end
@@ -6605,6 +6852,7 @@ battle_ops.advance = function()
     end
     if overlay.kind == "battle_result" then
         local context = overlay
+        audio_ops.burst("settle")
         fast_ops.leave(overlay.before, function()
             battle_ops.stop_timer()
             battle_ops.apply(context)
@@ -6616,11 +6864,12 @@ battle_ops.advance = function()
     end
     if overlay.phase == "victory" then
         overlay.phase = "reward"
-        app_beep(1320, 70)
+        audio_ops.burst("reward")
         present("modal")
         return
     elseif overlay.phase == "reward" then
         local context = overlay
+        audio_ops.burst("settle")
         fast_ops.leave(overlay.before, function()
             battle_ops.stop_timer()
             battle_ops.apply(context)
@@ -6628,6 +6877,7 @@ battle_ops.advance = function()
         return
     elseif overlay.phase == "defeat" then
         local monster = overlay.monster
+        audio_ops.burst("settle")
         fast_ops.leave(overlay.before, function()
             battle_ops.stop_timer()
             message = "未能战胜" .. monster.name
@@ -6689,6 +6939,7 @@ local function start_new_game()
     end, true)
     persist()
     present("page")
+    audio_ops.delay_burst("enter_start")
 end
 
 fast_ops.slot_summary = function(slot)
@@ -7096,6 +7347,8 @@ local function hit_at(x, y)
             return "settings_back"
         elseif contains(ui.settings_auto, x, y) then
             return "settings_auto"
+        elseif contains(ui.settings_bgm, x, y) then
+            return "settings_bgm"
         elseif contains(ui.settings_sound, x, y) then
             return "settings_sound"
         elseif contains(ui.settings_hint, x, y) then
@@ -7199,8 +7452,22 @@ local function activate(id)
     elseif id == "settings_sound" then
         settings.sound = not settings.sound
         settings_status = settings.sound
-            and "应用提示音已开启。"
-            or "应用提示音已关闭。"
+            and "应用音效已开启。"
+            or "应用音效已关闭。"
+        if settings.sound then
+            audio_ops.sfx("ui")
+        else
+            audio_ops.stop()
+        end
+        settings_ops.save()
+        present("page")
+        return
+    elseif id == "settings_bgm" then
+        settings.bgm = not settings.bgm
+        settings_status = settings.bgm
+            and "首页背景音乐已开启。"
+            or "首页背景音乐已关闭。"
+        audio_ops.sfx("ui")
         settings_ops.save()
         present("page")
         return
@@ -7286,6 +7553,7 @@ local function activate(id)
                 end
             elseif fast_ops.load_slot_game(slot) then
                 present("page")
+                audio_ops.delay_burst("enter_continue")
             else
                 overlay.note =
                     "存档 " .. (slot - 1) .. " 还没有保存进度。"
@@ -7453,6 +7721,10 @@ local function handle_physical_right()
 end
 
 function on_init()
+    audio_ops.timer_clear()
+    audio_ops.sequence = nil
+    audio_ops.sequence_at = 1
+    audio_ops.index = 1
     battle_ops.stop_timer()
     fast_ops.tap = nil
     fast_ops.tapAt = -10000
@@ -7483,6 +7755,7 @@ function on_init()
     end
     layout()
     update_keys()
+    audio_ops.sync()
 end
 
 function on_draw()
@@ -7676,6 +7949,15 @@ function on_key(key)
 end
 
 function on_timer()
+    if audio_ops.timer_owner == "transition" then
+        local name = audio_ops.pending_burst
+        audio_ops.pending_burst = nil
+        audio_ops.timer_clear("transition")
+        if name then
+            audio_ops.burst(name)
+        end
+        return
+    end
     if fast_ops.walk then
         fast_ops.walk_tick()
         return
@@ -7687,11 +7969,17 @@ function on_timer()
         end
         battle_ops.touch_paused = false
     end
-    if screen == "game" and overlay and overlay.kind == "battle" then
+    if screen == "game" and overlay and overlay.kind == "battle"
+        and (overlay.phase == "hero" or overlay.phase == "monster") then
         battle_ops.tick()
-    else
-        battle_ops.stop_timer()
+        return
     end
+    if audio_ops.timer_owner == "music"
+        or audio_ops.timer_owner == "sfx" then
+        audio_ops.tick()
+        return
+    end
+    battle_ops.stop_timer()
 end
 
 function on_wake()
@@ -7701,19 +7989,21 @@ function on_wake()
     update_keys()
     refresh_page()
     if fast_ops.walk then
-        if sys.set_timer then
-            pcall(sys.set_timer, 900)
-        end
+        audio_ops.timer_set("walk", 900)
         return
     end
     if overlay and overlay.kind == "battle"
         and (overlay.phase == "hero" or overlay.phase == "monster") then
         battle_ops.start_timer()
+        return
     end
+    audio_ops.resume_after_wake()
 end
 
 function on_exit()
-    battle_ops.stop_timer()
+    battle_ops.awaiting_start = false
+    audio_ops.timer_clear()
+    audio_ops.stop()
     fast_ops.tap = nil
     fast_ops.walk = nil
     fast_ops.walk_at = nil
@@ -7740,6 +8030,13 @@ return {
     end,
     debug_settings = function()
         return settings
+    end,
+    debug_audio = function()
+        return {
+            timer = audio_ops.timer_owner,
+            step = audio_ops.index,
+            sequence = audio_ops.sequence ~= nil,
+        }
     end,
     debug_enter = function(floor, column, row)
         if not state then

@@ -5,6 +5,8 @@ local STRIDE = CELL + 2
 local now = 0
 local timer_ms = 0
 local beep_count = 0
+local beep_stop_count = 0
+local beep_history = {}
 local exit_calls = 0
 local calls = 0
 local write_count = 0
@@ -14,6 +16,7 @@ local full_flushes = 0
 local last_flush = nil
 local flush_history = {}
 local text_history = {}
+local event_log = {}
 local drag_mode_state = false
 
 local function finite(value)
@@ -109,6 +112,7 @@ gfx = {
         flushes = flushes + 1
         if mode == "page" and not w then
             page_flushes = page_flushes + 1
+            event_log[#event_log + 1] = "page"
         end
         if w then
             rect(x, y, w, h, "flush")
@@ -142,8 +146,31 @@ sys = {
         end
         return drag_mode_state
     end,
-    beep = function()
+    beep = function(frequency, duration)
+        assert(
+            type(frequency) == "number"
+                and frequency == math.floor(frequency)
+                and frequency >= 200
+                and frequency <= 8000,
+            "bad beep frequency " .. tostring(frequency)
+        )
+        assert(
+            type(duration) == "number"
+                and duration == math.floor(duration)
+                and duration >= 10
+                and duration <= 1500,
+            "bad beep duration " .. tostring(duration)
+        )
         beep_count = beep_count + 1
+        beep_history[#beep_history + 1] = {
+            frequency = frequency,
+            duration = duration,
+        }
+        event_log[#event_log + 1] = "beep:" .. frequency
+        now = now + duration
+    end,
+    beep_stop = function()
+        beep_stop_count = beep_stop_count + 1
     end,
     set_timer = function(milliseconds)
         timer_ms = milliseconds
@@ -179,6 +206,11 @@ json = {
 }
 
 local app = assert(loadfile("apps/magic-tower-classic/payload/main.lua"))()
+
+local function no_gameplay_timer()
+    local owner = app.debug_audio().timer
+    return owner ~= "battle" and owner ~= "walk"
+end
 
 local function right_key()
     return W > H and 0 or 2
@@ -279,7 +311,7 @@ local function finish_battle()
         guard = guard + 1
         assert(guard < 500, "battle loop")
     end
-    assert(timer_ms == 0, "battle timer was not stopped")
+    assert(no_gameplay_timer(), "battle timer was not stopped")
 end
 
 local function start_game()
@@ -301,7 +333,7 @@ local function start_game()
             and not current_overlay
             and current_state.x == 5
             and current_state.y == 10
-            and timer_ms == 0,
+            and no_gameplay_timer(),
         "new game did not stop on the lower prologue cell"
     )
     swipe("up")
@@ -392,7 +424,7 @@ local function check_home_restart_confirmation()
             and not current_overlay
             and current_state.x == 5
             and current_state.y == 10
-            and timer_ms == 0,
+            and no_gameplay_timer(),
         "fresh game did not stop on the lower prologue cell"
     )
     swipe("up")
@@ -433,6 +465,7 @@ local function check_settings_and_auto_skip()
         current_settings.auto_skip_battle == false
             and current_settings.auto_skip_result == true
             and current_settings.battle_speed == "normal"
+            and current_settings.bgm == true
             and current_settings.sound == true
             and current_settings.gesture_hint == true
             and current_settings.item_popup == true
@@ -443,6 +476,7 @@ local function check_settings_and_auto_skip()
     assert(
         current_ui.settings_back.w >= 52
             and current_ui.settings_auto.h >= 44
+            and current_ui.settings_bgm.h >= 44
             and current_ui.settings_sound.h >= 44
             and current_ui.settings_hint.h >= 44
             and current_ui.settings_item_popup.h >= 44
@@ -499,6 +533,8 @@ local function check_settings_and_auto_skip()
     current_ui = ui()
     tap(current_ui.settings_speed[2])
     current_ui = ui()
+    tap(current_ui.settings_bgm)
+    current_ui = ui()
     tap(current_ui.settings_sound)
     current_ui = ui()
     tap(current_ui.settings_hint)
@@ -512,6 +548,7 @@ local function check_settings_and_auto_skip()
         current_settings.auto_skip_battle == true
             and current_settings.auto_skip_result == false
             and current_settings.battle_speed == "fast"
+            and current_settings.bgm == false
             and current_settings.sound == false
             and current_settings.gesture_hint == false
             and current_settings.item_popup == false
@@ -566,7 +603,7 @@ local function check_settings_and_auto_skip()
             and current_state.x == 6
             and current_state.y == 5
             and cells[index_of(5, 6)] == 0
-            and timer_ms == 0,
+            and no_gameplay_timer(),
         "auto skip without result popup did not settle directly"
     )
     assert(
@@ -600,7 +637,7 @@ local function check_settings_and_auto_skip()
     assert(
         current_overlay
             and current_overlay.kind == "battle_result"
-            and timer_ms == 0,
+            and no_gameplay_timer(),
         "auto skip result popup toggle did not restore popup"
     )
     assert(current_state.hp == 1000, "auto result committed HP too early")
@@ -750,7 +787,7 @@ local function check_battle_and_notice()
             and current_overlay.hero_hp == 980,
         "battle did not enter victory chest"
     )
-    assert(timer_ms == 0, "victory did not stop battle timer")
+    assert(no_gameplay_timer(), "victory did not stop battle timer")
     assert(current_state.hp == 1000, "victory committed HP too early")
     assert(cells[index_of(5, 6)] == 40, "victory cleared monster too early")
     on_draw()
@@ -833,7 +870,7 @@ local function check_battle_and_notice()
     )
     assert(current_state.yk == keys_before + 1)
     assert(cells[index_of(5, 6)] == 0)
-    assert(timer_ms == 0)
+    assert(no_gameplay_timer())
     on_draw()
     current_ui = ui()
     assert(
@@ -936,7 +973,7 @@ local function check_battle_and_notice()
             and current_overlay.hero_hp == 980,
         "skip button did not finish the remaining rounds"
     )
-    assert(timer_ms == 0, "skip did not stop the battle timer")
+    assert(no_gameplay_timer(), "skip did not stop the battle timer")
     assert(current_state.hp == 1000, "skip committed HP too early")
     assert(cells[index_of(5, 6)] == 40, "skip removed the monster")
     press_right()
@@ -958,7 +995,7 @@ local function check_battle_and_notice()
     on_touch("down", skip_x, skip_y)
     current_overlay = select(3, app.debug_state())
     assert(
-        current_overlay.phase == "victory" and timer_ms == 0,
+        current_overlay.phase == "victory" and no_gameplay_timer(),
         "battle skip did not activate on touch down"
     )
     for _ = 1, 5 do
@@ -966,7 +1003,8 @@ local function check_battle_and_notice()
     end
     on_touch("up", skip_x, skip_y)
     assert(
-        select(3, app.debug_state()).phase == "victory" and timer_ms == 0,
+        select(3, app.debug_state()).phase == "victory"
+            and no_gameplay_timer(),
         "battle skip touch race changed the result"
     )
     on_exit()
@@ -999,7 +1037,7 @@ local function check_battle_and_notice()
     on_touch("down", edge_x, edge_y)
     current_overlay = select(3, app.debug_state())
     assert(
-        current_overlay.phase == "victory" and timer_ms == 0,
+        current_overlay.phase == "victory" and no_gameplay_timer(),
         "expanded battle skip target did not work"
     )
     on_touch("up", edge_x, edge_y)
@@ -1020,7 +1058,7 @@ local function check_battle_and_notice()
     )
     current_overlay = select(3, app.debug_state())
     assert(
-        current_overlay.phase == "victory" and timer_ms == 0,
+        current_overlay.phase == "victory" and no_gameplay_timer(),
         "up-only touch path did not skip battle"
     )
     on_exit()
@@ -1285,7 +1323,7 @@ local function check_single_step_and_autopath()
         "double tap did not phase-walk to the reachable cell"
     )
     assert(
-        timer_ms == 0,
+        no_gameplay_timer(),
         "double tap did not cancel the pending step walk"
     )
     assert(
@@ -1324,7 +1362,7 @@ local function check_single_step_and_autopath()
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     assert(
-        current_state.x == 8 and timer_ms == 0,
+        current_state.x == 8 and no_gameplay_timer(),
         "double tap after 400ms did not teleport cleanly"
     )
     local teleport_small_flushes = 0
@@ -1362,7 +1400,7 @@ local function check_single_step_and_autopath()
     on_touch("down", target_x, target_y)
     on_touch("up", target_x, target_y)
     assert(
-        current_state.x == 8 and timer_ms == 0,
+        current_state.x == 8 and no_gameplay_timer(),
         "same-target tap during walk did not teleport"
     )
     assert(
@@ -1408,7 +1446,7 @@ local function check_single_step_and_autopath()
     on_touch("down", retarget_x, target_y)
     on_touch("up", retarget_x, target_y)
     assert(
-        current_state.x == 2 and timer_ms == 0,
+        current_state.x == 2 and no_gameplay_timer(),
         "second tap on retargeted destination did not teleport"
     )
 
@@ -1554,7 +1592,7 @@ local function check_single_step_and_autopath()
     )
     on_timer()
     assert(
-        timer_ms == 0 and current_state.x == 8,
+        no_gameplay_timer() and current_state.x == 8,
         "step walk did not stop at the target"
     )
     local walk_fast = 0
@@ -1657,7 +1695,7 @@ local function check_single_step_and_autopath()
     text_history = {}
     on_timer()
     assert(
-        current_state.x == 8 and timer_ms == 0,
+        current_state.x == 8 and no_gameplay_timer(),
         "walk did not finalize after the drain interval"
     )
     assert(
@@ -1714,7 +1752,7 @@ local function check_single_step_and_autopath()
     )
     on_timer()
     assert(
-        current_state.floor == 2 and timer_ms == 0,
+        current_state.floor == 2 and no_gameplay_timer(),
         "stair walk did not finalize after the drain interval"
     )
 
@@ -1742,7 +1780,7 @@ local function check_single_step_and_autopath()
         "ignored swipe disturbed the walk"
     )
     on_key(right_key())
-    assert(current_state.x == 7 and timer_ms == 0)
+    assert(current_state.x == 7 and no_gameplay_timer())
 
     app.debug_enter(1, 5, 5)
     cells = app.debug_cells()
@@ -1773,7 +1811,7 @@ local function check_single_step_and_autopath()
     on_key(right_key())
     assert(
         current_state.x == 7
-            and timer_ms == 0
+            and no_gameplay_timer()
             and select(2, app.debug_state()) == "game"
             and not select(3, app.debug_state())
             and last_keys[right_index] == "菜单",
@@ -2241,7 +2279,7 @@ local function check_dialogue_skip()
             and not current_state.flags.intro_done
             and current_state.yk == 0
             and current_state.time == 0
-            and timer_ms == 0
+            and no_gameplay_timer()
             and current_state.x == 5
             and current_state.y == 10,
         "opening completion did not stop on the lower prologue cell"
@@ -2335,7 +2373,7 @@ local function check_dialogue_skip()
     assert(
         current_screen == "game"
             and not current_overlay
-            and timer_ms == 0
+            and no_gameplay_timer()
             and not current_state.flags.intro_done
             and current_state.x == 5
             and current_state.y == 10,
@@ -2361,7 +2399,7 @@ local function check_dialogue_skip()
             and not current_overlay.fullscreen
             and current_overlay.index == 1
             and not current_state.flags.intro_done
-            and timer_ms == 0,
+            and no_gameplay_timer(),
         "skipping the opening did not wait for the fairy bump"
     )
     on_draw()
@@ -2409,6 +2447,472 @@ local function check_autosave_frequency()
     )
 end
 
+local function run_audio_timer()
+    assert(timer_ms > 0, "audio timer was not scheduled")
+    now = now + timer_ms
+    on_timer()
+end
+
+local function assert_beep_tail(expected, message)
+    assert(beep_count >= #expected, message)
+    for index, frequency in ipairs(expected) do
+        local entry = beep_history[
+            beep_count - #expected + index
+        ]
+        assert(
+            entry and entry.frequency == frequency,
+            message
+        )
+    end
+end
+
+local function assert_beeps_after_page(start_index, expected, message)
+    local page_seen = false
+    local position = 1
+    for index = start_index, #event_log do
+        local entry = event_log[index]
+        if entry == "page" and not page_seen then
+            page_seen = true
+        elseif page_seen and entry:sub(1, 5) == "beep:" then
+            local frequency = tonumber(entry:sub(6))
+            assert(
+                frequency == expected[position],
+                message
+            )
+            position = position + 1
+            if position > #expected then
+                return
+            end
+        end
+    end
+    assert(false, message)
+end
+
+local function check_audio()
+    on_init()
+    on_draw()
+    local current_settings = app.debug_settings()
+    assert(
+        current_settings.bgm == true and current_settings.sound == true,
+        "audio defaults changed"
+    )
+    assert(
+        app.debug_audio().timer == "music" and timer_ms == 352,
+        "home background music did not start"
+    )
+    local last_beep = beep_history[#beep_history]
+    assert(
+        last_beep and last_beep.frequency == 440
+            and last_beep.duration == 88,
+        "home background music first note mismatch"
+    )
+    run_audio_timer()
+    last_beep = beep_history[#beep_history]
+    assert(
+        last_beep.frequency == 659
+            and last_beep.duration == 44
+            and timer_ms == 176,
+        "home background music did not advance"
+    )
+
+    local stops_before = beep_stop_count
+    local current_ui = ui()
+    tap(current_ui.home_settings)
+    assert(
+        app.debug_audio().timer == "idle"
+            and timer_ms == 0
+            and beep_stop_count > stops_before,
+        "entering settings did not stop home background music"
+    )
+    current_ui = ui()
+    assert(
+        current_ui.settings_bgm
+            and current_ui.settings_bgm.w >= 52
+            and current_ui.settings_bgm.h >= 44
+            and current_ui.settings_sound
+            and current_ui.settings_sound.w >= 52
+            and current_ui.settings_sound.h >= 44,
+        "audio settings targets are too small"
+    )
+    text_history = {}
+    on_draw()
+    assert(
+        find_text("背景音乐") and find_text("应用音效"),
+        "audio settings labels are missing"
+    )
+
+    local before = beep_count
+    tap(current_ui.settings_bgm)
+    assert(
+        current_settings.bgm == false and beep_count == before + 1,
+        "home background music toggle did not update"
+    )
+    current_ui = ui()
+    tap(current_ui.settings_sound)
+    assert(
+        current_settings.sound == false
+            and app.debug_audio().timer == "idle"
+            and beep_count == before + 1
+            and beep_stop_count > stops_before,
+        "sound toggle did not turn off effects"
+    )
+    before = beep_count
+    current_ui = ui()
+    tap(current_ui.settings_sound)
+    assert(
+        current_settings.sound == true
+            and beep_count == before + 1,
+        "sound toggle did not restore effects"
+    )
+    current_ui = ui()
+    tap(current_ui.settings_back)
+    assert(
+        app.debug_audio().timer == "idle"
+            and timer_ms == 0
+            and beep_count == before + 1,
+        "disabled home background music restarted"
+    )
+    current_ui = ui()
+    tap(current_ui.home_settings)
+    current_ui = ui()
+    tap(current_ui.settings_bgm)
+    current_ui = ui()
+    tap(current_ui.settings_back)
+    assert(
+        current_settings.bgm == true
+            and app.debug_audio().timer == "music"
+            and beep_history[#beep_history].frequency == 587
+            and beep_history[#beep_history].duration == 44,
+        "enabled home background music did not restart on home"
+    )
+
+    local transition_start = #event_log + 1
+    current_ui = ui()
+    before = beep_count
+    tap(current_ui.home_primary)
+    assert(
+        beep_count == before
+            and app.debug_audio().timer == "transition"
+            and timer_ms == 450,
+        "start-game sound was not delayed after the page flush"
+    )
+    run_audio_timer()
+    assert_beeps_after_page(
+        transition_start,
+        {392, 523, 659, 784},
+        "start-game sound played before the game page appeared"
+    )
+    assert_beep_tail(
+        {392, 523, 659, 784},
+        "start-game transition sound mismatch"
+    )
+    close_dialogues()
+    local current_state = app.debug_state()
+    current_settings = app.debug_settings()
+    assert(
+        select(2, app.debug_state()) == "game"
+            and app.debug_audio().timer == "idle"
+            and timer_ms == 0,
+        "background music did not stop when entering game"
+    )
+    local cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 0
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.x == 6
+            and beep_count == before
+            and app.debug_audio().timer == "idle"
+            and timer_ms == 0,
+        "ordinary movement beeped or scheduled audio"
+    )
+
+    current_state.yk = 1
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 2
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.yk == 0
+            and cells[index_of(5, 6)] == 0
+            and app.debug_audio().timer == "sfx"
+            and app.debug_audio().sequence
+            and beep_count == before + 1
+            and beep_history[#beep_history].frequency == 392,
+        "door sound did not start"
+    )
+    run_audio_timer()
+    assert(beep_history[#beep_history].frequency == 523)
+    run_audio_timer()
+    assert(
+        beep_history[#beep_history].frequency == 784
+            and app.debug_audio().timer == "idle"
+            and not app.debug_audio().sequence,
+        "door sound did not finish"
+    )
+
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 6
+    local keys_before = current_state.yk
+    before = beep_count
+    swipe("right")
+    local current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay
+            and current_overlay.kind == "notice"
+            and current_state.yk == keys_before + 1
+            and app.debug_audio().timer == "sfx"
+            and beep_count == before + 1
+            and beep_history[#beep_history].frequency == 659,
+        "pickup sound did not start"
+    )
+    run_audio_timer()
+    assert(beep_history[#beep_history].frequency == 880)
+    run_audio_timer()
+    assert(
+        beep_history[#beep_history].frequency == 1175
+            and not app.debug_audio().sequence,
+        "pickup sound did not finish"
+    )
+    press_right()
+    assert(not select(3, app.debug_state()))
+
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 13
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.floor == 2
+            and app.debug_audio().timer == "sfx"
+            and beep_count == before + 1
+            and beep_history[#beep_history].frequency == 392,
+        "upstairs sound did not start"
+    )
+    run_audio_timer()
+    assert(beep_history[#beep_history].frequency == 523)
+    run_audio_timer()
+    assert(beep_history[#beep_history].frequency == 659)
+    run_audio_timer()
+    assert(
+        beep_history[#beep_history].frequency == 880
+            and app.debug_audio().timer == "idle",
+        "upstairs sound did not finish"
+    )
+
+    cells = app.debug_enter(2, 5, 5)
+    cells[index_of(5, 6)] = 14
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.floor == 1
+            and beep_history[#beep_history].frequency == 784,
+        "downstairs sound did not start"
+    )
+    run_audio_timer()
+    assert(beep_history[#beep_history].frequency == 587)
+    run_audio_timer()
+    assert(beep_history[#beep_history].frequency == 440)
+    run_audio_timer()
+    assert(
+        beep_history[#beep_history].frequency == 330
+            and app.debug_audio().timer == "idle",
+        "downstairs sound did not finish"
+    )
+
+    current_state.hp = 1000
+    current_state.atk = 20
+    current_state.def = 10
+    current_state.lv = 299
+    current_state.gold = 0
+    current_state.exp = 0
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 40
+    before = beep_count
+    swipe("right")
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay
+            and current_overlay.kind == "battle"
+            and app.debug_audio().timer == "battle"
+            and timer_ms == 1200
+            and beep_count == before + 4
+            and beep_history[#beep_history].frequency == 660,
+        "battle did not take over the timer and play its cue"
+    )
+    before = beep_count
+    run_audio_timer()
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay.phase == "monster"
+            and app.debug_audio().timer == "battle"
+            and timer_ms == 1200
+            and beep_count == before + 4
+            and beep_history[#beep_history].frequency == 2093,
+        "critical hit fanfare mismatch"
+    )
+    before = beep_count
+    run_audio_timer()
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay.phase == "hero"
+            and app.debug_audio().timer == "battle"
+            and timer_ms == 1200
+            and beep_count == before + 3
+            and beep_history[#beep_history].frequency == 220,
+        "monster counter sound mismatch"
+    )
+    before = beep_count
+    press_right()
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay.phase == "victory"
+            and app.debug_audio().timer == "idle"
+            and timer_ms == 0
+            and beep_count == before + 8
+            and beep_history[#beep_history].frequency == 1319,
+        "victory fanfare did not replace battle timer"
+    )
+    assert(
+        not app.debug_audio().sequence,
+        "victory fanfare left a pending sequence"
+    )
+    before = beep_count
+    press_right()
+    assert(select(3, app.debug_state()).phase == "reward")
+    assert(
+        beep_count == before + 3
+            and beep_history[#beep_history].frequency == 1568,
+        "reward fanfare mismatch"
+    )
+    press_right()
+    assert(not select(3, app.debug_state()))
+
+    current_settings.auto_skip_battle = true
+    current_settings.auto_skip_result = false
+    current_state.hp = 1000
+    current_state.atk = 20
+    current_state.def = 10
+    current_state.lv = -1
+    current_state.gold = 0
+    current_state.exp = 0
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 40
+    before = beep_count
+    swipe("right")
+    assert(
+        not select(3, app.debug_state())
+            and current_state.x == 6
+            and current_state.hp == 980
+            and cells[index_of(5, 6)] == 0
+            and beep_count == before + 8
+            and app.debug_audio().timer == "idle",
+        "auto-skip without settlement did not play battle audio"
+    )
+    assert_beep_tail(
+        {1319, 1047, 784, 523, 659, 784, 1047, 1319},
+        "auto-skip hidden-settlement victory sound mismatch"
+    )
+
+    current_settings.auto_skip_result = true
+    current_state.hp = 1000
+    current_state.gold = 0
+    current_state.exp = 0
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 40
+    before = beep_count
+    swipe("right")
+    current_overlay = select(3, app.debug_state())
+    assert(
+        current_overlay
+            and current_overlay.kind == "battle_result"
+            and beep_count == before + 8,
+        "auto-skip settlement did not play battle audio"
+    )
+    assert_beep_tail(
+        {1319, 1047, 784, 523, 659, 784, 1047, 1319},
+        "auto-skip victory sound mismatch"
+    )
+    press_right()
+    assert(not select(3, app.debug_state()))
+    current_settings.auto_skip_battle = false
+
+    now = now + 1000
+    on_key(left_key())
+    current_ui = ui()
+    tap(current_ui.home_primary)
+    current_ui = ui()
+    before = beep_count
+    local continue_transition_start = #event_log + 1
+    tap(current_ui.save_slots[1])
+    assert(
+        select(2, app.debug_state()) == "game"
+            and beep_count == before
+            and app.debug_audio().timer == "transition"
+            and timer_ms == 450,
+        "continue-game sound was not delayed after the page flush"
+    )
+    run_audio_timer()
+    assert(
+        beep_count == before + 3,
+        "continue-game transition sound mismatch"
+    )
+    assert_beeps_after_page(
+        continue_transition_start,
+        {523, 659, 784},
+        "continue-game sound played before the game page appeared"
+    )
+    assert_beep_tail(
+        {523, 659, 784},
+        "continue-game transition sound mismatch"
+    )
+
+    now = now + 1000
+    on_key(left_key())
+    current_ui = ui()
+    tap(current_ui.home_settings)
+    current_ui = ui()
+    tap(current_ui.settings_sound)
+    assert(current_settings.sound == false)
+    current_ui = ui()
+    tap(current_ui.settings_back)
+    assert(
+        app.debug_audio().timer == "music",
+        "sound effects switch incorrectly disabled background music"
+    )
+    before = beep_count
+    run_audio_timer()
+    assert(
+        beep_count == before + 1 and app.debug_audio().timer == "music",
+        "background music stopped when only sound effects were disabled"
+    )
+    current_ui = ui()
+    tap(current_ui.home_primary)
+    current_ui = ui()
+    tap(current_ui.save_slots[1])
+    current_state.hp = 1000
+    current_state.atk = 20
+    current_state.def = 10
+    current_state.yk = 1
+    cells = app.debug_enter(1, 5, 5)
+    cells[index_of(5, 6)] = 2
+    before = beep_count
+    swipe("right")
+    assert(
+        current_state.yk == 0
+            and cells[index_of(5, 6)] == 0
+            and beep_count == before,
+        "sound-off door still beeped"
+    )
+    stops_before = beep_stop_count
+    on_exit()
+    assert(
+        timer_ms == 0
+            and app.debug_audio().timer == "idle"
+            and beep_stop_count > stops_before,
+        "exit did not stop all audio"
+    )
+end
+
 local viewports = {
     {684, 1182},
     {1182, 684},
@@ -2425,6 +2929,7 @@ for _, viewport in ipairs(viewports) do
     flushes = 0
     local current_state
     check_home_restart_confirmation()
+    check_audio()
     check_dialogue_skip()
     check_settings_and_auto_skip()
     check_manual_save_and_load()
