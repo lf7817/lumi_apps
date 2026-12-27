@@ -9,8 +9,8 @@ local WATCH_MIN_REFRESH_SEC = 45 * 60
 local WIFI_WAIT_MS = 60000
 local SMALL_PAD = 28
 local SMALL_GAP = 12
-local DEFAULT_LAT = 32.0603
-local DEFAULT_LON = 118.7969
+local DEFAULT_LAT = 39.9042
+local DEFAULT_LON = 116.4074
 local IP_LOOKUP_PROVIDERS = {
     {
         name = "ipapi-http",
@@ -328,7 +328,7 @@ local function location_label()
         return city .. " · " .. coords
     end
     if S.location_is_default then
-        return L("南京（默认）", "Nanjing (default)") .. " · " .. coords
+        return L("北京（默认）", "Beijing (default)") .. " · " .. coords
     end
     return coords
 end
@@ -339,7 +339,7 @@ local function location_name()
         return city
     end
     if S.location_is_default then
-        return L("南京（默认）", "Nanjing (default)")
+        return L("北京（默认）", "Beijing (default)")
     end
     return coord_pair_text(S.location)
 end
@@ -779,8 +779,18 @@ local function load_save()
     if not location then
         return
     end
-    S.location = location
     S.location_is_default = data.location_is_default == true
+    local legacy_default = S.location_is_default
+        and (math.abs(location.lat - DEFAULT_LAT) > 0.000001
+            or math.abs(location.lon - DEFAULT_LON) > 0.000001)
+    if S.location_is_default then
+        S.location = {lat = DEFAULT_LAT, lon = DEFAULT_LON}
+    else
+        S.location = location
+    end
+    if legacy_default then
+        return
+    end
     S.city = sanitize_city(data.city)
     if S.city then
         if data.city_source == "geocoding" or data.city_source == "ip" then
@@ -4518,7 +4528,7 @@ ACT.open_city_search = function()
     local ok = pcall(ui.input, {
         title = L("搜索城市", "Search city"),
         value = S.search.query or "",
-        placeholder = L("南京 / Beijing", "Nanjing / Beijing"),
+        placeholder = L("北京 / 上海", "Beijing / Shanghai"),
         max_len = 48,
     })
     if not ok then

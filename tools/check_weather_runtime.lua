@@ -693,9 +693,9 @@ end
 test("input validation and keypad do not write before save", function()
     local b = boot()
     b.env.on_init()
-    check(b.api.state().screen == "home", "first launch should use default Nanjing")
-    check(b.api.state().location.lat == 32.0603, "default latitude is Nanjing")
-    check(b.api.state().location.lon == 118.7969, "default longitude is Nanjing")
+    check(b.api.state().screen == "home", "first launch should use default Beijing")
+    check(b.api.state().location.lat == 39.9042, "default latitude is Beijing")
+    check(b.api.state().location.lon == 116.4074, "default longitude is Beijing")
     check(b.state.request_count == 1, "first launch starts one IP lookup")
     check(b.state.last_ip_request_id == 1, "fresh launch asks the IP service for the city")
     check(b.api.state().ip.state == "loading", "IP lookup starts loading")
@@ -931,7 +931,7 @@ test("reverse geocoding fills and caches the city without blocking weather", fun
     b.env.on_init()
     fail_ip(b)
     check(b.state.last_weather_request_id ~= nil,
-        "IP failure falls back to default Nanjing weather")
+        "IP failure falls back to default Beijing weather")
     complete_weather(b, make_fixture())
     check(b.state.last_city_request_id ~= nil, "weather success starts one city lookup")
     local city_request = b.state.requests[b.state.last_city_request_id]
@@ -1097,10 +1097,29 @@ test("save round-trip, corrupt file and unknown version fallback", function()
     second.env.on_draw()
     second.env.on_exit()
 
+    local legacy = first.json.encode({
+        version = 1,
+        location = {lat = 32.0603, lon = 118.7969},
+        location_is_default = true,
+        city = "南京市",
+        weather = first.api.state().weather,
+    })
+    local migrated = boot({files = {["save.json"] = legacy}})
+    migrated.env.on_init()
+    check(migrated.api.state().location.lat == 39.9042,
+        "legacy default save normalizes to Beijing latitude")
+    check(migrated.api.state().location.lon == 116.4074,
+        "legacy default save normalizes to Beijing longitude")
+    check(migrated.api.state().location_is_default,
+        "legacy default save keeps the default marker")
+    check(migrated.api.state().weather == nil,
+        "legacy default weather cache is discarded")
+    migrated.env.on_exit()
+
     local corrupt = boot({files = {["save.json"] = "not valid"}})
     corrupt.env.on_init()
-    check(corrupt.api.state().screen == "home", "corrupt save falls back to default Nanjing")
-    check(corrupt.api.state().location.lat == 32.0603, "corrupt save uses default latitude")
+    check(corrupt.api.state().screen == "home", "corrupt save falls back to default Beijing")
+    check(corrupt.api.state().location.lat == 39.9042, "corrupt save uses default latitude")
     check(corrupt.api.state().weather == nil, "corrupt save discards invalid top-level data")
     check(corrupt.state.last_ip_request_id ~= nil, "corrupt save restarts IP lookup")
 
@@ -1111,7 +1130,7 @@ test("save round-trip, corrupt file and unknown version fallback", function()
     local unknown_boot = boot({files = {["save.json"] = unknown}})
     unknown_boot.env.on_init()
     check(unknown_boot.api.state().screen == "home", "unknown version falls back to defaults")
-    check(unknown_boot.api.state().location.lat == 32.0603, "unknown version uses default latitude")
+    check(unknown_boot.api.state().location.lat == 39.9042, "unknown version uses default latitude")
 
     local invalid_weather = make_json().encode({
         version = 1,
@@ -1130,7 +1149,7 @@ test("save round-trip, corrupt file and unknown version fallback", function()
     })
     local orphan = boot({files = {["save.json"] = orphan_weather}})
     orphan.env.on_init()
-    check(orphan.api.state().location.lat == 32.0603, "orphan weather falls back to Nanjing")
+    check(orphan.api.state().location.lat == 39.9042, "orphan weather falls back to Beijing")
     check(orphan.api.state().weather == nil, "weather without a saved location is discarded")
 end)
 
@@ -1332,7 +1351,7 @@ test("first-launch auto IP retries after Wi-Fi becomes ready", function()
     via_event.env.on_exit()
 end)
 
-test("IP lookup is tried first and falls back to default Nanjing", function()
+test("IP lookup is tried first and falls back to default Beijing", function()
     local b = boot()
     b.env.on_init()
     check(b.state.last_ip_request_id == 1, "first launch starts IP lookup")
@@ -1376,9 +1395,9 @@ test("IP lookup is tried first and falls back to default Nanjing", function()
     fail_ip(fallback)
     check(fallback.api.state().ip.state == "error", "failed IP providers set error state")
     check(fallback.state.last_weather_request_id ~= nil, "fallback requests default weather")
-    check(fallback.api.state().location.lat == 32.0603, "fallback keeps Nanjing latitude")
+    check(fallback.api.state().location.lat == 39.9042, "fallback keeps Beijing latitude")
     complete_weather(fallback, make_fixture())
-    check(fallback.api.state().weather ~= nil, "default Nanjing weather still loads")
+    check(fallback.api.state().weather ~= nil, "default Beijing weather still loads")
     local fallback_save = fallback.json.decode(fallback.save_text())
     check(fallback_save.location_is_default == true, "fallback save keeps default marker")
     local resumed = boot({files = {["save.json"] = fallback.save_text()}})
