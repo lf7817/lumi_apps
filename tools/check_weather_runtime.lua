@@ -1,0 +1,1037 @@
+local APP_PATH = "apps/weather/payload/main.lua"
+
+local passed = 0
+
+local function check(condition, message)
+    if not condition then
+        error(message or "assertion failed", 2)
+    end
+end
+
+local function test(name, fn)
+    io.write("weather: " .. name .. " ... ")
+    fn()
+    passed = passed + 1
+    print("ok")
+end
+
+local function days_from_civil(year, month, day)
+    if month <= 2 then
+        year = year - 1
+    end
+    local era = math.floor(year / 400)
+    local yoe = year - era * 400
+    local shifted = month + (month > 2 and -3 or 9)
+    local doy = math.floor((153 * shifted + 2) / 5) + day - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+end
+
+local function civil_from_days(days)
+    local z = days + 719468
+    local era = math.floor(z / 146097)
+    local doe = z - era * 146097
+    local yoe = math.floor(
+        (doe - math.floor(doe / 1460) + math.floor(doe / 36524)
+            - math.floor(doe / 146096)) / 365
+    )
+    local year = yoe + era * 400
+    local doy = doe - (
+        365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100)
+    )
+    local mp = math.floor((5 * doy + 2) / 153)
+    local day = doy - math.floor((153 * mp + 2) / 5) + 1
+    local month = mp + (mp < 10 and 3 or -9)
+    if month <= 2 then
+        year = year + 1
+    end
+    return year, month, day
+end
+
+local function epoch(year, month, day, hour, minute, second)
+    return days_from_civil(year, month, day) * 86400
+        + hour * 3600 + minute * 60 + (second or 0)
+end
+
+local function clock_table(value)
+    local days = math.floor(value / 86400)
+    local seconds = value - days * 86400
+    local year, month, day = civil_from_days(days)
+    return {
+        ok = true,
+        year = year,
+        month = month,
+        day = day,
+        hour = math.floor(seconds / 3600),
+        min = math.floor((seconds % 3600) / 60),
+        sec = math.floor(seconds % 60),
+        wday = (days + 4) % 7,
+    }
+end
+
+local function encode_value(value)
+    local kind = type(value)
+    if kind == "nil" then
+        return "z"
+    elseif kind == "boolean" then
+        return value and "T" or "F"
+    elseif kind == "number" then
+        return "n" .. string.format("%.17g", value) .. ";"
+    elseif kind == "string" then
+        return "s" .. #value .. ":" .. value
+    elseif kind == "table" then
+        local keys = {}
+        for key in pairs(value) do
+            keys[#keys + 1] = key
+        end
+        table.sort(keys, function(a, b)
+            return tostring(a) < tostring(b)
+        end)
+        local parts = {"t", tostring(#keys), ":"}
+        for _, key in ipairs(keys) do
+            parts[#parts + 1] = encode_value(key)
+            parts[#parts + 1] = encode_value(value[key])
+        end
+        return table.concat(parts)
+    end
+    error("unsupported type " .. kind)
+end
+
+local function decode_value(raw)
+    local position = 1
+    local function read_until(marker)
+        local start_pos, end_pos = raw:find(marker, position, true)
+        if not start_pos then
+            error("unexpected end")
+        end
+        local value = raw:sub(position, start_pos - 1)
+        position = end_pos + 1
+        return value
+    end
+    local function read_value()
+        local tag = raw:sub(position, position)
+        position = position + 1
+        if tag == "z" then
+            return nil
+        elseif tag == "T" then
+            return true
+        elseif tag == "F" then
+            return false
+        elseif tag == "n" then
+            return tonumber(read_until(";"))
+        elseif tag == "s" then
+            local length = tonumber(read_until(":"))
+            local value = raw:sub(position, position + length - 1)
+            position = position + length
+            return value
+        elseif tag == "t" then
+            local count = tonumber(read_until(":"))
+            local output = {}
+            for _ = 1, count do
+                local key = read_value()
+                output[key] = read_value()
+            end
+            return output
+        end
+        error("bad tag")
+    end
+    local ok, value = pcall(read_value)
+    if not ok or position ~= #raw + 1 then
+        return nil, "bad encoded data"
+    end
+    return value
+end
+
+local function make_json()
+    return {
+        encode = function(value)
+            return encode_value(value)
+        end,
+        decode = function(raw)
+            return decode_value(raw)
+        end,
+    }
+end
+
+local BASE_CLOCK = epoch(2026, 12, 28, 14, 0, 30)
+local OFFSET = 28800
+
+local function make_fixture(temperature)
+    local temperature_base = temperature or -3
+    local current_utc = BASE_CLOCK - OFFSET
+    local hourly = {
+        time = {},
+        temperature_2m = {},
+        apparent_temperature = {},
+        precipitation_probability = {},
+        weather_code = {},
+        wind_speed_10m = {},
+        cloud_cover = {},
+    }
+    local codes = {0, 0, 1, 2, 2, 3, 3, 45, 51, 61, 63, 65, 80, 81, 82, 3, 2, 1, 0, 0, 1, 2, 3, 71}
+    for index = 1, 24 do
+        hourly.time[index] = current_utc + (index - 1) * 3600
+        hourly.temperature_2m[index] = temperature_base + index * 0.2
+        hourly.apparent_temperature[index] = temperature_base - 4 + index * 0.25
+        hourly.precipitation_probability[index] = (index * 5) % 100
+        hourly.weather_code[index] = codes[index]
+        hourly.wind_speed_10m[index] = 1.5 + index * 0.1
+        hourly.cloud_cover[index] = math.min(100, 15 * index)
+    end
+    local daily = {
+        time = {},
+        weather_code = {},
+        temperature_2m_max = {},
+        temperature_2m_min = {},
+        apparent_temperature_max = {},
+        apparent_temperature_min = {},
+        sunrise = {},
+        sunset = {},
+        precipitation_probability_max = {},
+        wind_speed_10m_max = {},
+        wind_direction_10m_dominant = {},
+        uv_index_max = {},
+    }
+    for index = 1, 7 do
+        local day_offset = index - 1
+        daily.time[index] = epoch(2026, 12, 28 + day_offset, 0, 0, 0) - OFFSET
+        daily.weather_code[index] = codes[index]
+        daily.temperature_2m_max[index] = 2 + day_offset
+        daily.temperature_2m_min[index] = -5 + day_offset * 0.5
+        daily.apparent_temperature_max[index] = -1 + day_offset
+        daily.apparent_temperature_min[index] = -10 + day_offset * 0.5
+        daily.sunrise[index] = epoch(2026, 12, 28 + day_offset, 6, 52, 0) - OFFSET
+        daily.sunset[index] = epoch(2026, 12, 28 + day_offset, 17, 2, 0) - OFFSET
+        daily.precipitation_probability_max[index] = 10 + day_offset * 10
+        daily.wind_speed_10m_max[index] = 2.7 + day_offset * 0.4
+        daily.wind_direction_10m_dominant[index] = 270 + day_offset * 15
+        daily.uv_index_max[index] = 3 + day_offset * 0.2
+    end
+    return {
+        utc_offset_seconds = OFFSET,
+        current = {
+            time = current_utc,
+            temperature_2m = temperature_base,
+            relative_humidity_2m = 56,
+            apparent_temperature = -8,
+            is_day = 1,
+            precipitation = 0,
+            weather_code = 0,
+            cloud_cover = 10,
+            wind_speed_10m = 2.7,
+            wind_direction_10m = 288,
+        },
+        hourly = hourly,
+        daily = daily,
+    }
+end
+
+local function make_reverse_fixture(city)
+    local full_city = city or "南京市"
+    return {
+        name = "玄武门街道",
+        display_name = "玄武门街道, 玄武区, " .. full_city .. ", 江苏省, 中国",
+        address = {
+            suburb = "玄武门街道",
+            city = "玄武区",
+            state = "江苏省",
+            country = "中国",
+        },
+    }
+end
+
+local function make_geocoding_fixture()
+    return {
+        results = {
+            {
+                name = "苏州",
+                latitude = 31.2989,
+                longitude = 120.5853,
+                country = "中国",
+                admin1 = "江苏",
+                timezone = "Asia/Shanghai",
+            },
+            {
+                name = "苏州新区",
+                latitude = 31.3,
+                longitude = 120.56,
+                country = "中国",
+                admin1 = "江苏",
+                timezone = "Asia/Shanghai",
+            },
+        },
+    }
+end
+
+local function boot(options)
+    options = options or {}
+    local state = {
+        panel_w = options.panel_w or 684,
+        panel_h = options.panel_h or 1216,
+        keys_visible = options.keys_visible ~= false,
+        now = 0,
+        clock_epoch = options.clock_epoch or BASE_CLOCK,
+        timer_ms = 0,
+        keep_awake = false,
+        doze = false,
+        wifi_connected = options.wifi_connected ~= false,
+        wifi_open_count = 0,
+        exit_calls = 0,
+        request_behavior = "ok",
+        request_count = 0,
+        requests = {},
+        last_request = nil,
+        last_request_id = nil,
+        last_weather_request_id = nil,
+        last_city_request_id = nil,
+        last_search_request_id = nil,
+        ui_input_calls = 0,
+        cancelled_id = nil,
+        cancelled_ids = {},
+        write_fail = nil,
+        fs_read_error = false,
+        flushes = {},
+        text_count = 0,
+        gfx_calls = 0,
+        keys_left = nil,
+        keys_right = nil,
+    }
+    local files = {}
+    for path, value in pairs(options.files or {}) do
+        files[path] = value
+    end
+    local json = make_json()
+
+    local function viewport()
+        local width, height = state.panel_w, state.panel_h
+        if state.keys_visible then
+            if width > height then
+                width = width - 34
+            else
+                height = height - 34
+            end
+        end
+        return width, height
+    end
+
+    local function integer(value, name)
+        check(type(value) == "number" and value == math.floor(value),
+            name .. " must be integer, got " .. tostring(value))
+    end
+
+    local function rect(x, y, width, height, name)
+        integer(x, name .. ".x")
+        integer(y, name .. ".y")
+        integer(width, name .. ".w")
+        integer(height, name .. ".h")
+        local vw, vh = viewport()
+        check(width >= 0 and height >= 0, name .. " negative size")
+        check(
+            x >= -1 and y >= -1 and x + width <= vw + 1 and y + height <= vh + 1,
+            string.format("%s out of bounds: %d %d %d %d / %d %d",
+                name, x, y, width, height, vw, vh)
+        )
+        state.gfx_calls = state.gfx_calls + 1
+    end
+
+    local function point(x, y, name)
+        integer(x, name .. ".x")
+        integer(y, name .. ".y")
+        local vw, vh = viewport()
+        check(x >= -1 and y >= -1 and x <= vw + 1 and y <= vh + 1,
+            string.format("%s point out of bounds: %d %d / %d %d",
+                name, x, y, vw, vh))
+    end
+
+    local function text_width(value, size)
+        return (utf8.len(tostring(value)) or #tostring(value)) * size * 0.62
+    end
+
+    local gfx = {
+        G = {
+            PAPER = 255, SURFACE = 204, RULE = 187, LINE = 153,
+            MUTED = 87, INK = 13, PRESS = 170,
+        },
+        size = function()
+            return viewport()
+        end,
+        clear = function(color)
+            integer(color, "clear.color")
+        end,
+        fill = function(x, y, width, height, color)
+            rect(x, y, width, height, "fill")
+            integer(color, "fill.color")
+        end,
+        rrect = function(x, y, width, height, radius, color)
+            rect(x, y, width, height, "rrect")
+            integer(radius, "rrect.radius")
+            integer(color, "rrect.color")
+        end,
+        ring = function(x, y, width, height, radius, stroke, color)
+            rect(x, y, width, height, "ring")
+            integer(radius, "ring.radius")
+            integer(stroke, "ring.stroke")
+            integer(color, "ring.color")
+        end,
+        circle = function(cx, cy, radius, color)
+            integer(cx, "circle.cx")
+            integer(cy, "circle.cy")
+            integer(radius, "circle.radius")
+            integer(color, "circle.color")
+            point(cx - radius, cy - radius, "circle tl")
+            point(cx + radius, cy + radius, "circle br")
+            state.gfx_calls = state.gfx_calls + 1
+        end,
+        line = function(x1, y1, x2, y2, stroke, color)
+            point(x1, y1, "line1")
+            point(x2, y2, "line2")
+            integer(stroke, "line.stroke")
+            integer(color, "line.color")
+            state.gfx_calls = state.gfx_calls + 1
+        end,
+        text = function(x, y, value, size, bold, color, align, max_width)
+            integer(x, "text.x")
+            integer(y, "text.y")
+            integer(size, "text.size")
+            integer(color, "text.color")
+            integer(align or 0, "text.align")
+            if max_width ~= nil then
+                integer(max_width, "text.max_width")
+            end
+            local vw, vh = viewport()
+            check(size >= 10 and size <= 260, "text size range")
+            check(y >= 0 and y + math.ceil(size * 1.15) <= vh + 3,
+                string.format("text y out: %d size=%d H=%d text=%s", y, size, vh, tostring(value)))
+            local width = text_width(value, size)
+            if max_width then
+                width = math.min(width, max_width)
+            end
+            local align_value = align or 0
+            if align_value == 0 then
+                check(x >= 0 and x + width <= vw + 5, "left text x out: " .. tostring(value))
+            elseif align_value == 1 then
+                check(x - width * 0.5 >= -5 and x + width * 0.5 <= vw + 5,
+                    "center text x out: " .. tostring(value))
+            else
+                check(x - width >= -5 and x <= vw + 5, "right text x out: " .. tostring(value))
+            end
+            state.text_count = state.text_count + 1
+            state.gfx_calls = state.gfx_calls + 1
+        end,
+        text_w = function(value, size)
+            integer(size, "text_w.size")
+            return text_width(value, size)
+        end,
+        icon = function(name, x, y, size, stroke, color)
+            rect(x, y, size, size, "icon")
+            integer(stroke, "icon.stroke")
+            integer(color, "icon.color")
+        end,
+        flush = function(mode, x, y, width, height)
+            state.flushes[#state.flushes + 1] = {mode = mode, x = x, y = y, w = width, h = height}
+            if x ~= nil then
+                rect(x, y, width, height, "flush")
+            end
+            check(mode == "page" or mode == "full" or mode == "fast", "bad flush mode")
+        end,
+    }
+
+    local sys = {
+        millis = function() return state.now end,
+        time = function() return clock_table(state.clock_epoch) end,
+        battery = function() return 86 end,
+        lang = function() return "zh" end,
+        keys = function(left, right)
+            state.keys_left, state.keys_right = left, right
+        end,
+        keys_visible = function(value)
+            if value == nil then
+                return state.keys_visible
+            end
+            state.keys_visible = value == true
+            return state.keys_visible
+        end,
+        set_timer = function(value)
+            integer(value, "timer")
+            check(value >= 0, "negative timer")
+            state.timer_ms = value
+        end,
+        keep_awake = function(value)
+            state.keep_awake = value == true
+        end,
+        doze = function(value)
+            state.doze = value == true
+            return true
+        end,
+        wifi_status = function()
+            return state.wifi_connected, state.wifi_connected and "test-wifi" or "", true
+        end,
+        open_wifi = function()
+            state.wifi_open_count = state.wifi_open_count + 1
+            return true
+        end,
+        exit = function()
+            state.exit_calls = state.exit_calls + 1
+        end,
+    }
+
+    local fs = {
+        read = function(path)
+            if state.fs_read_error then
+                error("read failed")
+            end
+            return files[path]
+        end,
+        write = function(path, value)
+            if state.write_fail == "error" then
+                error("write failed")
+            elseif state.write_fail == "false" then
+                return false
+            elseif state.write_fail == "nil_err" then
+                return nil, "disk full"
+            end
+            files[path] = value
+            return true
+        end,
+        exists = function(path) return files[path] ~= nil end,
+        remove = function(path) files[path] = nil end,
+        list = function() return {} end,
+    }
+
+    local net = {
+        request = function(request_options)
+            state.request_count = state.request_count + 1
+            if state.request_behavior == "no_wifi" then
+                return nil, "no_wifi"
+            elseif state.request_behavior == "busy" then
+                return nil, "busy"
+            end
+            local id = state.request_count
+            state.requests[id] = request_options
+            state.last_request = request_options
+            state.last_request_id = id
+            if tostring(request_options.url):find("geocoding-api.open-meteo.com", 1, true) then
+                state.last_search_request_id = id
+            elseif tostring(request_options.url):find("api.open-meteo.com", 1, true) then
+                state.last_weather_request_id = id
+            elseif tostring(request_options.url):find("nominatim.openstreetmap.org", 1, true) then
+                state.last_city_request_id = id
+            end
+            return id
+        end,
+        cancel = function(id)
+            state.cancelled_id = id
+            state.cancelled_ids[#state.cancelled_ids + 1] = id
+        end,
+        status = function()
+            return {
+                wifi_on = state.wifi_connected,
+                connected = state.wifi_connected,
+                ssid = state.wifi_connected and "test-wifi" or "",
+                level = state.wifi_connected and 3 or 0,
+                active = 0,
+                max_slots = 4,
+            }
+        end,
+        open_wifi = function()
+            state.wifi_open_count = state.wifi_open_count + 1
+            return true
+        end,
+    }
+
+    local env = setmetatable({
+        gfx = gfx,
+        sys = sys,
+        fs = fs,
+        json = json,
+        net = net,
+        ui = {
+            input = function(options)
+                state.ui_input_calls = state.ui_input_calls + 1
+                state.last_ui_input = options
+                return true
+            end,
+        },
+    }, {__index = _G})
+    local chunk, load_error = loadfile(APP_PATH, "t", env)
+    check(chunk, "load weather app: " .. tostring(load_error))
+    local api = chunk()
+    return {
+        env = env,
+        api = api,
+        state = state,
+        files = files,
+        fs = fs,
+        net = net,
+        json = json,
+        set_panel = function(width, height, keys)
+            state.panel_w, state.panel_h = width, height
+            state.keys_visible = keys ~= false
+        end,
+        advance = function(milliseconds)
+            state.now = state.now + milliseconds
+            state.clock_epoch = state.clock_epoch + milliseconds / 1000
+        end,
+        set_clock = function(value)
+            state.clock_epoch = value
+        end,
+        save_text = function()
+            return files["save.json"]
+        end,
+    }
+end
+
+local function complete_weather(b, fixture)
+    check(b.state.last_weather_request_id ~= nil, "missing pending weather request")
+    b.env.on_net(
+        b.state.last_weather_request_id,
+        true,
+        200,
+        b.json.encode(fixture or make_fixture())
+    )
+end
+
+local function complete_city(b, data)
+    check(b.state.last_city_request_id ~= nil, "missing pending city request")
+    b.env.on_net(
+        b.state.last_city_request_id,
+        true,
+        200,
+        b.json.encode(data or make_reverse_fixture())
+    )
+end
+
+local function set_editor_values(b, lat, lon)
+    b.api.state().editor.lat = lat
+    b.api.state().editor.lon = lon
+end
+
+local function boot_ready(options)
+    local b = boot(options)
+    b.env.on_init()
+    if b.api.state().screen == "editor" then
+        set_editor_values(b, "31.2304", "121.4737")
+        b.api.actions.editor_save()
+        complete_weather(b, make_fixture())
+    elseif b.api.state().pending_id then
+        complete_weather(b, make_fixture())
+    end
+    if b.api.state().reverse_id then
+        complete_city(b, make_reverse_fixture())
+    end
+    return b
+end
+
+test("input validation and keypad do not write before save", function()
+    local b = boot()
+    b.env.on_init()
+    check(b.api.state().screen == "home", "first launch should use default Nanjing")
+    check(b.api.state().location.lat == 32.0603, "default latitude is Nanjing")
+    check(b.api.state().location.lon == 118.7969, "default longitude is Nanjing")
+    check(b.state.request_count == 1, "first launch requests default Nanjing weather")
+    local requests_before = b.state.request_count
+    b.api.actions.open_editor()
+    for index = 1, 30 do
+        b.api.actions.editor_key(tostring(index % 10))
+    end
+    check(b.files["save.json"] == nil, "transient input must not persist")
+    check(not b.api.state().save_dirty, "transient input must not dirty save")
+    set_editor_values(b, "91", "121")
+    b.api.actions.editor_save()
+    check(b.api.state().screen == "editor", "invalid latitude must stay in editor")
+    check(b.api.state().editor.error ~= nil, "invalid latitude needs message")
+    check(b.state.request_count == requests_before, "invalid input must not request weather")
+    set_editor_values(b, "31.2304", "121.4737")
+    b.api.actions.editor_save()
+    check(b.api.state().screen == "home", "valid input should open home")
+    check(b.files["save.json"] ~= nil, "location must be saved")
+    check(not b.api.state().save_dirty, "successful save clears dirty flag")
+    check(b.state.request_count == requests_before + 1, "valid save cancels old and starts one request")
+    check(b.state.cancelled_id == 1, "old Nanjing request is cancelled")
+    check(#b.api.url() <= 1023, "request URL must stay below firmware limit")
+    check(b.api.url():find("forecast_hours=24", 1, true), "URL must request 24 hours")
+    check(b.api.url():find("forecast_days=7", 1, true), "URL must request 7 days")
+    b.env.on_exit()
+end)
+
+test("weather response updates cache and all pages draw in four viewports", function()
+    local b = boot_ready()
+    check(b.api.state().weather ~= nil, "weather should be normalized")
+    check(b.api.state().weather.current.code == 0, "current code should parse")
+    check(b.api.state().fetch_state == "idle", "fetch should be idle after success")
+    check(#b.save_text() < 20000, "full progress save should remain small")
+    for _, panel in ipairs({
+        {684, 1216, true},
+        {684, 1216, false},
+        {1216, 684, true},
+        {1216, 684, false},
+    }) do
+        b.set_panel(panel[1], panel[2], panel[3])
+        b.api.actions.go_screen("home")
+        b.env.on_draw()
+        b.api.actions.go_screen("hourly")
+        b.env.on_draw()
+        b.api.actions.go_screen("daily")
+        b.env.on_draw()
+        b.api.actions.open_editor()
+        b.env.on_draw()
+        b.api.actions.editor_cancel()
+        b.api.actions.go_screen("watch")
+        b.env.on_draw()
+        b.api.actions.exit_watch()
+        b.env.on_draw()
+    end
+    check(b.state.gfx_calls > 500, "viewports should render actual content")
+    b.env.on_exit()
+end)
+
+test("reverse geocoding fills and caches the city without blocking weather", function()
+    local b = boot()
+    b.env.on_init()
+    complete_weather(b, make_fixture())
+    check(b.state.last_city_request_id ~= nil, "weather success starts one city lookup")
+    local city_request = b.state.requests[b.state.last_city_request_id]
+    check(city_request.url:find("nominatim.openstreetmap.org/reverse", 1, true),
+        "city lookup uses Nominatim reverse endpoint")
+    check(city_request.url:find("accept%-language=zh%-CN"), "city lookup requests Chinese")
+    complete_city(b, make_reverse_fixture("南京市"))
+    check(b.api.state().city == "南京市", "Chinese city is extracted from display_name")
+    local saved = b.json.decode(b.save_text())
+    check(saved.city == "南京市", "city is cached in save.json")
+    check(b.api.state().weather ~= nil, "city lookup keeps weather")
+    b.env.on_exit()
+
+    local failed = boot()
+    failed.env.on_init()
+    complete_weather(failed, make_fixture())
+    local request_id = failed.state.last_city_request_id
+    failed.env.on_net(request_id, true, 500, "")
+    check(failed.api.state().city == nil, "city failure falls back to coordinates")
+    check(failed.api.state().weather ~= nil, "city failure does not clear weather")
+    failed.env.on_exit()
+end)
+
+test("city-name search gets coordinates while keeping coordinate input", function()
+    local b = boot()
+    b.env.on_init()
+    local first_weather = b.state.last_weather_request_id
+    b.api.actions.open_editor()
+    check(b.api.state().screen == "editor", "editor still exposes coordinate keypad")
+    b.api.actions.open_city_search()
+    check(b.state.ui_input_calls == 1, "city search opens the system text input")
+    check(b.state.last_ui_input.max_len == 48, "city input has a bounded length")
+    b.env.on_input(true, "苏州")
+    check(b.api.state().screen == "search", "submitted city opens search screen")
+    check(b.api.state().search.state == "loading", "search starts in loading state")
+    local search_id = b.state.last_search_request_id
+    check(search_id ~= nil, "search starts a geocoding request")
+    local request = b.state.requests[search_id]
+    check(request.url:find("geocoding%-api%.open%-meteo%.com/v1/search"), "uses Open-Meteo geocoding")
+    check(request.url:find("count=5", 1, true), "requests five city candidates")
+    check(request.url:find("language=zh", 1, true), "requests Chinese city names")
+    b.env.on_net(search_id, true, 200, b.json.encode(make_geocoding_fixture()))
+    check(b.api.state().search.state == "results", "results populate search screen")
+    check(#b.api.state().search.results == 2, "search keeps bounded result rows")
+    for _, panel in ipairs({
+        {684, 1216, true}, {684, 1216, false},
+        {1216, 684, true}, {1216, 684, false},
+    }) do
+        b.set_panel(panel[1], panel[2], panel[3])
+        b.env.on_draw()
+    end
+    b.set_panel(684, 1216, true)
+    b.api.actions.search_result(1)
+    check(b.api.state().location.lat == 31.2989, "selected city supplies latitude")
+    check(b.api.state().location.lon == 120.5853, "selected city supplies longitude")
+    check(b.api.state().city == "苏州", "selected city name is stored")
+    check(b.api.state().city_source == "geocoding", "search result records geocoding source")
+    check(b.api.state().weather == nil, "changing city clears old weather")
+    check(b.state.cancelled_ids[#b.state.cancelled_ids] == first_weather,
+        "old weather request is cancelled")
+    local saved = b.json.decode(b.save_text())
+    check(saved.city == "苏州" and saved.city_source == "geocoding", "city search result is persisted")
+    check(b.api.state().reverse_id == nil, "search result skips unnecessary reverse lookup")
+    complete_weather(b, make_fixture())
+    check(b.api.state().weather ~= nil, "selected city immediately loads weather")
+    check(b.api.state().reverse_id == nil, "weather success does not reverse-geocode a known city")
+    b.env.on_exit()
+
+    local empty = boot()
+    empty.env.on_init()
+    empty.api.actions.open_editor()
+    empty.api.actions.open_city_search()
+    empty.env.on_input(true, "不存在城市")
+    local empty_id = empty.state.last_search_request_id
+    empty.env.on_net(empty_id, true, 200, empty.json.encode({}))
+    check(empty.api.state().search.state == "empty", "empty result has a clear state")
+    check(empty.api.state().screen == "search", "empty result stays on search screen")
+    empty.env.on_key(0)
+    check(empty.api.state().screen == "editor", "left key returns to coordinate editor")
+    empty.env.on_exit()
+end)
+
+test("manual refresh is single-flight and stale or failed callbacks preserve weather", function()
+    local b = boot_ready()
+    local before = b.save_text()
+    local writes_before = b.state.request_count
+    b.api.actions.manual_refresh()
+    local first_id = b.state.last_request_id
+    b.api.actions.manual_refresh()
+    check(b.state.request_count == writes_before + 1, "second refresh must not duplicate pending request")
+    b.env.on_net(first_id, false, 0, "")
+    check(b.api.state().weather ~= nil, "failed refresh keeps previous weather")
+    check(b.save_text() == before, "failed refresh must not rewrite cache")
+    b.api.actions.manual_refresh()
+    local second_id = b.state.last_request_id
+    local newer_id = second_id
+    b.env.on_net(first_id, true, 200, b.json.encode(make_fixture(99)))
+    check(b.api.state().weather.current.temp ~= 99, "stale callback must be ignored")
+    b.env.on_net(newer_id, true, 200, "{broken")
+    check(b.api.state().weather ~= nil, "invalid JSON keeps previous weather")
+    b.api.actions.manual_refresh()
+    local third_id = b.state.last_request_id
+    b.env.on_net(third_id, true, 200, b.json.encode(make_fixture(4)))
+    check(b.api.state().weather.current.temp == 4, "new valid response replaces weather")
+    b.env.on_exit()
+end)
+
+test("write failure modes keep dirty state and retry once on exit", function()
+    for _, mode in ipairs({"false", "nil_err", "error"}) do
+        local b = boot()
+        b.env.on_init()
+        b.api.actions.open_editor()
+        set_editor_values(b, "31.2304", "121.4737")
+        b.state.write_fail = mode
+        b.api.actions.editor_save()
+        check(b.api.state().save_dirty, "write failure must keep dirty flag: " .. mode)
+        check(b.api.state().storage_warning, "write failure should show storage warning: " .. mode)
+        check(b.state.request_count == 2, "request may continue after failed local save")
+        b.state.write_fail = nil
+        b.env.on_exit()
+        check(not b.api.state().save_dirty, "exit should retry and clear dirty: " .. mode)
+        check(b.files["save.json"] ~= nil, "exit retry should write save: " .. mode)
+    end
+    local b = boot_ready()
+    local before_request_count = b.state.request_count
+    b.state.write_fail = "false"
+    b.api.actions.manual_refresh()
+    b.env.on_net(b.state.last_request_id, true, 200, b.json.encode(make_fixture(7)))
+    check(b.api.state().save_dirty, "failed weather checkpoint stays dirty")
+    b.state.write_fail = nil
+    local writes = 0
+    local original_write = b.fs.write
+    b.fs.write = function(path, value)
+        writes = writes + 1
+        return original_write(path, value)
+    end
+    b.env.on_exit()
+    b.env.leave_app()
+    check(writes == 1, "exit and leave_app must perform at most one fallback write")
+    check(b.state.request_count >= before_request_count, "history sanity")
+end)
+
+test("save round-trip, corrupt file and unknown version fallback", function()
+    local first = boot_ready()
+    local raw = first.save_text()
+    local second = boot({files = {["save.json"] = raw}})
+    second.env.on_init()
+    check(second.api.state().screen == "home", "valid save should restore home")
+    check(second.api.state().location.lat == 32.0603, "location lat round-trip")
+    check(second.api.state().location.lon == 118.7969, "location lon round-trip")
+    check(second.api.state().city == "南京市", "city round-trip")
+    check(second.api.state().weather ~= nil, "weather round-trip")
+    second.env.on_draw()
+    second.env.on_exit()
+
+    local corrupt = boot({files = {["save.json"] = "not valid"}})
+    corrupt.env.on_init()
+    check(corrupt.api.state().screen == "home", "corrupt save falls back to default Nanjing")
+    check(corrupt.api.state().location.lat == 32.0603, "corrupt save uses default latitude")
+    check(corrupt.api.state().weather == nil, "corrupt save discards invalid top-level data")
+
+    local unknown = make_json().encode({
+        version = 999,
+        location = {lat = 1, lon = 2},
+    })
+    local unknown_boot = boot({files = {["save.json"] = unknown}})
+    unknown_boot.env.on_init()
+    check(unknown_boot.api.state().screen == "home", "unknown version falls back to defaults")
+    check(unknown_boot.api.state().location.lat == 32.0603, "unknown version uses default latitude")
+
+    local invalid_weather = make_json().encode({
+        version = 1,
+        location = {lat = 31.2, lon = 121.4},
+        weather = {utc_offset = 28800, current = {}, hourly = {}, daily = {}},
+    })
+    local partial = boot({files = {["save.json"] = invalid_weather}})
+    partial.env.on_init()
+    check(partial.api.state().location ~= nil, "valid location survives invalid weather")
+    check(partial.api.state().weather == nil, "invalid weather is discarded")
+
+    local full = first.json.decode(raw)
+    local orphan_weather = first.json.encode({
+        version = 1,
+        weather = full.weather,
+    })
+    local orphan = boot({files = {["save.json"] = orphan_weather}})
+    orphan.env.on_init()
+    check(orphan.api.state().location.lat == 32.0603, "orphan weather falls back to Nanjing")
+    check(orphan.api.state().weather == nil, "weather without a saved location is discarded")
+end)
+
+test("changing location drops the previous location weather cache", function()
+    local b = boot_ready()
+    b.api.actions.manual_refresh()
+    local old_request = b.state.last_request_id
+    b.api.actions.open_editor()
+    set_editor_values(b, "30", "121")
+    b.api.actions.editor_save()
+    check(b.api.state().weather == nil, "old location weather must not follow new coordinates")
+    check(b.api.state().city == nil, "old location city must not follow new coordinates")
+    local saved = b.json.decode(b.save_text())
+    check(saved.location.lat == 30, "new location saved")
+    check(saved.weather == nil, "stale weather omitted from checkpoint")
+    check(saved.city == nil, "stale city omitted from checkpoint")
+    check(b.api.state().pending_id ~= nil, "new location starts a fresh request")
+    check(b.state.cancelled_id == old_request, "old in-flight request must be cancelled")
+    check(b.api.state().pending_id ~= old_request, "new location must get a new request id")
+    b.env.on_net(old_request, true, 200, b.json.encode(make_fixture(99)))
+    check(b.api.state().weather == nil, "old location callback must be ignored")
+    b.env.on_exit()
+end)
+
+test("watch mode follows flip-clock sleep, timer, control and cleanup flow", function()
+    local b = boot_ready()
+    local requests_before = b.state.request_count
+    b.api.actions.go_screen("watch")
+    check(b.api.state().screen == "watch", "watch mode should open")
+    check(b.state.keep_awake, "watch mode keeps app awake")
+    check(not b.state.doze, "watch mode must not enter touch-disabling doze")
+    check(b.api.state().watch.bar, "watch mode shows controls briefly on entry")
+    check(b.state.keys_visible, "entry control bar shows system keys")
+    check(b.state.timer_ms == 1000, "open control bar uses one-second timer")
+    check(b.state.request_count == requests_before, "fresh cache should not request on watch entry")
+
+    b.advance(5000)
+    b.env.on_timer()
+    check(not b.api.state().watch.bar, "control bar auto-hides after entry window")
+    check(not b.state.keys_visible, "idle watch hides system keys")
+    check(b.state.timer_ms > 500 and b.state.timer_ms <= 60300,
+        "idle watch aligns timer to next minute")
+    check(b.state.timer_ms == 25300, "timer should target next minute plus offset")
+
+    local gfx_before_idle_tick = b.state.gfx_calls
+    local flushes_before_idle_tick = #b.state.flushes
+    b.env.on_timer()
+    check(b.state.request_count == requests_before, "same hour does not request again")
+    check(b.state.gfx_calls == gfx_before_idle_tick, "idle minute tick must not redraw")
+    check(#b.state.flushes == flushes_before_idle_tick, "idle minute tick must not flush")
+    check(not b.state.doze, "idle watch must keep touch-disabling doze off")
+
+    b.set_clock(BASE_CLOCK + 3605)
+    b.env.on_timer()
+    check(b.state.request_count == requests_before + 1, "new hour starts one weather request")
+    local request_id = b.state.last_request_id
+    b.env.on_net(request_id, true, 200, b.json.encode(make_fixture(4)))
+    check(b.api.state().weather.current.temp == 4, "watch update replaces weather")
+    b.env.on_timer()
+    check(b.state.request_count == requests_before + 1, "same hour stays single-flight")
+
+    b.env.on_swipe()
+    check(b.api.state().watch.bar, "swipe reveals controls")
+    check(b.state.keys_visible, "controls reveal keys")
+    b.state.request_behavior = "no_wifi"
+    b.env.on_key(2)
+    check(b.api.state().fetch_state == "offline", "watch no-wifi becomes offline state")
+    check(not b.api.state().waiting_wifi, "watch must not busy-poll Wi-Fi")
+    b.state.request_behavior = "ok"
+    b.advance(15000)
+    b.env.on_timer()
+    check(not b.api.state().watch.bar, "controls hide after 15 seconds")
+    check(not b.state.keys_visible, "keys hide with controls")
+
+    b.env.on_key(0)
+    check(b.api.state().screen == "home", "left key exits watch to home")
+    check(not b.state.keep_awake, "leaving watch releases keep_awake")
+    check(b.state.timer_ms == 0, "leaving watch stops timer")
+    check(b.state.keys_visible, "leaving watch restores keys")
+
+    b.api.actions.go_screen("watch")
+    b.advance(5000)
+    b.env.on_timer()
+    check(not b.api.state().watch.bar, "second watch entry can idle")
+    b.api.actions.exit_watch()
+    b.api.actions.go_screen("watch")
+    b.env.on_exit()
+    check(not b.state.keep_awake, "on_exit clears keep_awake")
+    check(b.state.timer_ms == 0, "on_exit stops timer")
+    check(not b.state.doze, "on_exit leaves doze disabled")
+end)
+
+test("watch cooldown avoids double refresh around an hour boundary", function()
+    local b = boot_ready()
+    local entry_clock = BASE_CLOCK + 59 * 60
+    b.set_clock(entry_clock)
+    b.api.state().weather.current.time = entry_clock - OFFSET - 300
+    local before = b.state.request_count
+    b.api.actions.go_screen("watch")
+    check(b.state.request_count == before, "fresh cache does not request on watch entry")
+    b.set_clock(entry_clock + 35)
+    b.env.on_timer()
+    check(b.state.request_count == before, "cooldown skips the near-boundary hour")
+    b.set_clock(entry_clock + 3600 + 35)
+    b.env.on_timer()
+    check(b.state.request_count == before + 1, "next eligible hour refreshes once")
+    b.env.on_exit()
+end)
+
+test("wake catches up overdue watch data", function()
+    local b = boot_ready()
+    b.api.actions.go_screen("watch")
+    b.advance(5000)
+    b.env.on_timer()
+    check(not b.api.state().watch.bar, "watch idles")
+    local before = b.state.request_count
+    b.set_clock(BASE_CLOCK + 3605)
+    b.env.on_wake()
+    check(b.api.state().watch.bar, "wake reveals controls")
+    check(b.state.request_count == before + 1, "wake catches up overdue hour")
+    check(b.state.keys_visible, "wake restores visible controls")
+    b.env.on_exit()
+end)
+
+test("no-Wi-Fi retry and open settings state", function()
+    local b = boot()
+    b.state.request_behavior = "no_wifi"
+    b.env.on_init()
+    b.api.actions.open_editor()
+    set_editor_values(b, "31.2304", "121.4737")
+    b.api.actions.editor_save()
+    check(b.api.state().waiting_wifi, "normal page waits for wifi")
+    check(b.state.timer_ms == 1000, "wifi wait poll timer")
+    b.state.wifi_connected = true
+    b.state.request_behavior = "ok"
+    b.env.on_timer()
+    check(not b.api.state().waiting_wifi, "wifi poll clears waiting")
+    check(b.state.request_count == 3, "wifi poll retries request once")
+    b.env.on_net(b.state.last_request_id, true, 200, b.json.encode(make_fixture()))
+    check(b.api.state().weather ~= nil, "retried request succeeds")
+    b.api.actions.open_wifi_settings()
+    check(b.state.wifi_open_count == 1, "open Wi-Fi settings reaches firmware")
+    b.env.on_exit()
+end)
+
+test("watch full-progress save remains small and debuggable", function()
+    local b = boot_ready()
+    local raw = b.save_text()
+    check(#raw > 1000, "weather snapshot should actually be persisted")
+    check(#raw < 20000, "weather snapshot should stay well below memory/file limits")
+    local decoded = b.json.decode(raw)
+    check(decoded.version == 1, "save schema version is integer 1")
+    check(type(decoded.weather.hourly.temp) == "table", "hourly series persisted")
+    check(#decoded.weather.hourly.temp == 24, "hourly series stays 24 items")
+    check(#decoded.weather.daily.time == 7, "daily series stays 7 items")
+    b.env.on_exit()
+end)
+
+print(string.format("weather runtime checks passed: %d", passed))

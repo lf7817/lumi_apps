@@ -1,0 +1,4265 @@
+local G = gfx.G
+
+local SAVE_FILE = "save.json"
+local SAVE_VERSION = 1
+local CACHE_MS = 15 * 60 * 1000
+local WATCH_BAR_IDLE_MS = 15000
+local WATCH_BAR_ENTRY_MS = 5000
+local WATCH_MIN_REFRESH_SEC = 45 * 60
+local WIFI_WAIT_MS = 60000
+local SMALL_PAD = 28
+local SMALL_GAP = 12
+local DEFAULT_LAT = 32.0603
+local DEFAULT_LON = 118.7969
+
+local C = {
+    paper = G.PAPER,
+    surface = G.SURFACE,
+    rule = G.RULE,
+    line = G.LINE,
+    muted = G.MUTED,
+    ink = G.INK,
+    press = G.PRESS,
+}
+
+local is_zh = false
+
+local function L(zh, en)
+    if is_zh then
+        return zh
+    end
+    return en
+end
+
+local lang = "zh"
+if sys.lang then
+    local ok, value = pcall(sys.lang)
+    if ok and type(value) == "string" then
+        lang = value
+    end
+end
+is_zh = type(lang) == "string" and lang:sub(1, 2):lower() == "zh"
+
+local S = {
+    screen = "home",
+    active_tab = "home",
+    location = {lat = DEFAULT_LAT, lon = DEFAULT_LON},
+    weather = nil,
+    city = nil,
+    city_source = nil,
+    reverse_id = nil,
+    reverse_state = "idle",
+    last_reverse_at = -10000,
+    save_dirty = false,
+    save_dirty_at = nil,
+    save_dirty_count = 0,
+    storage_warning = false,
+    fetch_state = "idle",
+    fetch_error = nil,
+    pending_id = nil,
+    waiting_wifi = false,
+    wifi_deadline = 0,
+    editor = {
+        active = "lat",
+        lat = "",
+        lon = "",
+        error = nil,
+        return_screen = "home",
+    },
+    search = {
+        query = "",
+        state = "idle",
+        results = {},
+        id = nil,
+        error = nil,
+        waiting_wifi = false,
+    },
+    input_mode = nil,
+    watch = {
+        bar = false,
+        bar_at = 0,
+        restore_keys = true,
+        last_attempt_hour = nil,
+        last_attempt_epoch = nil,
+        refresh_count = 0,
+    },
+    hour_page = 0,
+    hour_selected = 1,
+    day_selected = 1,
+    notice = nil,
+    cleaned = false,
+}
+
+local W, H = 684, 1182
+local hits = {}
+local ACT = {}
+local cleanup_app
+
+local function I(value)
+    return math.floor((tonumber(value) or 0) + 0.5)
+end
+
+local function clamp(value, low, high)
+    if value < low then
+        return low
+    end
+    if value > high then
+        return high
+    end
+    return value
+end
+
+local function finite(value)
+    return type(value) == "number"
+        and value == value
+        and value ~= math.huge
+        and value ~= -math.huge
+        and math.abs(value) < 1000000000000
+end
+
+local function current_ms()
+    if sys.millis then
+        local ok, value = pcall(sys.millis)
+        if ok and finite(value) then
+            return value
+        end
+    end
+    return 0
+end
+
+local function days_from_civil(year, month, day)
+    year = math.floor(year)
+    month = math.floor(month)
+    day = math.floor(day)
+    if month <= 2 then
+        year = year - 1
+    end
+    local era = math.floor(year / 400)
+    local yoe = year - era * 400
+    local shifted = month + (month > 2 and -3 or 9)
+    local doy = math.floor((153 * shifted + 2) / 5) + day - 1
+    local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+end
+
+local function civil_from_days(days)
+    local z = math.floor(days) + 719468
+    local era = math.floor(z / 146097)
+    local doe = z - era * 146097
+    local yoe = math.floor(
+        (doe - math.floor(doe / 1460) + math.floor(doe / 36524)
+            - math.floor(doe / 146096)) / 365
+    )
+    local year = yoe + era * 400
+    local doy = doe - (
+        365 * yoe + math.floor(yoe / 4) - math.floor(yoe / 100)
+    )
+    local mp = math.floor((5 * doy + 2) / 153)
+    local day = doy - math.floor((153 * mp + 2) / 5) + 1
+    local month = mp + (mp < 10 and 3 or -9)
+    if month <= 2 then
+        year = year + 1
+    end
+    return year, month, day
+end
+
+local function local_epoch_from_sys()
+    if not sys.time then
+        return nil
+    end
+    local ok, value = pcall(sys.time)
+    if not ok or type(value) ~= "table" or not value.ok then
+        return nil
+    end
+    local year = tonumber(value.year)
+    local month = tonumber(value.month)
+    local day = tonumber(value.day)
+    local hour = tonumber(value.hour)
+    local minute = tonumber(value.min)
+    local second = tonumber(value.sec)
+    if not (finite(year) and finite(month) and finite(day)
+        and finite(hour) and finite(minute) and finite(second)) then
+        return nil
+    end
+    return days_from_civil(year, month, day) * 86400
+        + hour * 3600 + minute * 60 + second
+end
+
+local function local_parts(epoch)
+    local days = math.floor(epoch / 86400)
+    local seconds = epoch - days * 86400
+    local year, month, day = civil_from_days(days)
+    local hour = math.floor(seconds / 3600)
+    local minute = math.floor((seconds % 3600) / 60)
+    local second = math.floor(seconds % 60)
+    local weekday = (days + 4) % 7
+    if weekday < 0 then
+        weekday = weekday + 7
+    end
+    return {
+        year = year,
+        month = month,
+        day = day,
+        hour = hour,
+        minute = minute,
+        second = second,
+        weekday = weekday,
+    }
+end
+
+local WEEKDAYS_ZH = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
+local WEEKDAYS_EN = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+local MONTHS_EN = {
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+}
+
+local function weekday_name(index)
+    if is_zh then
+        return WEEKDAYS_ZH[(index % 7) + 1]
+    end
+    return WEEKDAYS_EN[(index % 7) + 1]
+end
+
+local function format_hm(epoch, offset)
+    local parts = local_parts(epoch + (offset or 0))
+    return string.format("%02d:%02d", parts.hour, parts.minute)
+end
+
+local function format_hour_label(epoch, offset, first)
+    if first then
+        return L("现在", "Now")
+    end
+    local parts = local_parts(epoch + (offset or 0))
+    if is_zh then
+        return string.format("%02d时", parts.hour)
+    end
+    return string.format("%02d:00", parts.hour)
+end
+
+local function format_day_short(epoch, offset, index)
+    local parts = local_parts(epoch + (offset or 0))
+    if index == 1 then
+        return L("今天", "Today")
+    elseif index == 2 then
+        return L("明天", "Tomorrow")
+    end
+    return weekday_name(parts.weekday)
+end
+
+local function format_date_line(epoch, offset)
+    local parts = local_parts(epoch + (offset or 0))
+    if is_zh then
+        return string.format(
+            "%d月%d日 · %s",
+            parts.month,
+            parts.day,
+            weekday_name(parts.weekday)
+        )
+    end
+    return string.format(
+        "%s %d · %s",
+        MONTHS_EN[parts.month] or "?",
+        parts.day,
+        weekday_name(parts.weekday)
+    )
+end
+
+local function format_coord(value, latitude)
+    local hemis = latitude and { "N", "S" } or { "E", "W" }
+    local absolute = math.abs(value)
+    local suffix = value < 0 and hemis[2] or hemis[1]
+    return string.format("%.2f°%s", absolute, suffix)
+end
+
+local function coord_pair_text(location)
+    if not location then
+        return ""
+    end
+    return format_coord(location.lat, true) .. " · "
+        .. format_coord(location.lon, false)
+end
+
+local function city_display_name()
+    if not S.city then
+        return nil
+    end
+    if is_zh then
+        local short = S.city:match("^(.*)市$")
+        if short and #short > 0 then
+            return short
+        end
+    end
+    return S.city
+end
+
+local function location_label()
+    local coords = coord_pair_text(S.location)
+    local city = city_display_name()
+    if city then
+        return city .. " · " .. coords
+    end
+    return coords
+end
+
+local function city_credit()
+    if S.city_source == "geocoding" then
+        return L("地点数据 Open-Meteo · GeoNames", "Place data Open-Meteo · GeoNames")
+    elseif S.city_source == "osm" then
+        return L("地点 © OpenStreetMap 贡献者", "Place © OpenStreetMap contributors")
+    end
+    return nil
+end
+
+local function footer_credit()
+    if S.city_source == "geocoding" then
+        return "Open-Meteo.com · GeoNames"
+    elseif S.city_source == "osm" then
+        return "Open-Meteo.com · © OpenStreetMap"
+    end
+    return L(
+        "天气数据 · Open-Meteo.com · CC BY 4.0",
+        "Weather data · Open-Meteo.com · CC BY 4.0"
+    )
+end
+
+local function fmt_int(value)
+    return string.format("%d", math.floor((tonumber(value) or 0) + 0.5))
+end
+
+local function fmt_temp(value)
+    return fmt_int(value) .. "°"
+end
+
+local function fmt_short_num(value, decimals)
+    if not finite(value) then
+        return "--"
+    end
+    local factor = 10 ^ (decimals or 1)
+    local rounded = math.floor(value * factor + 0.5) / factor
+    local text = string.format("%." .. tostring(decimals or 1) .. "f", rounded)
+    text = text:gsub("0+$", ""):gsub("%.$", "")
+    return text
+end
+
+local function fmt_percent(value)
+    return tostring(clamp(I(value or 0), 0, 100)) .. "%"
+end
+
+local function wind_direction_text(degrees)
+    if not finite(degrees) then
+        return "--"
+    end
+    local names_zh = {"北风", "东北风", "东风", "东南风", "南风", "西南风", "西风", "西北风"}
+    local names_en = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
+    local index = math.floor(((degrees % 360) + 22.5) / 45) % 8 + 1
+    if is_zh then
+        return names_zh[index]
+    end
+    return names_en[index]
+end
+
+local function weather_kind(code)
+    code = I(code)
+    if code == 0 then
+        return "clear"
+    elseif code == 1 then
+        return "mostly"
+    elseif code == 2 then
+        return "partly"
+    elseif code == 3 then
+        return "cloudy"
+    elseif code == 45 or code == 48 then
+        return "fog"
+    elseif code == 51 or code == 53 or code == 55
+        or code == 56 or code == 57 then
+        return "drizzle"
+    elseif code == 61 or code == 63 or code == 65
+        or code == 66 or code == 67 or code == 80
+        or code == 81 or code == 82 then
+        return "rain"
+    elseif code == 71 or code == 73 or code == 75
+        or code == 77 or code == 85 or code == 86 then
+        return "snow"
+    elseif code == 95 or code == 96 or code == 97 or code == 99 then
+        return "thunder"
+    end
+    return "cloudy"
+end
+
+local function weather_name(code)
+    code = I(code)
+    if code == 0 then
+        return L("晴朗", "Clear")
+    elseif code == 1 then
+        return L("大部晴朗", "Mainly clear")
+    elseif code == 2 then
+        return L("晴间多云", "Partly cloudy")
+    elseif code == 3 then
+        return L("阴", "Overcast")
+    elseif code == 45 then
+        return L("雾", "Fog")
+    elseif code == 48 then
+        return L("冻雾", "Rime fog")
+    elseif code == 51 then
+        return L("小毛毛雨", "Light drizzle")
+    elseif code == 53 then
+        return L("毛毛雨", "Drizzle")
+    elseif code == 55 then
+        return L("浓毛毛雨", "Dense drizzle")
+    elseif code == 56 or code == 57 then
+        return L("冻毛毛雨", "Freezing drizzle")
+    elseif code == 61 then
+        return L("小雨", "Light rain")
+    elseif code == 63 then
+        return L("中雨", "Rain")
+    elseif code == 65 then
+        return L("大雨", "Heavy rain")
+    elseif code == 66 or code == 67 then
+        return L("冻雨", "Freezing rain")
+    elseif code == 71 then
+        return L("小雪", "Light snow")
+    elseif code == 73 then
+        return L("中雪", "Snow")
+    elseif code == 75 then
+        return L("大雪", "Heavy snow")
+    elseif code == 77 then
+        return L("米雪", "Snow grains")
+    elseif code == 80 then
+        return L("小阵雨", "Light showers")
+    elseif code == 81 then
+        return L("阵雨", "Showers")
+    elseif code == 82 then
+        return L("强阵雨", "Violent showers")
+    elseif code == 85 then
+        return L("小阵雪", "Light snow showers")
+    elseif code == 86 then
+        return L("阵雪", "Snow showers")
+    elseif code == 95 then
+        return L("雷暴", "Thunderstorm")
+    elseif code == 96 then
+        return L("雷暴伴小冰雹", "Thunderstorm, hail")
+    elseif code == 97 then
+        return L("强雷暴", "Heavy thunderstorm")
+    elseif code == 99 then
+        return L("雷暴伴大冰雹", "Thunderstorm, heavy hail")
+    end
+    return L("多云", "Cloudy")
+end
+
+local function valid_location(location)
+    if type(location) ~= "table" then
+        return nil
+    end
+    local lat = tonumber(location.lat)
+    local lon = tonumber(location.lon)
+    if not finite(lat) or not finite(lon)
+        or lat < -90 or lat > 90 or lon < -180 or lon > 180 then
+        return nil
+    end
+    return {lat = lat, lon = lon}
+end
+
+local function sanitize_city(value)
+    if type(value) ~= "string" then
+        return nil
+    end
+    value = value:gsub("^%s+", ""):gsub("%s+$", ""):gsub("%s+", " ")
+    if value == "" or #value > 96 or value:find("[%c]") then
+        return nil
+    end
+    return value
+end
+
+local function parse_reverse_city(data)
+    if type(data) ~= "table" then
+        return nil
+    end
+    local address = type(data.address) == "table" and data.address or {}
+    local candidate = nil
+    if is_zh and type(data.display_name) == "string" then
+        for token in data.display_name:gmatch("([^,]+)") do
+            token = token:gsub("^%s+", ""):gsub("%s+$", "")
+            if token ~= "" and (
+                token:match("市$")
+                or token:match("自治州$")
+                or token:match("地区$")
+                or token:match("盟$")
+            ) then
+                candidate = token
+                break
+            end
+        end
+    end
+    if not candidate then
+        for _, key in ipairs({
+            "city", "municipality", "town", "village",
+            "county", "state", "country",
+        }) do
+            local value = address[key]
+            if type(value) == "string" and value:match("%S") then
+                candidate = value
+                break
+            end
+        end
+    end
+    if not candidate and type(data.name) == "string" then
+        candidate = data.name
+    end
+    return sanitize_city(candidate)
+end
+
+local function number_series(source, count)
+    if type(source) ~= "table" then
+        return nil
+    end
+    local output = {}
+    for index = 1, count do
+        local value = source[index]
+        if not finite(value) then
+            return nil
+        end
+        output[index] = value
+    end
+    return output
+end
+
+local function validate_weather(source)
+    if type(source) ~= "table"
+        or type(source.current) ~= "table"
+        or type(source.hourly) ~= "table"
+        or type(source.daily) ~= "table" then
+        return nil
+    end
+    local offset = tonumber(source.utc_offset)
+    local current = source.current
+    local time = tonumber(current.time)
+    if not finite(offset) or offset < -86400 or offset > 86400
+        or not finite(time) then
+        return nil
+    end
+    local cur = {
+        time = time,
+        temp = tonumber(current.temp),
+        feels = tonumber(current.feels),
+        humidity = tonumber(current.humidity),
+        code = tonumber(current.code),
+        is_day = tonumber(current.is_day),
+        precip = tonumber(current.precip),
+        cloud = tonumber(current.cloud),
+        wind = tonumber(current.wind),
+        wind_dir = tonumber(current.wind_dir),
+    }
+    for _, key in ipairs({
+        "temp", "feels", "humidity", "code", "is_day",
+        "precip", "cloud", "wind", "wind_dir",
+    }) do
+        if not finite(cur[key]) then
+            return nil
+        end
+    end
+    local hourly_source = source.hourly
+    local daily_source = source.daily
+    local hourly = {
+        time = number_series(hourly_source.time, 24),
+        temp = number_series(hourly_source.temp, 24),
+        feels = number_series(hourly_source.feels, 24),
+        prob = number_series(hourly_source.prob, 24),
+        code = number_series(hourly_source.code, 24),
+        wind = number_series(hourly_source.wind, 24),
+        cloud = number_series(hourly_source.cloud, 24),
+    }
+    for _, key in ipairs({"time", "temp", "feels", "prob", "code", "wind", "cloud"}) do
+        if not hourly[key] then
+            return nil
+        end
+    end
+    local daily = {
+        time = number_series(daily_source.time, 7),
+        code = number_series(daily_source.code, 7),
+        tmax = number_series(daily_source.tmax, 7),
+        tmin = number_series(daily_source.tmin, 7),
+        fmax = number_series(daily_source.fmax, 7),
+        fmin = number_series(daily_source.fmin, 7),
+        sunrise = number_series(daily_source.sunrise, 7),
+        sunset = number_series(daily_source.sunset, 7),
+        prob = number_series(daily_source.prob, 7),
+        wind = number_series(daily_source.wind, 7),
+        wind_dir = number_series(daily_source.wind_dir, 7),
+        uv = number_series(daily_source.uv, 7),
+    }
+    for _, key in ipairs({
+        "time", "code", "tmax", "tmin", "fmax", "fmin",
+        "sunrise", "sunset", "prob", "wind", "wind_dir", "uv",
+    }) do
+        if not daily[key] then
+            return nil
+        end
+    end
+    return {
+        utc_offset = math.floor(offset),
+        current = cur,
+        hourly = hourly,
+        daily = daily,
+    }
+end
+
+local function extract_weather(root)
+    if type(root) ~= "table" or type(root.current) ~= "table"
+        or type(root.hourly) ~= "table" or type(root.daily) ~= "table" then
+        return nil
+    end
+    local raw_hourly = root.hourly
+    local raw_daily = root.daily
+    local cur = root.current
+    return validate_weather({
+        utc_offset = root.utc_offset_seconds,
+        current = {
+            time = cur.time,
+            temp = cur.temperature_2m,
+            feels = cur.apparent_temperature,
+            humidity = cur.relative_humidity_2m,
+            code = cur.weather_code,
+            is_day = cur.is_day,
+            precip = cur.precipitation,
+            cloud = cur.cloud_cover,
+            wind = cur.wind_speed_10m,
+            wind_dir = cur.wind_direction_10m,
+        },
+        hourly = {
+            time = raw_hourly.time,
+            temp = raw_hourly.temperature_2m,
+            feels = raw_hourly.apparent_temperature,
+            prob = raw_hourly.precipitation_probability,
+            code = raw_hourly.weather_code,
+            wind = raw_hourly.wind_speed_10m,
+            cloud = raw_hourly.cloud_cover,
+        },
+        daily = {
+            time = raw_daily.time,
+            code = raw_daily.weather_code,
+            tmax = raw_daily.temperature_2m_max,
+            tmin = raw_daily.temperature_2m_min,
+            fmax = raw_daily.apparent_temperature_max,
+            fmin = raw_daily.apparent_temperature_min,
+            sunrise = raw_daily.sunrise,
+            sunset = raw_daily.sunset,
+            prob = raw_daily.precipitation_probability_max,
+            wind = raw_daily.wind_speed_10m_max,
+            wind_dir = raw_daily.wind_direction_10m_dominant,
+            uv = raw_daily.uv_index_max,
+        },
+    })
+end
+
+local function mark_dirty()
+    if not S.save_dirty then
+        S.save_dirty = true
+        S.save_dirty_at = current_ms()
+    end
+    S.save_dirty_count = S.save_dirty_count + 1
+end
+
+local function encode_save()
+    local payload = {version = SAVE_VERSION}
+    if S.location then
+        payload.location = {lat = S.location.lat, lon = S.location.lon}
+    end
+    if S.city then
+        payload.city = S.city
+        payload.city_source = S.city_source
+    end
+    if S.weather then
+        payload.weather = S.weather
+    end
+    local ok, raw = pcall(json.encode, payload)
+    if not ok or type(raw) ~= "string" then
+        return nil
+    end
+    return raw
+end
+
+local function persist()
+    if not S.save_dirty then
+        return true
+    end
+    local raw = encode_save()
+    if not raw then
+        S.storage_warning = true
+        return false
+    end
+    local ok, result, err = pcall(fs.write, SAVE_FILE, raw)
+    if not ok or result == false or (result == nil and err ~= nil) then
+        S.storage_warning = true
+        return false
+    end
+    S.save_dirty = false
+    S.save_dirty_at = nil
+    S.save_dirty_count = 0
+    S.storage_warning = false
+    return true
+end
+
+local function load_save()
+    if not fs.read then
+        return
+    end
+    local ok, raw = pcall(fs.read, SAVE_FILE)
+    if not ok or type(raw) ~= "string" or raw == "" or #raw > 65536 then
+        return
+    end
+    local decoded_ok, data = pcall(json.decode, raw)
+    if not decoded_ok or type(data) ~= "table"
+        or data.version ~= SAVE_VERSION then
+        return
+    end
+    local location = valid_location(data.location)
+    if not location then
+        return
+    end
+    S.location = location
+    S.city = sanitize_city(data.city)
+    if S.city then
+        S.city_source = data.city_source == "geocoding" and "geocoding" or "osm"
+    end
+    local weather = validate_weather(data.weather)
+    if weather then
+        S.weather = weather
+    end
+end
+
+load_save()
+if S.location then
+    S.editor.lat = fmt_short_num(S.location.lat, 5)
+    S.editor.lon = fmt_short_num(S.location.lon, 5)
+end
+
+local function weather_age()
+    if not S.weather then
+        return math.huge
+    end
+    local now = local_epoch_from_sys()
+    if not now then
+        return 0
+    end
+    local age = now - (S.weather.current.time + S.weather.utc_offset)
+    if age < 0 then
+        return 0
+    end
+    return age
+end
+
+local function needs_refresh()
+    return S.weather == nil or weather_age() >= math.floor(CACHE_MS / 1000)
+end
+
+local function local_epoch(epoch_utc)
+    return epoch_utc + S.weather.utc_offset
+end
+
+local function current_local_epoch()
+    return local_epoch(S.weather.current.time)
+end
+
+local function current_hour_key()
+    if not sys.time then
+        return nil
+    end
+    local ok, value = pcall(sys.time)
+    if not ok or type(value) ~= "table" or not value.ok then
+        return nil
+    end
+    return string.format(
+        "%04d%02d%02d%02d",
+        I(value.year), I(value.month), I(value.day), I(value.hour)
+    )
+end
+
+local function next_hour_label()
+    if not sys.time then
+        return "--:--"
+    end
+    local ok, value = pcall(sys.time)
+    if not ok or type(value) ~= "table" or not value.ok then
+        return "--:--"
+    end
+    return string.format("%02d:00", (I(value.hour) + 1) % 24)
+end
+
+local function battery_text()
+    if not sys.battery then
+        return "--"
+    end
+    local ok, value = pcall(sys.battery)
+    if not ok or not finite(value) or value < 0 then
+        return "--"
+    end
+    return tostring(clamp(I(value), 0, 100)) .. "%"
+end
+
+local function weather_max_prob(count)
+    if not S.weather then
+        return 0
+    end
+    local best = 0
+    local limit = math.min(count or 24, 24)
+    for index = 1, limit do
+        best = math.max(best, S.weather.hourly.prob[index] or 0)
+    end
+    return best
+end
+
+local function page_max_prob(first, last)
+    if not S.weather then
+        return 0
+    end
+    local best = 0
+    for index = math.max(1, first), math.min(24, last) do
+        best = math.max(best, S.weather.hourly.prob[index] or 0)
+    end
+    return best
+end
+
+local function fg(value)
+    if type(value) == "number" then
+        return I(value)
+    end
+    return value
+end
+
+local function cfill(x, y, w, h, color)
+    if w > 0 and h > 0 then
+        gfx.fill(I(x), I(y), I(w), I(h), color)
+    end
+end
+
+local function crrect(x, y, w, h, radius, color)
+    if w > 0 and h > 0 then
+        gfx.rrect(I(x), I(y), I(w), I(h), I(radius), color)
+    end
+end
+
+local function cring(x, y, w, h, radius, stroke, color)
+    if w > 0 and h > 0 then
+        gfx.ring(I(x), I(y), I(w), I(h), I(radius), I(stroke), color)
+    end
+end
+
+local function ccircle(cx, cy, radius, color)
+    if radius > 0 then
+        gfx.circle(I(cx), I(cy), I(radius), color)
+    end
+end
+
+local function cline(x1, y1, x2, y2, stroke, color)
+    gfx.line(I(x1), I(y1), I(x2), I(y2), I(stroke), color)
+end
+
+local function text_w(value, size, bold)
+    if not gfx.text_w then
+        return #tostring(value) * size * 0.6
+    end
+    local ok, width = pcall(gfx.text_w, tostring(value), I(size), bold == true)
+    if ok and finite(width) then
+        return width
+    end
+    return #tostring(value) * size * 0.6
+end
+
+local function ctext(x, y, value, size, bold, color, align, max_width)
+    value = tostring(value or "")
+    size = I(size)
+    x = I(x)
+    y = I(y)
+    if max_width and max_width > 0 then
+        gfx.text(
+            x, y, value, size, bold == true, color or C.ink,
+            I(align or 0), math.max(1, I(max_width))
+        )
+    else
+        gfx.text(x, y, value, size, bold == true, color or C.ink, I(align or 0))
+    end
+end
+
+local function ctext_center(cx, top, value, size, bold, color, max_width)
+    ctext(cx, top, value, size, bold, color, 1, max_width)
+end
+
+local function add_hit(x, y, w, h, fn)
+    hits[#hits + 1] = {x = I(x), y = I(y), w = I(w), h = I(h), fn = fn}
+end
+
+local function hit_at(x, y)
+    for index = #hits, 1, -1 do
+        local item = hits[index]
+        if x >= item.x and x <= item.x + item.w
+            and y >= item.y and y <= item.y + item.h then
+            return item.fn
+        end
+    end
+    return nil
+end
+
+local function card(x, y, w, h, radius, fill, shadow)
+    if shadow then
+        crrect(x + 6, y + 6, w, h, radius, C.rule)
+    end
+    crrect(x, y, w, h, radius, fill or C.paper)
+end
+
+local function thin_card(x, y, w, h, radius, fill)
+    crrect(x, y, w, h, radius, fill or C.paper)
+    cring(x, y, w, h, radius, 2, C.ink)
+end
+
+local function draw_sun_icon(cx, cy, radius, color, background)
+    ccircle(cx, cy, radius * 0.58, color)
+    ccircle(cx, cy, radius * 0.42, background)
+    local stroke = math.max(2, I(radius * 0.10))
+    for index = 0, 7 do
+        local angle = index * math.pi / 4
+        local inner = radius * 0.78
+        local outer = radius
+        cline(
+            cx + math.cos(angle) * inner,
+            cy + math.sin(angle) * inner,
+            cx + math.cos(angle) * outer,
+            cy + math.sin(angle) * outer,
+            stroke,
+            color
+        )
+    end
+end
+
+local function draw_moon_icon(cx, cy, radius, color, background)
+    ccircle(cx - radius * 0.08, cy, radius * 0.78, color)
+    ccircle(cx + radius * 0.24, cy - radius * 0.18, radius * 0.72, background)
+end
+
+local function draw_cloud_shape(cx, cy, radius, color)
+    ccircle(cx - radius * 0.42, cy + radius * 0.16, radius * 0.38, color)
+    ccircle(cx - radius * 0.03, cy - radius * 0.10, radius * 0.52, color)
+    ccircle(cx + radius * 0.42, cy + radius * 0.10, radius * 0.37, color)
+    crrect(
+        cx - radius * 0.72,
+        cy + radius * 0.06,
+        radius * 1.44,
+        radius * 0.46,
+        radius * 0.23,
+        color
+    )
+end
+
+local function draw_weather_icon(kind, cx, cy, radius, color, background, is_day)
+    background = background or C.paper
+    color = color or C.ink
+    if kind == "clear" then
+        if is_day == 0 then
+            draw_moon_icon(cx, cy, radius, color, background)
+        else
+            draw_sun_icon(cx, cy, radius, color, background)
+        end
+        return
+    elseif kind == "mostly" then
+        draw_sun_icon(cx, cy + radius * 0.08, radius * 0.78, color, background)
+        return
+    elseif kind == "partly" then
+        if is_day == 0 then
+            draw_moon_icon(cx - radius * 0.32, cy - radius * 0.10, radius * 0.62, color, background)
+        else
+            draw_sun_icon(cx - radius * 0.32, cy - radius * 0.30, radius * 0.55, color, background)
+        end
+        draw_cloud_shape(cx + radius * 0.12, cy + radius * 0.22, radius * 0.72, color)
+        return
+    end
+    draw_cloud_shape(cx, cy - radius * 0.12, radius * 0.84, color)
+    local stroke = math.max(2, I(radius * 0.10))
+    if kind == "fog" then
+        cline(cx - radius * 0.72, cy + radius * 0.48, cx + radius * 0.72, cy + radius * 0.48, stroke, color)
+        cline(cx - radius * 0.48, cy + radius * 0.70, cx + radius * 0.48, cy + radius * 0.70, stroke, color)
+    elseif kind == "drizzle" then
+        ccircle(cx - radius * 0.32, cy + radius * 0.54, radius * 0.055, color)
+        ccircle(cx, cy + radius * 0.66, radius * 0.055, color)
+        ccircle(cx + radius * 0.32, cy + radius * 0.54, radius * 0.055, color)
+    elseif kind == "rain" then
+        for _, shift in ipairs({-0.38, 0, 0.38}) do
+            cline(
+                cx + radius * shift,
+                cy + radius * 0.42,
+                cx + radius * (shift - 0.10),
+                cy + radius * 0.76,
+                stroke,
+                color
+            )
+        end
+    elseif kind == "snow" then
+        ccircle(cx - radius * 0.35, cy + radius * 0.54, radius * 0.07, color)
+        ccircle(cx, cy + radius * 0.70, radius * 0.07, color)
+        ccircle(cx + radius * 0.35, cy + radius * 0.54, radius * 0.07, color)
+    elseif kind == "thunder" then
+        cline(cx + radius * 0.08, cy + radius * 0.34, cx - radius * 0.10, cy + radius * 0.58, stroke, color)
+        cline(cx - radius * 0.10, cy + radius * 0.58, cx + radius * 0.12, cy + radius * 0.58, stroke, color)
+        cline(cx + radius * 0.12, cy + radius * 0.58, cx - radius * 0.02, cy + radius * 0.88, stroke, color)
+    end
+end
+
+local function draw_refresh_icon(cx, cy, radius, color)
+    local stroke = math.max(2, I(radius * 0.12))
+    local previous = nil
+    for index = 1, 11 do
+        local angle = -math.pi * 0.82 + index * math.pi * 1.65 / 11
+        local point = {
+            x = cx + math.cos(angle) * radius,
+            y = cy + math.sin(angle) * radius,
+        }
+        if previous then
+            cline(previous.x, previous.y, point.x, point.y, stroke, color)
+        end
+        previous = point
+    end
+    local ax = cx + math.cos(-math.pi * 0.82) * radius
+    local ay = cy + math.sin(-math.pi * 0.82) * radius
+    cline(ax, ay, ax + radius * 0.05, ay - radius * 0.42, stroke, color)
+    cline(ax, ay, ax + radius * 0.44, ay + radius * 0.02, stroke, color)
+end
+
+local function draw_back_icon(cx, cy, radius, color)
+    local stroke = math.max(2, I(radius * 0.12))
+    cline(cx + radius * 0.52, cy - radius * 0.42, cx - radius * 0.30, cy, stroke, color)
+    cline(cx - radius * 0.30, cy, cx + radius * 0.52, cy + radius * 0.42, stroke, color)
+    cline(cx - radius * 0.18, cy, cx + radius * 0.58, cy, stroke, color)
+end
+
+local function draw_full_icon(cx, cy, radius, color)
+    local stroke = math.max(2, I(radius * 0.11))
+    local edge = radius * 0.72
+    local arm = radius * 0.34
+    cline(cx - edge, cy - edge + arm, cx - edge, cy - edge, stroke, color)
+    cline(cx - edge, cy - edge, cx - edge + arm, cy - edge, stroke, color)
+    cline(cx + edge - arm, cy - edge, cx + edge, cy - edge, stroke, color)
+    cline(cx + edge, cy - edge, cx + edge, cy - edge + arm, stroke, color)
+    cline(cx + edge, cy + edge - arm, cx + edge, cy + edge, stroke, color)
+    cline(cx + edge, cy + edge, cx + edge - arm, cy + edge, stroke, color)
+    cline(cx - edge + arm, cy + edge, cx - edge, cy + edge, stroke, color)
+    cline(cx - edge, cy + edge, cx - edge, cy + edge - arm, stroke, color)
+    cline(cx - radius * 0.34, cy - radius * 0.34, cx + radius * 0.34, cy + radius * 0.34, stroke, color)
+    cline(cx + radius * 0.34, cy - radius * 0.34, cx - radius * 0.34, cy + radius * 0.34, stroke, color)
+end
+
+local function refresh_size()
+    local width, height = gfx.size()
+    W = I(width)
+    H = I(height)
+end
+
+local function updated_hm()
+    if not S.weather then
+        return "--:--"
+    end
+    return format_hm(S.weather.current.time, S.weather.utc_offset)
+end
+
+local function status_text()
+    if S.fetch_state == "loading" then
+        return L("正在更新…", "Updating…")
+    elseif S.fetch_state == "waiting_wifi" then
+        return L("正在等待 Wi-Fi…", "Waiting for Wi-Fi…")
+    elseif S.fetch_state == "error" or S.fetch_state == "offline" then
+        if S.weather then
+            return L("离线 · ", "Offline · ") .. updated_hm()
+        end
+        return S.fetch_error or L("网络不可用", "Network unavailable")
+    end
+    if S.weather then
+        return updated_hm() .. L(" 更新", " updated")
+    end
+    return L("等待天气数据", "Waiting for weather")
+end
+
+local function storage_note()
+    if S.storage_warning then
+        return L("本机保存失败，稍后重试", "Local save failed; will retry")
+    end
+    return nil
+end
+
+local function update_keys()
+    if not sys.keys then
+        return
+    end
+    local left = L("退出", "Exit")
+    local right = L("刷新", "Refresh")
+    if S.screen == "editor" then
+        left = L("取消", "Cancel")
+        right = L("保存", "Save")
+    elseif S.screen == "search" then
+        left = L("返回", "Back")
+        right = L("重搜", "Search")
+    elseif S.screen == "watch" then
+        left = L("退出", "Exit")
+        right = L("刷新", "Refresh")
+    end
+    if W > H then
+        pcall(sys.keys, right, left)
+    else
+        pcall(sys.keys, left, right)
+    end
+end
+
+local function draw_refresh_button(x, y, size)
+    thin_card(x, y, size, size, 20, C.paper)
+    draw_refresh_icon(x + size * 0.5, y + size * 0.5, size * 0.23, C.ink)
+    add_hit(x - 4, y - 4, size + 8, size + 8, function()
+        ACT.manual_refresh()
+    end)
+end
+
+local function draw_topbar_portrait(title, subtitle, show_refresh)
+    local x, y = 28, 24
+    local width = W - 56
+    ctext(x, y + 2, title, 34, true, C.ink, 0, width - 80)
+    if subtitle and subtitle ~= "" then
+        local title_width = text_w(title, 34, true)
+        local sx = math.min(x + title_width + 12, x + width - 190)
+        ctext(sx, y + 17, subtitle, 14, true, C.muted, 0, 170)
+    end
+    if show_refresh ~= false then
+        draw_refresh_button(x + width - 58, y - 2, 58)
+    end
+end
+
+local function draw_topbar_landscape(title, subtitle, show_refresh)
+    local x, y = 24, 18
+    local width = W - 48
+    ctext(x, y + 2, title, 32, true, C.ink, 0, 250)
+    if subtitle and subtitle ~= "" then
+        local title_width = text_w(title, 32, true)
+        ctext(
+            math.min(x + title_width + 12, x + 260),
+            y + 17,
+            subtitle,
+            14,
+            true,
+            C.muted,
+            0,
+            150
+        )
+    end
+    local loc = S.location and location_label() or ""
+    local right_limit = width - (show_refresh == false and 0 or 66)
+    ctext(x + 300, y + 14, loc, 20, true, C.ink, 0, math.max(120, right_limit - 570))
+    ctext(
+        x + right_limit - 260,
+        y + 17,
+        status_text(),
+        16,
+        true,
+        C.muted,
+        2,
+        250
+    )
+    if show_refresh ~= false then
+        draw_refresh_button(x + width - 54, y - 1, 54)
+    end
+end
+
+local function draw_tabs(x, y, width, height, active)
+    local labels = {
+        {id = "home", text = L("现在", "Now")},
+        {id = "hourly", text = L("逐时", "Hourly")},
+        {id = "daily", text = L("7日", "7-day")},
+        {id = "watch", text = L("值守", "Watch")},
+    }
+    local gap = 8
+    local tab_width = (width - gap * 3) / 4
+    for index, item in ipairs(labels) do
+        local tx = x + (index - 1) * (tab_width + gap)
+        if item.id == active then
+            crrect(tx, y, tab_width, height, 18, C.ink)
+            ctext_center(tx + tab_width * 0.5, y + (height - 22 * 1.15) * 0.5,
+                item.text, 22, true, C.paper, tab_width - 8)
+        else
+            crrect(tx, y, tab_width, height, 18, C.paper)
+            cring(tx, y, tab_width, height, 18, 2, C.ink)
+            ctext_center(tx + tab_width * 0.5, y + (height - 22 * 1.15) * 0.5,
+                item.text, 22, true, C.ink, tab_width - 8)
+        end
+        add_hit(tx, y, tab_width, height, function()
+            ACT.go_screen(item.id)
+        end)
+    end
+end
+
+local function draw_location_row(x, y, width, height)
+    local pin_x = x + 12
+    local pin_y = y + height * 0.5
+    ccircle(pin_x, pin_y - 3, 8, C.ink)
+    ccircle(pin_x, pin_y - 3, 3, C.paper)
+    cline(pin_x - 5, pin_y + 3, pin_x, pin_y + 14, 2, C.ink)
+    cline(pin_x + 5, pin_y + 3, pin_x, pin_y + 14, 2, C.ink)
+    ctext(x + 30, y + (height - 23 * 1.15) * 0.5,
+        location_label(), 23, true, C.ink, 0, width - 120)
+    ctext(x + width - 4, y + (height - 18 * 1.15) * 0.5,
+        L("修改 ›", "Edit ›"), 18, true, C.muted, 2, 90)
+    cline(x, y + height - 1, x + width, y + height - 1, 1, C.rule)
+    add_hit(x, y, width, height, function()
+        ACT.open_editor()
+    end)
+end
+
+local function draw_footer(y, left_text, right_text)
+    local pad = W > H and 24 or 28
+    local default_left = footer_credit()
+    ctext(
+        pad,
+        y,
+        left_text or default_left,
+        14,
+        true,
+        C.muted,
+        0,
+        W * 0.56
+    )
+    ctext(
+        W - pad,
+        y,
+        right_text or status_text(),
+        14,
+        true,
+        C.muted,
+        2,
+        W * 0.38
+    )
+end
+
+local function current_parts()
+    return local_parts(current_local_epoch())
+end
+
+local function hourly_is_day(index)
+    if not S.weather then
+        return 1
+    end
+    local parts = local_parts(local_epoch(S.weather.hourly.time[index]))
+    if parts.hour >= 6 and parts.hour < 19 then
+        return 1
+    end
+    return 0
+end
+
+local function hero_today_range()
+    if not S.weather then
+        return "--", "--"
+    end
+    return fmt_temp(S.weather.daily.tmax[1]), fmt_temp(S.weather.daily.tmin[1])
+end
+
+local function current_wind_text()
+    if not S.weather then
+        return "--"
+    end
+    return wind_direction_text(S.weather.current.wind_dir)
+        .. " · " .. fmt_short_num(S.weather.current.wind, 1) .. " m/s"
+end
+
+local function draw_metric_card(x, y, width, height, label, value, unit, sub)
+    thin_card(x, y, width, height, 20, C.paper)
+    ctext(x + 16, y + 12, label, 16, true, C.muted, 0, width - 30)
+    local value_y = y + 44
+    ctext(x + 16, value_y, value, 42, true, C.ink, 0, width - 78)
+    if unit and unit ~= "" then
+        local value_width = text_w(value, 42, true)
+        ctext(x + 22 + value_width, value_y + 21, unit, 18, true, C.ink, 0, 60)
+    end
+    ctext(x + 16, y + height - 30, sub, 15, true, C.muted, 0, width - 30)
+end
+
+local function draw_hour_cell(x, y, width, height, index)
+    local time_text = format_hour_label(
+        S.weather.hourly.time[index], S.weather.utc_offset, index == 1
+    )
+    local kind = weather_kind(S.weather.hourly.code[index])
+    local day = hourly_is_day(index)
+    local icon_y = y + height * 0.34
+    ctext_center(x + width * 0.5, y + 5, time_text, 15, true, C.muted, width - 2)
+    draw_weather_icon(
+        kind,
+        x + width * 0.5,
+        icon_y,
+        math.min(20, height * 0.16),
+        C.ink,
+        C.paper,
+        day
+    )
+    ctext_center(
+        x + width * 0.5,
+        y + height - 52,
+        fmt_temp(S.weather.hourly.temp[index]),
+        26,
+        true,
+        C.ink,
+        width - 2
+    )
+    ctext_center(
+        x + width * 0.5,
+        y + height - 25,
+        fmt_percent(S.weather.hourly.prob[index]),
+        13,
+        true,
+        C.muted,
+        width - 2
+    )
+    if index > 1 then
+        cline(x, y + 10, x, y + height - 10, 1, C.rule)
+    end
+end
+
+local function draw_hourly_preview(x, y, width, height)
+    thin_card(x, y, width, height, 20, C.paper)
+    ctext(x + 16, y + 12, L("未来 6 小时", "Next 6 hours"), 22, true, C.ink, 0, width * 0.55)
+    ctext(
+        x + width - 16,
+        y + 16,
+        L("点按查看 24 小时", "Open 24-hour view"),
+        15,
+        true,
+        C.muted,
+        2,
+        width * 0.38
+    )
+    local cells_y = y + 46
+    local cells_h = height - 54
+    local cell_w = (width - 24) / 6
+    for index = 1, 6 do
+        draw_hour_cell(
+            x + 12 + (index - 1) * cell_w,
+            cells_y,
+            cell_w,
+            cells_h,
+            index
+        )
+    end
+    add_hit(x, y, width, height, function()
+        ACT.go_screen("hourly")
+    end)
+end
+
+local function draw_hero_portrait(x, y, width, height)
+    card(x, y, width, height, 28, C.paper, true)
+    cring(x, y, width, height, 28, 3, C.ink)
+    local current = S.weather.current
+    ctext(x + 24, y + 18, format_date_line(current.time, S.weather.utc_offset),
+        20, true, C.ink, 0, width * 0.58)
+    ctext(x + 20, y + 48, fmt_temp(current.temp), 154, true, C.ink, 0, width * 0.58)
+    ctext(x + 24, y + 224, weather_name(current.code), 34, true, C.ink, 0, width * 0.50)
+    local hi, low = hero_today_range()
+    ctext(
+        x + 24,
+        y + 272,
+        L("最高 ", "High ") .. hi .. L(" · 最低 ", " · Low ") .. low,
+        23,
+        true,
+        C.muted,
+        0,
+        width * 0.56
+    )
+    local icon_cx = x + width - 110
+    local icon_cy = y + 112
+    draw_weather_icon(
+        weather_kind(current.code),
+        icon_cx,
+        icon_cy,
+        62,
+        C.ink,
+        C.paper,
+        current.is_day >= 1 and 1 or 0
+    )
+    local pill_w, pill_h = 160, 44
+    local pill_x = x + width - pill_w - 24
+    local pill_y = y + 224
+    crrect(pill_x, pill_y, pill_w, pill_h, 22, C.surface)
+    cring(pill_x, pill_y, pill_w, pill_h, 22, 2, C.ink)
+    ctext_center(
+        pill_x + pill_w * 0.5,
+        pill_y + (pill_h - 20 * 1.15) * 0.5,
+        L("体感 ", "Feels ") .. fmt_temp(current.feels),
+        20,
+        true,
+        C.ink,
+        pill_w - 10
+    )
+end
+
+local function draw_home_metrics(x, y, width)
+    local gap = 12
+    local card_w = (width - gap) / 2
+    local card_h = 136
+    local current = S.weather.current
+    draw_metric_card(
+        x, y, card_w, card_h,
+        L("降水", "RAIN"),
+        fmt_int(weather_max_prob(24)),
+        "%",
+        L("未来 24 小时最高", "Highest in 24 hours")
+    )
+    draw_metric_card(
+        x + card_w + gap, y, card_w, card_h,
+        L("湿度", "HUMIDITY"),
+        fmt_int(current.humidity),
+        "%",
+        L("相对湿度", "Relative humidity")
+    )
+    draw_metric_card(
+        x, y + card_h + gap, card_w, card_h,
+        L("风", "WIND"),
+        fmt_short_num(current.wind, 1),
+        "m/s",
+        wind_direction_text(current.wind_dir) .. L(" · 10 米高处", " · at 10 m")
+    )
+    draw_metric_card(
+        x + card_w + gap, y + card_h + gap, card_w, card_h,
+        L("紫外线", "UV INDEX"),
+        fmt_short_num(S.weather.daily.uv[1], 1),
+        "UV",
+        L("今日最高", "Today's maximum")
+    )
+    return card_h * 2 + gap
+end
+
+local function draw_empty_content(x, y, width, height)
+    card(x, y, width, height, 28, C.paper, true)
+    cring(x, y, width, height, 28, 3, C.ink)
+    local landscape = W > H
+    local title = L("还没有天气数据", "No weather data yet")
+    local message = status_text()
+    if S.fetch_state == "idle" then
+        message = L("正在准备天气请求…", "Preparing weather request…")
+    end
+    ctext(x + 28, y + 28, title, landscape and 32 or 38, true, C.ink, 0, width - 56)
+    ctext(x + 28, y + 86, message, 23, true, C.muted, 0, width - 56)
+    ctext(
+        x + 28,
+        y + 128,
+        location_label() .. " · Open-Meteo.com",
+        19,
+        true,
+        C.muted,
+        0,
+        width - 56
+    )
+    if S.storage_warning then
+        ctext(
+            x + 28,
+            y + 162,
+            storage_note(),
+            18,
+            true,
+            C.muted,
+            0,
+            width - 56
+        )
+    end
+    local button_h = 72
+    local gap = 12
+    if landscape then
+        local button_w = math.min(260, (width - 56 - gap) / 2)
+        local by = y + height - button_h - 28
+        crrect(x + 28, by, button_w, button_h, 22, C.ink)
+        ctext_center(x + 28 + button_w * 0.5, by + 22,
+            L("重试刷新", "Retry"), 24, true, C.paper, button_w - 12)
+        add_hit(x + 28, by, button_w, button_h, function()
+            ACT.manual_refresh()
+        end)
+        thin_card(x + 28 + button_w + gap, by, button_w, button_h, 22, C.paper)
+        ctext_center(x + 28 + button_w + gap + button_w * 0.5, by + 22,
+            L("打开 Wi-Fi 设置", "Open Wi-Fi settings"), 22, true, C.ink, button_w - 12)
+        add_hit(x + 28 + button_w + gap, by, button_w, button_h, function()
+            ACT.open_wifi_settings()
+        end)
+    else
+        local by = y + height - button_h * 2 - gap - 24
+        crrect(x + 24, by, width - 48, button_h, 22, C.ink)
+        ctext_center(x + width * 0.5, by + 22,
+            L("重试刷新", "Retry"), 25, true, C.paper, width - 80)
+        add_hit(x + 24, by, width - 48, button_h, function()
+            ACT.manual_refresh()
+        end)
+        thin_card(x + 24, by + button_h + gap, width - 48, button_h, 22, C.paper)
+        ctext_center(x + width * 0.5, by + button_h + gap + 22,
+            L("打开 Wi-Fi 设置", "Open Wi-Fi settings"), 23, true, C.ink, width - 80)
+        add_hit(x + 24, by + button_h + gap, width - 48, button_h, function()
+            ACT.open_wifi_settings()
+        end)
+    end
+end
+
+local function draw_home_portrait()
+    local pad = 28
+    local width = W - pad * 2
+    local y = 24
+    draw_topbar_portrait(L("天气简报", "Weather Brief"), "WEATHER BRIEF", true)
+    y = y + 64 + 12
+    draw_location_row(pad, y, width, 48)
+    y = y + 48 + 12
+    draw_tabs(pad, y, width, 56, "home")
+    y = y + 56 + 12
+    if not S.weather then
+        local footer_y = H - 40
+        draw_empty_content(pad, y, width, math.max(220, footer_y - y - 12))
+        draw_footer(footer_y)
+        return
+    end
+    draw_hero_portrait(pad, y, width, 340)
+    y = y + 340 + 12
+    y = y + draw_home_metrics(pad, y, width) + 12
+    draw_hourly_preview(pad, y, width, 210)
+    draw_footer(math.max(y + 220, H - 38))
+end
+
+local function draw_home_landscape()
+    local pad = 24
+    local top = 18
+    draw_topbar_landscape(L("天气简报", "Weather Brief"), "WEATHER BRIEF", true)
+    local main_y = top + 56 + 14
+    local main_h = H - main_y - 18
+    local left_w = 360
+    local right_x = pad + left_w + 24
+    local right_w = W - pad - right_x
+    if not S.weather then
+        draw_tabs(right_x, main_y, right_w, 52, "home")
+        draw_empty_content(
+            right_x,
+            main_y + 64,
+            right_w,
+            main_h - 64
+        )
+        local hero_x = pad
+        local hero_y = main_y
+        local hero_h = main_h
+        card(hero_x, hero_y, left_w, hero_h, 28, C.paper, true)
+        cring(hero_x, hero_y, left_w, hero_h, 28, 3, C.ink)
+        ctext(hero_x + 24, hero_y + 28, location_label(), 22, true, C.ink, 0, left_w - 48)
+        ctext(hero_x + 24, hero_y + 88, L("输入坐标后", "After entering"), 30, true, C.muted, 0, left_w - 48)
+        ctext(hero_x + 24, hero_y + 128, L("这里会显示天气", "weather appears here"), 24, true, C.muted, 0, left_w - 48)
+        return
+    end
+    local hero_x, hero_y, hero_h = pad, main_y, main_h
+    card(hero_x, hero_y, left_w, hero_h, 28, C.paper, true)
+    cring(hero_x, hero_y, left_w, hero_h, 28, 3, C.ink)
+    local current = S.weather.current
+    ctext(hero_x + 24, hero_y + 22, format_date_line(current.time, S.weather.utc_offset),
+        20, true, C.ink, 0, left_w - 48)
+    draw_weather_icon(
+        weather_kind(current.code),
+        hero_x + left_w - 80,
+        hero_y + 100,
+        52,
+        C.ink,
+        C.paper,
+        current.is_day >= 1 and 1 or 0
+    )
+    ctext(hero_x + 18, hero_y + 158, fmt_temp(current.temp), 164, true, C.ink, 0, left_w - 34)
+    ctext(hero_x + 24, hero_y + 348, weather_name(current.code), 38, true, C.ink, 0, left_w - 48)
+    local hi, low = hero_today_range()
+    ctext(
+        hero_x + 24,
+        hero_y + 398,
+        L("最高 ", "High ") .. hi .. L(" · 最低 ", "Low ") .. low,
+        24,
+        true,
+        C.muted,
+        0,
+        left_w - 48
+    )
+    local feel_y = hero_y + hero_h - 108
+    crrect(hero_x + 24, feel_y, 156, 42, 21, C.surface)
+    cring(hero_x + 24, feel_y, 156, 42, 21, 2, C.ink)
+    ctext_center(hero_x + 102, feel_y + 10,
+        L("体感 ", "Feels ") .. fmt_temp(current.feels),
+        20, true, C.ink, 146)
+    ctext(hero_x + 24, hero_y + hero_h - 38,
+        "Open-Meteo.com", 13, true, C.muted, 0, left_w * 0.55)
+    ctext(hero_x + left_w - 24, hero_y + hero_h - 38,
+        status_text(), 13, true, C.muted, 2, left_w * 0.42)
+    local location_source = city_credit()
+    if location_source then
+        ctext(
+            hero_x + 24,
+            hero_y + hero_h - 20,
+            location_source,
+            11,
+            true,
+            C.muted,
+            0,
+            left_w - 48
+        )
+    end
+
+    draw_tabs(right_x, main_y, right_w, 52, "home")
+    local metrics_y = main_y + 64
+    local metrics_h = 132
+    local gap = 12
+    local card_w = (right_w - gap) / 2
+    draw_metric_card(
+        right_x, metrics_y, card_w, metrics_h,
+        L("降水", "RAIN"), fmt_int(weather_max_prob(24)), "%",
+        L("未来 24 小时最高", "24-hour maximum")
+    )
+    draw_metric_card(
+        right_x + card_w + gap, metrics_y, card_w, metrics_h,
+        L("湿度", "HUMIDITY"), fmt_int(current.humidity), "%",
+        L("相对湿度", "Relative humidity")
+    )
+    draw_metric_card(
+        right_x, metrics_y + metrics_h + gap, card_w, metrics_h,
+        L("风", "WIND"), fmt_short_num(current.wind, 1), "m/s",
+        wind_direction_text(current.wind_dir) .. L(" · 10 米高处", " · at 10 m")
+    )
+    draw_metric_card(
+        right_x + card_w + gap, metrics_y + metrics_h + gap, card_w, metrics_h,
+        L("紫外线", "UV INDEX"), fmt_short_num(S.weather.daily.uv[1], 1), "UV",
+        L("今日最高", "Today's maximum")
+    )
+    local hourly_y = metrics_y + metrics_h * 2 + gap + 12
+    local available = main_y + main_h - hourly_y
+    draw_hourly_preview(
+        right_x,
+        hourly_y,
+        right_w,
+        clamp(available - 8, 150, 186)
+    )
+end
+
+local function draw_home()
+    if W > H then
+        draw_home_landscape()
+    else
+        draw_home_portrait()
+    end
+end
+
+local function parse_coord_text(value, latitude)
+    local source = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if source == "" then
+        return nil, L("请输入数值", "Enter a value")
+    end
+    local sign = ""
+    local first = source:sub(1, 1)
+    if first == "-" or first == "+" then
+        sign = first == "-" and "-" or ""
+        source = source:sub(2)
+    end
+    if source == "" then
+        return nil, L("请输入数值", "Enter a value")
+    end
+    local digits_ok = source:match("^%d+$")
+        or source:match("^%d+%.%d+$")
+        or source:match("^%d+%.$")
+        or source:match("^%.%d+$")
+    if not digits_ok then
+        return nil, L("只能输入数字、小数点和负号", "Use digits, dot and minus")
+    end
+    local numeric = tonumber(sign .. source)
+    if not finite(numeric) then
+        return nil, L("数值无效", "Invalid number")
+    end
+    local limit = latitude and 90 or 180
+    if numeric < -limit or numeric > limit then
+        return nil, L(
+            latitude and "纬度范围是 -90 到 90" or "经度范围是 -180 到 180",
+            latitude and "Latitude must be -90 to 90" or "Longitude must be -180 to 180"
+        )
+    end
+    return numeric, nil
+end
+
+local function editor_values()
+    local lat, lat_error = parse_coord_text(S.editor.lat, true)
+    local lon, lon_error = parse_coord_text(S.editor.lon, false)
+    if lat_error then
+        return nil, nil, lat_error
+    elseif lon_error then
+        return nil, nil, lon_error
+    end
+    return lat, lon, nil
+end
+
+local function editor_preview()
+    local lat, lon = editor_values()
+    if lat == nil or lon == nil then
+        return L("输入有效的纬度与经度", "Enter a valid latitude and longitude")
+    end
+    return format_coord(lat, true) .. " · " .. format_coord(lon, false)
+end
+
+local function draw_coord_field(x, y, width, height, field, label, value, hint, active)
+    if active then
+        crrect(x, y, width, height, 16, C.ink)
+    else
+        crrect(x, y, width, height, 16, C.paper)
+        cring(x, y, width, height, 16, 2, C.ink)
+    end
+    local fg = active and C.paper or C.ink
+    local muted = active and C.rule or C.muted
+    ctext(x + 14, y + 10, label, 16, true, muted, 0, width - 28)
+    ctext(x + 14, y + 34, value ~= "" and value or "--", 44, true, fg, 0, width - 28)
+    ctext(x + 14, y + height - 27, hint, 16, true, muted, 0, width - 28)
+    add_hit(x, y, width, height, function()
+        ACT.editor_field(field)
+    end)
+end
+
+local function draw_editor_result(x, y, width, height)
+    thin_card(x, y, width, height, 20, C.surface)
+    ctext(x + 16, y + 10, L("格式检查", "CHECK"), 14, true, C.muted, 0, width - 32)
+    if S.editor.error then
+        ctext(x + 16, y + 34, S.editor.error, 22, true, C.ink, 0, width - 140)
+        ctext(x + width - 16, y + 38, L("需要修改", "Fix input"), 20, true, C.ink, 2, 112)
+    else
+        ctext(x + 16, y + 34, editor_preview(), 22, true, C.ink, 0, width - 140)
+        ctext(x + width - 16, y + 38, L("可以获取", "Ready"), 20, true, C.ink, 2, 112)
+    end
+    if S.storage_warning then
+        ctext(x + 16, y + height - 28, storage_note(), 14, true, C.muted, 0, width - 32)
+    end
+end
+
+local function draw_keypad_key(x, y, width, height, label, word, dark, fn)
+    if dark then
+        crrect(x + 4, y + 4, width, height, 18, C.rule)
+        crrect(x, y, width, height, 18, C.ink)
+        ctext_center(x + width * 0.5, y + (height - 24 * 1.15) * 0.5,
+            label, 24, true, C.paper, width - 12)
+    else
+        crrect(x + 4, y + 4, width, height, 18, C.surface)
+        crrect(x, y, width, height, 18, C.paper)
+        cring(x, y, width, height, 18, 2, C.ink)
+        local size = word and 24 or 50
+        ctext_center(x + width * 0.5, y + (height - size * 1.15) * 0.5,
+            label, size, true, C.ink, width - 12)
+    end
+    add_hit(x, y, width, height, fn)
+end
+
+local function draw_keypad_panel(x, y, width, height)
+    thin_card(x, y, width, height, 20, C.paper)
+    local padding = 18
+    local gap = 12
+    local key_w = (width - padding * 2 - gap * 3) / 4
+    local key_h = (height - padding * 2 - gap * 3) / 4
+    local rows = {
+        {"1", "2", "3", L("退格", "Del")},
+        {"4", "5", "6", "-"},
+        {"7", "8", "9", "."},
+    }
+    for row_index, row in ipairs(rows) do
+        for column = 1, 4 do
+            local label = row[column]
+            local key_x = x + padding + (column - 1) * (key_w + gap)
+            local key_y = y + padding + (row_index - 1) * (key_h + gap)
+            local word = label == L("退格", "Del") or label == "-" or label == "."
+            draw_keypad_key(
+                key_x, key_y, key_w, key_h, label, word,
+                label == L("退格", "Del"),
+                function()
+                    ACT.editor_key(label)
+                end
+            )
+        end
+    end
+    local row_y = y + padding + 3 * (key_h + gap)
+    draw_keypad_key(
+        x + padding,
+        row_y,
+        key_w,
+        key_h,
+        L("清空", "Clear"),
+        true,
+        false,
+        function()
+            ACT.editor_key("clear")
+        end
+    )
+    draw_keypad_key(
+        x + padding + key_w + gap,
+        row_y,
+        key_w,
+        key_h,
+        "0",
+        false,
+        false,
+        function()
+            ACT.editor_key("0")
+        end
+    )
+    local next_x = x + padding + 2 * (key_w + gap)
+    local next_w = key_w * 2 + gap
+    draw_keypad_key(
+        next_x,
+        row_y,
+        next_w,
+        key_h,
+        S.editor.active == "lat" and L("下一项 →", "Next →") or L("回到纬度", "Latitude"),
+        true,
+        true,
+        function()
+            ACT.editor_key("next")
+        end
+    )
+end
+
+local function draw_action_button(x, y, width, height, label, dark, fn)
+    if dark then
+        crrect(x + 5, y + 5, width, height, 20, C.rule)
+        crrect(x, y, width, height, 20, C.ink)
+        ctext_center(
+            x + width * 0.5,
+            y + (height - 22 * 1.15) * 0.5,
+            label,
+            22,
+            true,
+            C.paper,
+            width - 16
+        )
+    else
+        thin_card(x, y, width, height, 20, C.paper)
+        ctext_center(
+            x + width * 0.5,
+            y + (height - 22 * 1.15) * 0.5,
+            label,
+            22,
+            true,
+            C.ink,
+            width - 16
+        )
+    end
+    add_hit(x, y, width, height, fn)
+end
+
+local function draw_editor_portrait()
+    local pad = 28
+    local width = W - pad * 2
+    local y = 24
+    ctext(pad, y, L("输入坐标", "Enter coordinates"), 36, true, C.ink, 0, width * 0.55)
+    ctext(W - pad, y + 14, L("WGS84 · 南纬 / 西经用负号", "WGS84 · use minus for S/W"),
+        17, true, C.muted, 2, width * 0.42)
+    cline(pad, y + 56, W - pad, y + 56, 1, C.rule)
+    y = y + 70
+    draw_action_button(
+        pad,
+        y,
+        width,
+        56,
+        L("按城市名搜索", "Search by city"),
+        false,
+        function()
+            ACT.open_city_search()
+        end
+    )
+    y = y + 56 + 12
+
+    thin_card(pad, y, width, 190, 20, C.paper)
+    local field_w = (width - 36) / 2
+    draw_coord_field(
+        pad + 14, y + 14, field_w, 122, "lat",
+        L("纬度 LAT", "LATITUDE"), S.editor.lat, "-90 … 90",
+        S.editor.active == "lat"
+    )
+    draw_coord_field(
+        pad + 22 + field_w, y + 14, field_w, 122, "lon",
+        L("经度 LON", "LONGITUDE"), S.editor.lon, "-180 … 180",
+        S.editor.active == "lon"
+    )
+    ctext(pad + 16, y + 152, L("保存后显示为", "Formatted as"), 17, true, C.muted, 0, field_w)
+    ctext(W - pad - 16, y + 148, editor_preview(), 20, true, C.ink, 2, width - field_w - 40)
+    y = y + 190 + 12
+
+    draw_keypad_panel(pad, y, width, 500)
+    y = y + 500 + 12
+    draw_editor_result(pad, y, width, 108)
+    y = y + 108 + 12
+
+    crrect(pad + 6, y + 6, width, 80, 24, C.rule)
+    crrect(pad, y, width, 80, 24, C.ink)
+    ctext_center(pad + width * 0.5, y + 24,
+        L("保存并更新天气", "Save and update weather"), 28, true, C.paper, width - 30)
+    add_hit(pad, y, width, 80, function()
+        ACT.editor_save()
+    end)
+    ctext(pad, H - 38, L("坐标只保存在本机", "Coordinates stay on this device"),
+        14, true, C.muted, 0, width * 0.55)
+    ctext(W - pad, H - 38, "Open-Meteo.com", 14, true, C.muted, 2, width * 0.40)
+end
+
+local function draw_editor_landscape()
+    local pad = 24
+    local y = 18
+    ctext(pad, y, L("输入坐标", "Enter coordinates"), 36, true, C.ink, 0, 310)
+    draw_action_button(
+        W - pad - 230,
+        y + 2,
+        230,
+        48,
+        L("按城市名搜索", "Search by city"),
+        false,
+        function()
+            ACT.open_city_search()
+        end
+    )
+    local content_y = y + 64
+    local left_w = 420
+    local right_x = pad + left_w + 24
+    local right_w = W - right_x - pad
+
+    thin_card(pad, content_y, left_w, 190, 20, C.paper)
+    local field_w = (left_w - 36) / 2
+    draw_coord_field(
+        pad + 12, content_y + 12, field_w, 122, "lat",
+        L("纬度 LAT", "LATITUDE"), S.editor.lat, "-90 … 90",
+        S.editor.active == "lat"
+    )
+    draw_coord_field(
+        pad + 24 + field_w, content_y + 12, field_w, 122, "lon",
+        L("经度 LON", "LONGITUDE"), S.editor.lon, "-180 … 180",
+        S.editor.active == "lon"
+    )
+    ctext(pad + 14, content_y + 152, L("保存后显示为", "Formatted as"), 15, true, C.muted, 0, 120)
+    ctext(pad + left_w - 14, content_y + 148, editor_preview(), 19, true, C.ink, 2, left_w - 180)
+
+    local result_y = content_y + 204
+    draw_editor_result(pad, result_y, left_w, 96)
+    local button_y = result_y + 112
+    crrect(pad + 6, button_y + 6, left_w, 76, 24, C.rule)
+    crrect(pad, button_y, left_w, 76, 24, C.ink)
+    ctext_center(pad + left_w * 0.5, button_y + 22,
+        L("保存并更新天气", "Save and update weather"), 27, true, C.paper, left_w - 28)
+    add_hit(pad, button_y, left_w, 76, function()
+        ACT.editor_save()
+    end)
+    ctext(
+        pad,
+        math.min(button_y + 104, H - 38),
+        L("坐标只保存在本机 · Open-Meteo.com", "Coordinates stay on this device · Open-Meteo.com"),
+        14,
+        true,
+        C.muted,
+        0,
+        left_w
+    )
+    draw_keypad_panel(right_x, content_y, right_w, H - content_y - 44)
+end
+
+local function draw_editor()
+    if W > H then
+        draw_editor_landscape()
+    else
+        draw_editor_portrait()
+    end
+end
+
+local function draw_search_message(x, y, width, height, title, message, primary_label, secondary_label)
+    card(x, y, width, height, 26, C.paper, true)
+    cring(x, y, width, height, 26, 3, C.ink)
+    ctext(x + 26, y + 26, title, 32, true, C.ink, 0, width - 52)
+    ctext(x + 26, y + 76, message, 21, true, C.muted, 0, width - 52)
+    local button_h = 68
+    local button_w = math.min(W > H and 280 or (width - 48), width - 48)
+    local bx = x + (width - button_w) * 0.5
+    local by = y + height - button_h - 24
+    draw_action_button(
+        bx,
+        by,
+        button_w,
+        button_h,
+        primary_label,
+        true,
+        function()
+            ACT.search_retry()
+        end
+    )
+end
+
+local function draw_search()
+    local landscape = W > H
+    local pad = landscape and 24 or 28
+    local top = landscape and 18 or 24
+    local width = W - pad * 2
+    ctext(pad, top + 2, L("搜索城市", "Search city"), landscape and 32 or 34,
+        true, C.ink, 0, width - 220)
+    local button_w = landscape and 190 or 190
+    draw_action_button(
+        W - pad - button_w,
+        top,
+        button_w,
+        landscape and 48 or 52,
+        L("改用经纬度", "Use coordinates"),
+        false,
+        function()
+            ACT.search_cancel()
+        end
+    )
+    local content_y = top + (landscape and 62 or 68)
+    ctext(
+        pad,
+        content_y,
+        L("搜索：", "Search: ") .. (S.search.query ~= "" and S.search.query or ""),
+        25,
+        true,
+        C.ink,
+        0,
+        width * 0.66
+    )
+    ctext(
+        W - pad,
+        content_y + 5,
+        "Open-Meteo Geocoding",
+        15,
+        true,
+        C.muted,
+        2,
+        width * 0.30
+    )
+    local list_y = content_y + 44
+    local footer_y = H - (landscape and 30 or 38)
+    local list_bottom = footer_y - (landscape and 18 or 22)
+    local state = S.search.state
+    if state == "results" then
+        local results = S.search.results
+        local count = #results
+        local gap = landscape and 8 or 10
+        local available = list_bottom - list_y
+        local row_h = clamp(
+            math.floor((available - gap * (count - 1)) / math.max(1, count)),
+            92,
+            118
+        )
+        for index, item in ipairs(results) do
+            local y = list_y + (index - 1) * (row_h + gap)
+            thin_card(pad, y, width, row_h, 20, C.paper)
+            ctext(pad + 18, y + 10, item.name, 29, true, C.ink, 0, width * 0.54)
+            if item.subtitle ~= "" then
+                ctext(pad + 18, y + 46, item.subtitle, 17, true, C.muted, 0, width * 0.58)
+            end
+            ctext(
+                pad + 18,
+                y + row_h - 27,
+                format_coord(item.lat, true) .. " · " .. format_coord(item.lon, false),
+                16,
+                true,
+                C.muted,
+                0,
+                width * 0.62
+            )
+            ctext(W - pad - 20, y + (row_h - 32 * 1.15) * 0.5,
+                "›", 32, true, C.ink, 2, 40)
+            add_hit(pad, y, width, row_h, function()
+                ACT.search_result(index)
+            end)
+        end
+    elseif state == "loading" then
+        draw_search_message(
+            pad,
+            list_y,
+            width,
+            math.min(280, list_bottom - list_y),
+            L("正在搜索城市…", "Searching cities…"),
+            L("正在向 Open-Meteo 地理编码服务查询“", "Querying Open-Meteo Geocoding for ") 
+                .. S.search.query .. L("”", ""),
+            L("重试", "Retry"),
+            L("改用经纬度", "Use coordinates")
+        )
+    elseif state == "empty" then
+        draw_search_message(
+            pad,
+            list_y,
+            width,
+            math.min(300, list_bottom - list_y),
+            L("没有找到城市", "No city found"),
+            L("尝试输入更完整的城市名，或改用经纬度。", "Try a fuller city name or use coordinates."),
+            L("重新输入", "Search again"),
+            L("改用经纬度", "Use coordinates")
+        )
+    else
+        local message = S.search.error
+            or L("城市搜索暂时不可用。", "City search is unavailable.")
+        draw_search_message(
+            pad,
+            list_y,
+            width,
+            math.min(300, list_bottom - list_y),
+            L("无法搜索城市", "City search failed"),
+            message,
+            S.search.query ~= "" and L("重试", "Retry") or L("重新输入", "Search again"),
+            L("改用经纬度", "Use coordinates")
+        )
+    end
+    ctext(
+        pad,
+        footer_y,
+        L(
+            "结果来自 Open-Meteo Geocoding · 选择后保存坐标并获取天气",
+            "Results from Open-Meteo Geocoding · select to save coordinates and load weather"
+        ),
+        14,
+        true,
+        C.muted,
+        0,
+        width
+    )
+end
+
+local function hour_per_page()
+    return W > H and 8 or 6
+end
+
+local function hour_page_count()
+    local per = hour_per_page()
+    return math.floor((24 + per - 1) / per)
+end
+
+local function hour_page_first(page)
+    return page * hour_per_page() + 1
+end
+
+local function draw_pager(x, y, width, label, callback)
+    local button = 44
+    local gap = 6
+    thin_card(x, y, button, button, 15, C.paper)
+    ctext_center(x + button * 0.5, y + 9, "‹", 28, true, C.ink, button - 6)
+    add_hit(x, y, button, button, function()
+        callback(-1)
+    end)
+    local label_w = width - (button + gap) * 2
+    ctext_center(x + button + gap + label_w * 0.5, y + 11,
+        label, 18, true, C.ink, label_w - 8)
+    local rx = x + button + gap + label_w + gap
+    thin_card(rx, y, button, button, 15, C.paper)
+    ctext_center(rx + button * 0.5, y + 9, "›", 28, true, C.ink, button - 6)
+    add_hit(rx, y, button, button, function()
+        callback(1)
+    end)
+end
+
+local function draw_hour_heading(x, y, width, height)
+    ctext(x, y + 4, L("现在起 24 小时", "Next 24 hours"), 34, true, C.ink, 0, width - 250)
+    local pager_w = 226
+    local per = hour_per_page()
+    local page = clamp(S.hour_page, 0, hour_page_count() - 1)
+    local first = page * per + 1
+    local last = math.min(24, first + per - 1)
+    local label = string.format(
+        "%d / %d · %s",
+        page + 1,
+        hour_page_count(),
+        L(
+            string.format("%02d–%02d时", local_parts(local_epoch(S.weather.hourly.time[first])).hour,
+                local_parts(local_epoch(S.weather.hourly.time[last])).hour),
+            string.format("%02d–%02d", local_parts(local_epoch(S.weather.hourly.time[first])).hour,
+                local_parts(local_epoch(S.weather.hourly.time[last])).hour)
+        )
+    )
+    draw_pager(x + width - pager_w, y, pager_w, label, function(delta)
+        ACT.hour_page(delta)
+    end)
+end
+
+local function draw_hour_chart_card(x, y, width, height, show_tip)
+    thin_card(x, y, width, height, 20, C.paper)
+    ctext(x + 16, y + 12, L("气温与降水概率", "Temperature and rain chance"),
+        22, true, C.ink, 0, width * 0.58)
+    ctext(x + width - 16, y + 16, L("点按时段", "Tap an hour"),
+        15, true, C.muted, 2, width * 0.32)
+    local per = hour_per_page()
+    local first = clamp(hour_page_first(S.hour_page), 1, 24)
+    local count = math.min(per, 25 - first)
+    local plot_x = x + 54
+    local plot_w = width - 76
+    local plot_y = y + 60
+    local plot_h = 206
+    local temp_top = plot_y + 18
+    local temp_bottom = plot_y + plot_h - 58
+    local temp_min, temp_max = math.huge, -math.huge
+    for index = first, first + count - 1 do
+        local value = S.weather.hourly.temp[index]
+        if value < temp_min then temp_min = value end
+        if value > temp_max then temp_max = value end
+    end
+    if temp_max - temp_min < 4 then
+        local middle = (temp_min + temp_max) * 0.5
+        temp_min = middle - 2
+        temp_max = middle + 2
+    else
+        local padding = (temp_max - temp_min) * 0.12
+        temp_min = temp_min - padding
+        temp_max = temp_max + padding
+    end
+    local function temp_y(value)
+        local ratio = (temp_max - value) / (temp_max - temp_min)
+        return temp_top + ratio * (temp_bottom - temp_top)
+    end
+    for line = 0, 2 do
+        local ly = temp_top + (temp_bottom - temp_top) * line / 2
+        cline(plot_x, ly, plot_x + plot_w, ly, 1, C.rule)
+        local label_value = temp_max - (temp_max - temp_min) * line / 2
+        ctext(x + 12, ly - 9, fmt_temp(label_value), 14, true, C.muted, 0, 36)
+    end
+    local step = plot_w / count
+    local previous_x, previous_y = nil, nil
+    local points = {}
+    for offset = 0, count - 1 do
+        local index = first + offset
+        local point_x = plot_x + (offset + 0.5) * step
+        local point_y = temp_y(S.weather.hourly.temp[index])
+        points[index] = {x = point_x, y = point_y}
+        if previous_x then
+            cline(previous_x, previous_y, point_x, point_y, 4, C.ink)
+        end
+        previous_x, previous_y = point_x, point_y
+    end
+    local max_pop = math.max(1, page_max_prob(first, first + count - 1))
+    local baseline = plot_y + plot_h
+    for offset = 0, count - 1 do
+        local index = first + offset
+        local point = points[index]
+        local selected = index == S.hour_selected
+        if selected then
+            ccircle(point.x, point.y, 8, C.ink)
+        else
+            ccircle(point.x, point.y, 6, C.ink)
+            ccircle(point.x, point.y, 3, C.paper)
+        end
+        local label_y = math.max(plot_y, point.y - 28)
+        ctext_center(point.x, label_y, fmt_temp(S.weather.hourly.temp[index]),
+            17, true, C.ink, math.max(44, step - 4))
+        local bar_h = 6 + 36 * clamp((S.weather.hourly.prob[index] or 0) / max_pop, 0, 1)
+        local bar_w = math.min(22, step * 0.30)
+        crrect(
+            point.x - bar_w * 0.5,
+            baseline - bar_h,
+            bar_w,
+            bar_h,
+            math.min(7, bar_w * 0.35),
+            selected and C.ink or C.rule
+        )
+    end
+    local cells_y = y + 280
+    local cells_h = height - 280 - (show_tip and 42 or 14)
+    local cell_w = (width - 24) / count
+    for offset = 0, count - 1 do
+        local index = first + offset
+        local cell_x = x + 12 + offset * cell_w
+        local selected = index == S.hour_selected
+        if selected then
+            crrect(cell_x + 2, cells_y, cell_w - 4, cells_h, 13, C.ink)
+        end
+        local cell_fg = selected and C.paper or C.ink
+        local cell_muted = selected and C.rule or C.muted
+        local cell_bg = selected and C.ink or C.paper
+        local kind = weather_kind(S.weather.hourly.code[index])
+        ctext_center(cell_x + cell_w * 0.5, cells_y + 6,
+            format_hour_label(S.weather.hourly.time[index], S.weather.utc_offset, index == 1),
+            14, true, cell_muted, cell_w - 4)
+        draw_weather_icon(
+            kind,
+            cell_x + cell_w * 0.5,
+            cells_y + cells_h * 0.43,
+            math.min(20, cell_w * 0.22),
+            cell_fg,
+            cell_bg,
+            hourly_is_day(index)
+        )
+        ctext_center(
+            cell_x + cell_w * 0.5,
+            cells_y + cells_h - 47,
+            fmt_temp(S.weather.hourly.temp[index]),
+            25,
+            true,
+            cell_fg,
+            cell_w - 2
+        )
+        ctext_center(
+            cell_x + cell_w * 0.5,
+            cells_y + cells_h - 22,
+            fmt_percent(S.weather.hourly.prob[index]),
+            13,
+            true,
+            cell_muted,
+            cell_w - 2
+        )
+        add_hit(cell_x, cells_y, cell_w, cells_h, function()
+            ACT.hour_select(index)
+        end)
+    end
+    if show_tip then
+        local tip = L("本页最高降水概率 ", "Page peak rain chance ")
+            .. fmt_percent(page_max_prob(first, first + count - 1))
+        ctext(x + 16, y + height - 30, tip, 16, true, C.muted, 0, width - 32)
+    end
+end
+
+local function hour_detail_metrics(index)
+    return {
+        {
+            label = L("降水", "RAIN"),
+            value = fmt_percent(S.weather.hourly.prob[index]),
+            sub = L("未来 1 小时", "next hour"),
+        },
+        {
+            label = L("风", "WIND"),
+            value = fmt_short_num(S.weather.hourly.wind[index], 1),
+            sub = "m/s",
+        },
+        {
+            label = L("云量", "CLOUD"),
+            value = fmt_percent(S.weather.hourly.cloud[index]),
+            sub = L("总云量", "total cover"),
+        },
+    }
+end
+
+local function draw_hour_detail_card(x, y, width, height, vertical)
+    local index = clamp(S.hour_selected, 1, 24)
+    local metrics = hour_detail_metrics(index)
+    card(x, y, width, height, 24, C.paper, true)
+    cring(x, y, width, height, 24, 3, C.ink)
+    local time_text = format_hour_label(
+        S.weather.hourly.time[index], S.weather.utc_offset, index == 1
+    )
+    local condition = weather_name(S.weather.hourly.code[index])
+    local feels = L("体感 ", "Feels ") .. fmt_temp(S.weather.hourly.feels[index])
+    if vertical then
+        ctext(x + 22, y + 18, time_text, 58, true, C.ink, 0, width - 44)
+        ctext(x + 22, y + 88, condition, 30, true, C.ink, 0, width - 44)
+        ctext(x + 22, y + 126, feels, 19, true, C.muted, 0, width - 44)
+        for metric_index, item in ipairs(metrics) do
+            local row_y = y + 166 + (metric_index - 1) * 88
+            cline(x + 22, row_y - 8, x + width - 22, row_y - 8, 1, C.rule)
+            ctext(x + 22, row_y + 12, item.label, 15, true, C.muted, 0, width * 0.5)
+            ctext(x + width - 22, row_y + 2, item.value, 34, true, C.ink, 2, width * 0.46)
+            ctext(x + width - 22, row_y + 45, item.sub, 14, true, C.muted, 2, width * 0.46)
+        end
+    else
+        local left_w = width * 0.36
+        ctext(x + 22, y + 18, time_text, 66, true, C.ink, 0, left_w - 30)
+        ctext(x + 22, y + 92, condition, 28, true, C.ink, 0, left_w - 30)
+        ctext(x + 22, y + 130, feels, 18, true, C.muted, 0, left_w - 30)
+        local grid_x = x + left_w
+        local grid_w = width - left_w - 18
+        local cell_w = grid_w / 3
+        for metric_index, item in ipairs(metrics) do
+            local cell_x = grid_x + (metric_index - 1) * cell_w
+            if metric_index > 1 then
+                cline(cell_x, y + 28, cell_x, y + height - 28, 1, C.rule)
+            end
+            ctext_center(cell_x + cell_w * 0.5, y + 36, item.label,
+                15, true, C.muted, cell_w - 8)
+            ctext_center(cell_x + cell_w * 0.5, y + 72, item.value,
+                38, true, C.ink, cell_w - 8)
+            ctext_center(cell_x + cell_w * 0.5, y + 126, item.sub,
+                14, true, C.muted, cell_w - 8)
+        end
+    end
+end
+
+local function draw_hourly_portrait()
+    local pad = 28
+    local width = W - pad * 2
+    local y = 24
+    draw_topbar_portrait(L("逐时预报", "Hourly forecast"), "24 HOURS", true)
+    y = y + 64 + 12
+    draw_tabs(pad, y, width, 56, "hourly")
+    y = y + 56 + 12
+    if not S.weather then
+        local footer_y = H - 40
+        draw_empty_content(pad, y, width, math.max(260, footer_y - y - 12))
+        draw_footer(footer_y)
+        return
+    end
+    draw_hour_heading(pad, y, width, 48)
+    y = y + 52
+    draw_hour_chart_card(pad, y, width, 430, false)
+    y = y + 430 + 12
+    draw_hour_detail_card(pad, y, width, 200, false)
+    y = y + 200 + 12
+    local first = clamp(hour_page_first(S.hour_page), 1, 24)
+    local count = math.min(hour_per_page(), 25 - first)
+    local best_index, best_value = first, -1
+    for index = first, first + count - 1 do
+        local value = S.weather.hourly.prob[index] or 0
+        if value > best_value then
+            best_index, best_value = index, value
+        end
+    end
+    thin_card(pad, y, width, 88, 20, C.surface)
+    ccircle(pad + 36, y + 44, 21, C.paper)
+    cring(pad + 36, y + 44, 42, 42, 21, 2, C.ink)
+    ctext_center(pad + 36, y + 31, "i", 26, true, C.ink, 34)
+    ctext(pad + 74, y + 16,
+        L("本页降水概率最高：", "Page high: ") .. format_hour_label(
+            S.weather.hourly.time[best_index], S.weather.utc_offset, false
+        ) .. " · " .. fmt_percent(best_value),
+        21, true, C.ink, 0, width - 96)
+    ctext(pad + 74, y + 50,
+        L("翻页按钮每页跨 6 小时；点时段列查看详情。", "Each page covers 6 hours; tap an hour for details."),
+        16, true, C.muted, 0, width - 96)
+    draw_footer(H - 38)
+end
+
+local function draw_hourly_landscape()
+    local pad = 24
+    draw_topbar_landscape(L("逐时预报", "Hourly forecast"), "24 HOURS", true)
+    local y = 82
+    draw_tabs(pad, y, W - pad * 2, 52, "hourly")
+    y = y + 64
+    if not S.weather then
+        draw_empty_content(pad, y, W - pad * 2, H - y - 40)
+        return
+    end
+    draw_hour_heading(pad, y, W - pad * 2, 42)
+    local content_y = y + 50
+    local content_h = H - content_y - 40
+    local detail_w = 360
+    local chart_w = W - pad * 2 - detail_w - 18
+    draw_hour_chart_card(pad, content_y, chart_w, content_h, true)
+    draw_hour_detail_card(
+        pad + chart_w + 18,
+        content_y,
+        detail_w,
+        content_h,
+        true
+    )
+    draw_footer(H - 28)
+end
+
+local function draw_hourly()
+    if W > H then
+        draw_hourly_landscape()
+    else
+        draw_hourly_portrait()
+    end
+end
+
+local function week_temperature_range()
+    local low, high = math.huge, -math.huge
+    if not S.weather then
+        return 0, 1
+    end
+    for index = 1, 7 do
+        low = math.min(low, S.weather.daily.tmin[index])
+        high = math.max(high, S.weather.daily.tmax[index])
+    end
+    if high - low < 1 then
+        high = low + 1
+    end
+    return low, high
+end
+
+local function draw_day_row(x, y, width, height, index, low, high)
+    local selected = index == S.day_selected
+    local fill = selected and C.ink or C.paper
+    local fg = selected and C.paper or C.ink
+    local muted = selected and C.rule or C.muted
+    crrect(x, y, width, height, 16, fill)
+    if not selected then
+        cring(x, y, width, height, 16, 2, C.ink)
+    else
+        crrect(x + 4, y + 4, width, height, 16, C.rule)
+        crrect(x, y, width, height, 16, C.ink)
+    end
+    local day_w = width * 0.18
+    local day_name = format_day_short(
+        S.weather.daily.time[index], S.weather.utc_offset, index
+    )
+    local parts = local_parts(local_epoch(S.weather.daily.time[index]))
+    ctext(x + 12, y + 10, day_name, 19, true, fg, 0, day_w - 14)
+    ctext(
+        x + 12,
+        y + 35,
+        string.format("%02d/%02d", parts.month, parts.day),
+        13,
+        true,
+        muted,
+        0,
+        day_w - 14
+    )
+    local icon_cx = x + width * 0.25
+    draw_weather_icon(
+        weather_kind(S.weather.daily.code[index]),
+        icon_cx,
+        y + height * 0.5,
+        math.min(20, height * 0.27),
+        fg,
+        fill,
+        1
+    )
+    ctext(
+        x + width * 0.31,
+        y + (height - 18 * 1.15) * 0.5,
+        weather_name(S.weather.daily.code[index]),
+        18,
+        true,
+        fg,
+        0,
+        width * 0.23
+    )
+    ctext(
+        x + width * 0.55,
+        y + (height - 15 * 1.15) * 0.5,
+        L("降水 ", "Rain ") .. fmt_percent(S.weather.daily.prob[index]),
+        15,
+        true,
+        muted,
+        0,
+        width * 0.11
+    )
+    local track_x = x + width * 0.66
+    local track_w = width * 0.10
+    local track_y = y + height * 0.5
+    cline(track_x, track_y, track_x + track_w, track_y, 4, muted)
+    local span = math.max(0.001, high - low)
+    local left = clamp((S.weather.daily.tmin[index] - low) / span, 0, 1)
+    local right = clamp((S.weather.daily.tmax[index] - low) / span, 0, 1)
+    local fill_x = track_x + left * track_w
+    local fill_w = math.max(10, (right - left) * track_w)
+    crrect(fill_x, track_y - 5, math.min(fill_w, track_x + track_w - fill_x), 10, 5, fg)
+    ctext(
+        x + width - 14,
+        y + (height - 25 * 1.15) * 0.5,
+        fmt_temp(S.weather.daily.tmax[index]),
+        25,
+        true,
+        fg,
+        2,
+        58
+    )
+    ctext(
+        x + width - 76,
+        y + (height - 22 * 1.15) * 0.5,
+        fmt_temp(S.weather.daily.tmin[index]),
+        22,
+        true,
+        muted,
+        2,
+        58
+    )
+    add_hit(x, y, width, height, function()
+        ACT.day_select(index)
+    end)
+end
+
+local function day_detail_title(index)
+    local parts = local_parts(local_epoch(S.weather.daily.time[index]))
+    local short = format_day_short(
+        S.weather.daily.time[index], S.weather.utc_offset, index
+    )
+    if is_zh then
+        return short .. " · " .. string.format("%d月%d日", parts.month, parts.day)
+    end
+    return short .. " · " .. string.format("%s %d", MONTHS_EN[parts.month] or "?", parts.day)
+end
+
+local function draw_day_detail_card(x, y, width, height)
+    local index = clamp(S.day_selected, 1, 7)
+    local vertical = width < 430
+    card(x, y, width, height, 24, C.paper, true)
+    cring(x, y, width, height, 24, 3, C.ink)
+    ctext(x + 20, y + 14, day_detail_title(index), 29, true, C.ink, 0, width - 120)
+    ctext(
+        x + 20,
+        y + 50,
+        L("数据更新时间 ", "Updated ") .. updated_hm(),
+        15,
+        true,
+        C.muted,
+        0,
+        width - 120
+    )
+    draw_weather_icon(
+        weather_kind(S.weather.daily.code[index]),
+        x + width - 64,
+        y + 58,
+        36,
+        C.ink,
+        C.paper,
+        1
+    )
+    ctext(
+        x + 20,
+        y + 78,
+        fmt_temp(S.weather.daily.tmax[index]),
+        58,
+        true,
+        C.ink,
+        0,
+        width * 0.45
+    )
+    local first_width = text_w(fmt_temp(S.weather.daily.tmax[index]), 58, true)
+    ctext(
+        x + 26 + first_width,
+        y + 106,
+        "/ " .. fmt_temp(S.weather.daily.tmin[index]),
+        24,
+        true,
+        C.muted,
+        0,
+        width * 0.4
+    )
+    local metrics = {
+        {
+            label = L("体感最高 / 最低", "Feels high / low"),
+            value = fmt_temp(S.weather.daily.fmax[index])
+                .. " / " .. fmt_temp(S.weather.daily.fmin[index]),
+        },
+        {
+            label = L("降水概率", "Rain chance"),
+            value = fmt_percent(S.weather.daily.prob[index]),
+        },
+        {
+            label = L("日出 / 日落", "Sunrise / sunset"),
+            value = format_hm(S.weather.daily.sunrise[index], S.weather.utc_offset)
+                .. " / " .. format_hm(S.weather.daily.sunset[index], S.weather.utc_offset),
+        },
+        {
+            label = L("最大风速", "Max wind"),
+            value = fmt_short_num(S.weather.daily.wind[index], 1) .. " m/s",
+        },
+        {
+            label = L("紫外线最高", "Max UV"),
+            value = fmt_short_num(S.weather.daily.uv[index], 1),
+        },
+        {
+            label = L("主导风向", "Dominant wind"),
+            value = wind_direction_text(S.weather.daily.wind_dir[index]),
+        },
+    }
+    local grid_y = y + 158
+    local columns = vertical and 2 or 3
+    local rows = vertical and 3 or 2
+    local cell_w = (width - 40) / columns
+    local cell_h = math.max(56, (height - 158 - 14) / rows)
+    for metric_index, item in ipairs(metrics) do
+        local column = (metric_index - 1) % columns
+        local row = math.floor((metric_index - 1) / columns)
+        local cell_x = x + 20 + column * cell_w
+        local cell_y = grid_y + row * cell_h
+        if column > 0 then
+            cline(cell_x, cell_y + 4, cell_x, cell_y + cell_h - 4, 1, C.rule)
+        end
+        ctext(cell_x + 10, cell_y + 6, item.label, 13, true, C.muted, 0, cell_w - 16)
+        ctext(cell_x + 10, cell_y + 29, item.value, 20, true, C.ink, 0, cell_w - 16)
+    end
+end
+
+local function draw_daily_portrait()
+    local pad = 28
+    local width = W - pad * 2
+    local y = 24
+    draw_topbar_portrait(L("7 日预报", "7-day forecast"), "WEEK AHEAD", true)
+    y = y + 64 + 12
+    draw_tabs(pad, y, width, 56, "daily")
+    y = y + 56 + 12
+    if not S.weather then
+        local footer_y = H - 40
+        draw_empty_content(pad, y, width, math.max(260, footer_y - y - 12))
+        draw_footer(footer_y)
+        return
+    end
+    ctext(pad, y, L("未来 7 天", "Next 7 days"), 34, true, C.ink, 0, width * 0.55)
+    ctext(W - pad, y + 12, L("点按日期查看详情", "Tap a day for details"),
+        16, true, C.muted, 2, width * 0.4)
+    local list_y = y + 44
+    local low, high = week_temperature_range()
+    local row_h = 72
+    local gap = 6
+    for index = 1, 7 do
+        draw_day_row(
+            pad,
+            list_y + (index - 1) * (row_h + gap),
+            width,
+            row_h,
+            index,
+            low,
+            high
+        )
+    end
+    local detail_y = list_y + 7 * row_h + 6 * gap + 12
+    local detail_h = clamp(H - 48 - detail_y, 252, 340)
+    draw_day_detail_card(pad, detail_y, width, detail_h)
+    draw_footer(H - 38)
+end
+
+local function draw_daily_landscape()
+    local pad = 24
+    draw_topbar_landscape(L("7 日预报", "7-day forecast"), "WEEK AHEAD", true)
+    local y = 82
+    draw_tabs(pad, y, W - pad * 2, 52, "daily")
+    y = y + 64
+    if not S.weather then
+        draw_empty_content(pad, y, W - pad * 2, H - y - 40)
+        return
+    end
+    local content_h = H - y - 40
+    local detail_w = 360
+    local list_w = W - pad * 2 - detail_w - 18
+    local gap = 6
+    local row_h = math.floor((content_h - gap * 6) / 7)
+    local low, high = week_temperature_range()
+    for index = 1, 7 do
+        draw_day_row(
+            pad,
+            y + (index - 1) * (row_h + gap),
+            list_w,
+            row_h,
+            index,
+            low,
+            high
+        )
+    end
+    draw_day_detail_card(
+        pad + list_w + 18,
+        y,
+        detail_w,
+        content_h
+    )
+    draw_footer(H - 28)
+end
+
+local function draw_daily()
+    if W > H then
+        draw_daily_landscape()
+    else
+        draw_daily_portrait()
+    end
+end
+
+local function draw_watch_header(x, y, width, bar_open)
+    ctext(x, y, "WEATHER WATCH", 18, true, C.ink, 0, width * 0.5)
+    ctext(
+        x,
+        y + 28,
+        location_label(),
+        20,
+        true,
+        C.muted,
+        0,
+        width * 0.58
+    )
+    local right = bar_open and L("值守中 · 15秒后收起", "Watch · hides in 15s")
+        or format_date_line(S.weather.current.time, S.weather.utc_offset)
+    ctext(x + width, y + 2, right, 21, true, C.ink, 2, width * 0.40)
+    if S.city then
+        ctext(
+            x,
+            y + 52,
+            footer_credit(),
+            11,
+            true,
+            C.muted,
+            0,
+            width * 0.58
+        )
+    end
+end
+
+local function draw_watch_info_portrait(x, y, width)
+    cline(x, y, x + width, y, 2, C.ink)
+    local cell_w = width / 3
+    local labels = {
+        L("上次更新", "LAST UPDATE"),
+        L("下次自动更新", "NEXT UPDATE"),
+        L("电量", "BATTERY"),
+    }
+    local values = {updated_hm(), next_hour_label(), battery_text()}
+    for index = 1, 3 do
+        local left = x + (index - 1) * cell_w
+        if index > 1 then
+            cline(left, y + 8, left, y + 58, 1, C.rule)
+        end
+        ctext_center(left + cell_w * 0.5, y + 10, labels[index],
+            14, true, C.muted, cell_w - 8)
+        ctext_center(left + cell_w * 0.5, y + 32, values[index],
+            28, true, C.ink, cell_w - 8)
+    end
+    cline(x, y + 64, x + width, y + 64, 1, C.rule)
+end
+
+local function draw_watch_capsule(x, y, width, height)
+    crrect(x + 5, y + 5, width, height, height / 2, C.rule)
+    crrect(x, y, width, height, height / 2, C.surface)
+    cring(x, y, width, height, height / 2, 2, C.ink)
+    local cell_w = width / 3
+    local actions = {
+        {
+            label = L("退出值守", "Exit watch"),
+            draw = function(cx, cy)
+                draw_back_icon(cx, cy, 17, C.ink)
+            end,
+            fn = function()
+                ACT.exit_watch()
+            end,
+        },
+        {
+            label = L("立即刷新", "Refresh now"),
+            draw = function(cx, cy)
+                draw_refresh_icon(cx, cy, 15, C.ink)
+            end,
+            fn = function()
+                ACT.watch_refresh()
+            end,
+        },
+        {
+            label = L("清除残影", "Clear ghosting"),
+            draw = function(cx, cy)
+                draw_full_icon(cx, cy, 15, C.ink)
+            end,
+            fn = function()
+                ACT.watch_full_refresh()
+            end,
+        },
+    }
+    for index, action in ipairs(actions) do
+        local cell_x = x + (index - 1) * cell_w
+        if index > 1 then
+            cline(cell_x, y + 14, cell_x, y + height - 14, 1, C.rule)
+        end
+        local label_width = text_w(action.label, 20, true)
+        local total = 32 + 9 + label_width
+        local left = cell_x + (cell_w - total) * 0.5
+        action.draw(left + 16, y + height * 0.5)
+        ctext(left + 41, y + (height - 20 * 1.15) * 0.5,
+            action.label, 20, true, C.ink, 0, cell_w - 40)
+        add_hit(cell_x, y - 6, cell_w, height + 12, action.fn)
+    end
+end
+
+local function draw_watch_portrait()
+    local pad = 40
+    local width = W - pad * 2
+    local bar_open = S.watch.bar
+    local temp_y, temp_h, big_top, big_size
+    local cond_y, cond_h, info_y, foot_y
+    if bar_open then
+        temp_y, temp_h, big_top, big_size = 116, 360, 82, 224
+        cond_y, cond_h, info_y, foot_y = 492, 292, 808, 912
+    else
+        temp_y, temp_h, big_top, big_size = 126, 452, 126, 258
+        cond_y, cond_h, info_y, foot_y = 598, 352, 980, 1142
+    end
+    draw_watch_header(pad, bar_open and 30 or 34, width, bar_open)
+
+    crrect(pad, temp_y, width, temp_h, 44, C.ink)
+    ctext(pad + 28, temp_y + 26, L("现在", "NOW"), 19, true, C.paper, 0, 120)
+    ctext_center(
+        pad + width * 0.5,
+        temp_y + big_top,
+        fmt_temp(S.weather.current.temp),
+        big_size,
+        true,
+        C.paper,
+        width - 28
+    )
+    ctext(
+        pad + width - 28,
+        temp_y + temp_h - 46,
+        L("体感 ", "Feels ") .. fmt_temp(S.weather.current.feels),
+        18,
+        true,
+        C.rule,
+        2,
+        width * 0.42
+    )
+
+    crrect(pad, cond_y, width, cond_h, 44, C.paper)
+    cring(pad, cond_y, width, cond_h, 44, 4, C.ink)
+    local icon_x = pad + (bar_open and 112 or 130)
+    local icon_center_y = cond_y + cond_h * 0.5
+    draw_weather_icon(
+        weather_kind(S.weather.current.code),
+        icon_x,
+        icon_center_y,
+        bar_open and 56 or 70,
+        C.ink,
+        C.paper,
+        S.weather.current.is_day >= 1 and 1 or 0
+    )
+    local text_x = pad + (bar_open and 208 or 250)
+    local text_w_avail = pad + width - text_x - 24
+    ctext(text_x, cond_y + (bar_open and 40 or 58),
+        weather_name(S.weather.current.code),
+        bar_open and 50 or 60, true, C.ink, 0, text_w_avail)
+    ctext(
+        text_x,
+        cond_y + (bar_open and 106 or 134),
+        wind_direction_text(S.weather.current.wind_dir) .. " · "
+            .. fmt_short_num(S.weather.current.wind, 1) .. " m/s",
+        bar_open and 22 or 27,
+        true,
+        C.muted,
+        0,
+        text_w_avail
+    )
+    local hi, low = hero_today_range()
+    ctext(
+        text_x,
+        cond_y + (bar_open and 146 or 190),
+        L("最高 ", "High ") .. hi .. L(" / 最低 ", " / Low ") .. low,
+        bar_open and 27 or 31,
+        true,
+        C.ink,
+        0,
+        text_w_avail
+    )
+
+    draw_watch_info_portrait(pad, info_y, width)
+    if bar_open then
+        ctext(pad, foot_y, "Open-Meteo.com", 17, true, C.muted, 0, width * 0.5)
+        ctext(pad + width, foot_y, L("15 秒无操作自动收起", "Hides after 15 seconds"),
+            18, true, C.muted, 2, width * 0.48)
+        local capsule_y = H - 28 - 92
+        draw_watch_capsule(pad - 6, capsule_y, width + 12, 92)
+    else
+        ctext(pad, foot_y, L("轻点或滑动 · 显示控制", "Tap or swipe · show controls"),
+            18, true, C.ink, 0, width * 0.55)
+        ctext(pad + width, foot_y, L("天气数据 · Open-Meteo.com", "Weather data · Open-Meteo.com"),
+            18, true, C.muted, 2, width * 0.43)
+    end
+end
+
+local function draw_watch_condition_landscape(x, y, width, height, compact)
+    crrect(x, y, width, height, compact and 34 or 42, C.paper)
+    cring(x, y, width, height, compact and 34 or 42, 4, C.ink)
+    local icon_radius = compact and 50 or 68
+    local icon_x = x + (compact and 78 or 92)
+    local icon_y = y + (compact and 88 or 138)
+    draw_weather_icon(
+        weather_kind(S.weather.current.code),
+        icon_x,
+        icon_y,
+        icon_radius,
+        C.ink,
+        C.paper,
+        S.weather.current.is_day >= 1 and 1 or 0
+    )
+    local text_x = x + (compact and 148 or 184)
+    local text_w = width - (text_x - x) - 24
+    ctext(text_x, y + (compact and 20 or 46),
+        weather_name(S.weather.current.code),
+        compact and 44 or 58, true, C.ink, 0, text_w)
+    ctext(
+        text_x,
+        y + (compact and 74 or 116),
+        wind_direction_text(S.weather.current.wind_dir) .. " · "
+            .. fmt_short_num(S.weather.current.wind, 1) .. " m/s"
+            .. L(" · 湿度 ", " · humidity ")
+            .. fmt_int(S.weather.current.humidity) .. "%",
+        compact and 20 or 26,
+        true,
+        C.muted,
+        0,
+        text_w
+    )
+    local hi, low = hero_today_range()
+    ctext(
+        text_x,
+        y + (compact and 108 or 162),
+        L("最高 ", "High ") .. hi .. L(" / 最低 ", " / Low ") .. low,
+        compact and 24 or 31,
+        true,
+        C.ink,
+        0,
+        text_w
+    )
+    local strip_y = y + (compact and 166 or 258)
+    local strip_h = height - (compact and 176 or 272)
+    cline(x + 26, strip_y, x + width - 26, strip_y, 1, C.rule)
+    local first = 1
+    local picks = {1, 9, 17, 23}
+    local cell_w = (width - 44) / 4
+    for position, index in ipairs(picks) do
+        local cell_x = x + 22 + (position - 1) * cell_w
+        if position > 1 then
+            cline(cell_x, strip_y + 10, cell_x, y + height - 14, 1, C.rule)
+        end
+        local time_text
+        if index == 1 then
+            time_text = L("现在", "Now")
+        else
+            time_text = format_hour_label(
+                S.weather.hourly.time[index], S.weather.utc_offset, false
+            )
+        end
+        ctext_center(cell_x + cell_w * 0.5, strip_y + 8, time_text,
+            15, true, C.muted, cell_w - 6)
+        draw_weather_icon(
+            weather_kind(S.weather.hourly.code[index]),
+            cell_x + cell_w * 0.5,
+            strip_y + (compact and 50 or 66),
+            compact and 17 or 22,
+            C.ink,
+            C.paper,
+            hourly_is_day(index)
+        )
+        ctext_center(
+            cell_x + cell_w * 0.5,
+            y + height - (compact and 42 or 50),
+            fmt_temp(S.weather.hourly.temp[index]),
+            compact and 24 or 31,
+            true,
+            C.ink,
+            cell_w - 6
+        )
+    end
+end
+
+local function draw_watch_info_landscape(x, y, width, include_hint)
+    cline(x, y, x + width, y, 2, C.ink)
+    local columns = include_hint and 4 or 3
+    local cell_w = width / columns
+    local labels = {
+        L("上次更新", "LAST UPDATE"),
+        L("下次自动更新", "NEXT UPDATE"),
+        L("电量", "BATTERY"),
+    }
+    local values = {updated_hm(), next_hour_label(), battery_text()}
+    for index = 1, 3 do
+        local left = x + (index - 1) * cell_w
+        if index > 1 then
+            cline(left, y + 6, left, y + 48, 1, C.rule)
+        end
+        ctext_center(left + cell_w * 0.5, y + 7, labels[index],
+            13, true, C.muted, cell_w - 8)
+        ctext_center(left + cell_w * 0.5, y + 25, values[index],
+            23, true, C.ink, cell_w - 8)
+    end
+    if include_hint then
+        local left = x + 3 * cell_w
+        cline(left, y + 6, left, y + 48, 1, C.rule)
+        ctext(left + 16, y + 15, L("轻点或滑动 · 显示控制", "Tap or swipe · controls"),
+            17, true, C.muted, 0, cell_w - 18)
+    end
+    cline(x, y + 54, x + width, y + 54, 1, C.rule)
+end
+
+local function draw_watch_landscape()
+    local bar_open = S.watch.bar
+    local pad = bar_open and 36 or 44
+    local width = W - pad * 2
+    local bar_h = 92
+    local capsule_y = H - 28 - bar_h
+    local card_y, card_h
+    local info_y, foot_y
+    if bar_open then
+        card_y, card_h = 88, 292
+        info_y, foot_y = 396, 456
+    else
+        card_y, card_h = 98, 470
+        info_y, foot_y = 582, 642
+    end
+    draw_watch_header(pad, bar_open and 20 or 28, width, bar_open)
+    local temp_w = bar_open and 404 or 474
+    crrect(pad, card_y, temp_w, card_h, bar_open and 34 or 42, C.ink)
+    ctext(pad + 26, card_y + 22, L("现在", "NOW"), 18, true, C.paper, 0, 100)
+    ctext_center(
+        pad + temp_w * 0.5,
+        card_y + (bar_open and 56 or 128),
+        fmt_temp(S.weather.current.temp),
+        bar_open and 172 or 246,
+        true,
+        C.paper,
+        temp_w - 28
+    )
+    ctext(
+        pad + temp_w - 24,
+        card_y + card_h - 42,
+        L("体感 ", "Feels ") .. fmt_temp(S.weather.current.feels),
+        18,
+        true,
+        C.rule,
+        2,
+        temp_w * 0.45
+    )
+    local cond_x = pad + temp_w + 22
+    local cond_w = pad + width - cond_x
+    draw_watch_condition_landscape(
+        cond_x,
+        card_y,
+        cond_w,
+        card_h,
+        bar_open
+    )
+    draw_watch_info_landscape(pad, info_y, width, not bar_open)
+    if bar_open then
+        ctext(pad, foot_y, "Open-Meteo.com", 15, true, C.muted, 0, width * 0.5)
+        ctext(pad + width, foot_y, L("整点更新 · 其余时间只检查时间", "Hourly update · checks only in between"),
+            15, true, C.muted, 2, width * 0.48)
+        draw_watch_capsule(pad, capsule_y, width, bar_h)
+    else
+        ctext(pad, foot_y, "Open-Meteo.com · CC BY 4.0", 15, true, C.muted, 0, width * 0.5)
+        ctext(pad + width, foot_y, L("整点更新 · 其余时间只检查时间", "Hourly update · checks only in between"),
+            15, true, C.muted, 2, width * 0.48)
+    end
+end
+
+local function draw_watch()
+    if W > H then
+        draw_watch_landscape()
+    else
+        draw_watch_portrait()
+    end
+end
+
+local function draw_current()
+    refresh_size()
+    hits = {}
+    gfx.clear(C.paper)
+    if S.screen == "editor" then
+        draw_editor()
+    elseif S.screen == "search" then
+        draw_search()
+    elseif S.screen == "hourly" then
+        draw_hourly()
+    elseif S.screen == "daily" then
+        draw_daily()
+    elseif S.screen == "watch" then
+        draw_watch()
+    else
+        draw_home()
+    end
+end
+
+local function present(mode)
+    draw_current()
+    if mode == "full" then
+        gfx.flush("full")
+    else
+        gfx.flush("page")
+    end
+end
+
+local function set_timer(milliseconds)
+    if sys.set_timer then
+        pcall(sys.set_timer, I(milliseconds))
+    end
+end
+
+local function keys_are_visible()
+    if not sys.keys_visible then
+        return true
+    end
+    local ok, value = pcall(sys.keys_visible)
+    if ok and type(value) == "boolean" then
+        return value
+    end
+    return true
+end
+
+local function set_keys_visible(visible)
+    if sys.keys_visible then
+        pcall(sys.keys_visible, visible == true)
+    end
+end
+
+local function set_keep_awake(enabled)
+    if sys.keep_awake then
+        pcall(sys.keep_awake, enabled == true)
+    end
+end
+
+local function set_doze(enabled)
+    if sys.doze then
+        pcall(sys.doze, enabled == true)
+    end
+end
+
+local function schedule_nonwatch()
+    if S.screen ~= "watch" and S.waiting_wifi then
+        set_timer(1000)
+    else
+        set_timer(0)
+    end
+end
+
+local function schedule_watch()
+    if S.screen ~= "watch" then
+        return
+    end
+    set_doze(false)
+    if S.watch.bar then
+        set_timer(1000)
+        return
+    end
+    local wait_ms = 5000
+    if sys.time then
+        local ok, value = pcall(sys.time)
+        if ok and type(value) == "table" and value.ok then
+            local second = tonumber(value.sec) or 0
+            wait_ms = (60 - second) * 1000 + 300
+            if wait_ms < 500 then
+                wait_ms = 500
+            end
+        end
+    end
+    set_timer(wait_ms)
+end
+
+local function api_url()
+    local current_fields = table.concat({
+        "temperature_2m",
+        "relative_humidity_2m",
+        "apparent_temperature",
+        "is_day",
+        "precipitation",
+        "weather_code",
+        "cloud_cover",
+        "wind_speed_10m",
+        "wind_direction_10m",
+    }, ",")
+    local hourly_fields = table.concat({
+        "temperature_2m",
+        "apparent_temperature",
+        "precipitation_probability",
+        "weather_code",
+        "wind_speed_10m",
+        "cloud_cover",
+    }, ",")
+    local daily_fields = table.concat({
+        "weather_code",
+        "temperature_2m_max",
+        "temperature_2m_min",
+        "apparent_temperature_max",
+        "apparent_temperature_min",
+        "sunrise",
+        "sunset",
+        "precipitation_probability_max",
+        "wind_speed_10m_max",
+        "wind_direction_10m_dominant",
+        "uv_index_max",
+    }, ",")
+    return "https://api.open-meteo.com/v1/forecast?latitude="
+        .. string.format("%.5f", S.location.lat)
+        .. "&longitude=" .. string.format("%.5f", S.location.lon)
+        .. "&current=" .. current_fields
+        .. "&hourly=" .. hourly_fields
+        .. "&daily=" .. daily_fields
+        .. "&timezone=auto&forecast_days=7&forecast_hours=24"
+        .. "&wind_speed_unit=ms&timeformat=unixtime"
+end
+
+local function reverse_lookup_url()
+    local language = is_zh and "zh-CN" or "en"
+    return "https://nominatim.openstreetmap.org/reverse?format=jsonv2"
+        .. "&zoom=10&addressdetails=1"
+        .. "&lat=" .. string.format("%.5f", S.location.lat)
+        .. "&lon=" .. string.format("%.5f", S.location.lon)
+        .. "&accept-language=" .. language
+end
+
+local function start_reverse_lookup()
+    if not S.location or S.city or S.reverse_id then
+        return
+    end
+    if not net or not net.request then
+        return
+    end
+    if current_ms() - S.last_reverse_at < 1000 then
+        S.reverse_state = "deferred"
+        return
+    end
+    local url = reverse_lookup_url()
+    local call_ok, request_id, request_error = pcall(net.request, {
+        url = url,
+        method = "GET",
+        headers = {
+            ["Accept"] = "application/json",
+        },
+        timeout_ms = 15000,
+        max_bytes = 65536,
+        ua = "LumiWeather/1.0 (Lumi for Pico)",
+    })
+    if not call_ok then
+        request_id = nil
+        request_error = "task_fail"
+    end
+    if request_id ~= nil then
+        S.reverse_id = request_id
+        S.reverse_state = "loading"
+        S.last_reverse_at = current_ms()
+    elseif request_error == "no_wifi" then
+        S.reverse_state = "idle"
+    else
+        S.reverse_state = "error"
+    end
+end
+
+local function trim_text(value)
+    return tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+end
+
+local function url_encode_query(value)
+    if crypto and crypto.url_encode then
+        local ok, encoded = pcall(crypto.url_encode, value)
+        if ok and type(encoded) == "string" then
+            return encoded
+        end
+    end
+    return tostring(value):gsub("([^%w%-%._~])", function(char)
+        return string.format("%%%02X", string.byte(char))
+    end)
+end
+
+local function geocoding_url(query)
+    return "https://geocoding-api.open-meteo.com/v1/search?name="
+        .. url_encode_query(query)
+        .. "&count=5&language=" .. (is_zh and "zh" or "en") .. "&format=json"
+end
+
+local function parse_geocoding_results(data)
+    if type(data) ~= "table" or type(data.results) ~= "table" then
+        return {}
+    end
+    local output = {}
+    for _, item in ipairs(data.results) do
+        if type(item) == "table"
+            and finite(item.latitude) and finite(item.longitude)
+            and item.latitude >= -90 and item.latitude <= 90
+            and item.longitude >= -180 and item.longitude <= 180 then
+            local name = sanitize_city(item.name)
+            if name then
+                local parts = {}
+                local admin = sanitize_city(item.admin1)
+                local country = sanitize_city(item.country)
+                if admin and admin ~= name then
+                    parts[#parts + 1] = admin
+                end
+                if country and country ~= name and country ~= admin then
+                    parts[#parts + 1] = country
+                end
+                output[#output + 1] = {
+                    name = name,
+                    lat = item.latitude,
+                    lon = item.longitude,
+                    subtitle = table.concat(parts, " · "),
+                }
+                if #output >= 5 then
+                    break
+                end
+            end
+        end
+    end
+    return output
+end
+
+local function cancel_search_request()
+    if S.search.id and net and net.cancel then
+        pcall(net.cancel, S.search.id)
+    end
+    S.search.id = nil
+    S.search.waiting_wifi = false
+end
+
+local function start_fetch(force)
+    if not S.location then
+        return "no_location"
+    end
+    if S.pending_id then
+        return "busy"
+    end
+    if not force and not needs_refresh() then
+        return "fresh"
+    end
+    if not net or not net.request then
+        S.fetch_state = "error"
+        S.fetch_error = L("此设备不支持联网请求", "Networking is unavailable")
+        return "error"
+    end
+    local url = api_url()
+    if #url > 1023 then
+        S.fetch_state = "error"
+        S.fetch_error = L("天气请求地址过长", "Weather request URL is too long")
+        return "error"
+    end
+    local call_ok, request_id, request_error = pcall(net.request, {
+        url = url,
+        method = "GET",
+        headers = {
+            ["Accept"] = "application/json",
+        },
+        timeout_ms = 15000,
+        max_bytes = 262144,
+        ua = "Lumi-Weather/1.0",
+    })
+    if not call_ok then
+        request_id = nil
+        request_error = "task_fail"
+    end
+    if request_id ~= nil then
+        S.pending_id = request_id
+        S.fetch_state = "loading"
+        S.fetch_error = nil
+        S.waiting_wifi = false
+        return "started"
+    end
+    if request_error == "no_wifi" then
+        if S.screen == "watch" then
+            S.fetch_state = "offline"
+            S.fetch_error = L("无 Wi-Fi，下个整点再试", "No Wi-Fi; retry next hour")
+            return "offline"
+        end
+        S.waiting_wifi = true
+        S.wifi_deadline = current_ms() + WIFI_WAIT_MS
+        S.fetch_state = "waiting_wifi"
+        S.fetch_error = nil
+        return "waiting"
+    end
+    S.fetch_state = "error"
+    if request_error == "busy" then
+        S.fetch_error = L("已有请求正在进行", "A request is already in progress")
+    else
+        S.fetch_error = L("天气请求失败，请稍后重试", "Weather request failed; try again")
+    end
+    return "error"
+end
+
+local function begin_refresh(force, redraw_always)
+    local outcome = start_fetch(force)
+    if S.screen == "watch" then
+        schedule_watch()
+    else
+        schedule_nonwatch()
+    end
+    if redraw_always or outcome == "waiting" or outcome == "error"
+        or outcome == "offline" then
+        present("page")
+    end
+    return outcome
+end
+
+local function hide_watch_bar()
+    if S.screen ~= "watch" then
+        return
+    end
+    S.watch.bar = false
+    set_keys_visible(false)
+    update_keys()
+    schedule_watch()
+    present("page")
+end
+
+local function show_watch_bar()
+    if S.screen ~= "watch" then
+        return
+    end
+    S.watch.bar = true
+    S.watch.bar_at = current_ms()
+    set_keys_visible(true)
+    update_keys()
+    schedule_watch()
+    present("page")
+end
+
+local function enter_watch()
+    if not S.weather then
+        S.notice = L("先获取天气数据，再进入值守", "Load weather before entering watch mode")
+        if S.location then
+            begin_refresh(true, true)
+        else
+            ACT.open_editor()
+        end
+        return
+    end
+    S.watch.restore_keys = keys_are_visible()
+    S.screen = "watch"
+    S.active_tab = "watch"
+    S.waiting_wifi = false
+    S.watch.bar = true
+    S.watch.bar_at = current_ms() - (WATCH_BAR_IDLE_MS - WATCH_BAR_ENTRY_MS)
+    S.watch.refresh_count = 0
+    S.watch.last_attempt_hour = current_hour_key()
+    local now_epoch = local_epoch_from_sys()
+    local data_epoch = S.weather.current.time + S.weather.utc_offset
+    set_keep_awake(true)
+    set_doze(false)
+    set_keys_visible(true)
+    if needs_refresh() then
+        S.watch.last_attempt_epoch = now_epoch or data_epoch
+        start_fetch(true)
+    else
+        S.watch.last_attempt_epoch = data_epoch
+    end
+    update_keys()
+    schedule_watch()
+    present("full")
+end
+
+local function exit_watch()
+    if S.screen ~= "watch" then
+        return
+    end
+    local restore = S.watch.restore_keys
+    S.watch.bar = false
+    S.screen = "home"
+    S.active_tab = "home"
+    S.waiting_wifi = false
+    set_timer(0)
+    set_doze(false)
+    set_keep_awake(false)
+    set_keys_visible(restore)
+    update_keys()
+    schedule_nonwatch()
+    present("page")
+end
+
+local function check_watch_due()
+    local key = current_hour_key()
+    if not key or key == S.watch.last_attempt_hour then
+        return
+    end
+    S.watch.last_attempt_hour = key
+    local now_epoch = local_epoch_from_sys()
+    local last_epoch = S.watch.last_attempt_epoch or 0
+    if not now_epoch or now_epoch - last_epoch < WATCH_MIN_REFRESH_SEC then
+        return
+    end
+    S.watch.last_attempt_epoch = now_epoch
+    if S.pending_id then
+        return
+    end
+    local outcome = start_fetch(true)
+    if outcome == "offline" or outcome == "error" then
+        present("page")
+    end
+end
+
+local function check_wifi_wait()
+    if not S.waiting_wifi then
+        return
+    end
+    local connected = false
+    if sys.wifi_status then
+        local ok, state = pcall(sys.wifi_status)
+        connected = ok and state == true
+    end
+    if not connected and net and net.status then
+        local ok, state = pcall(net.status)
+        connected = ok and type(state) == "table" and state.connected == true
+    end
+    if connected then
+        S.waiting_wifi = false
+        local outcome = start_fetch(true)
+        schedule_nonwatch()
+        if outcome == "started" or outcome == "error" then
+            present("page")
+        end
+        return
+    end
+    if current_ms() >= S.wifi_deadline then
+        S.waiting_wifi = false
+        S.fetch_state = "error"
+        S.fetch_error = L("Wi-Fi 尚未连接，请检查网络", "Wi-Fi is not connected")
+        schedule_nonwatch()
+        present("page")
+        return
+    end
+    schedule_nonwatch()
+end
+
+ACT.go_screen = function(id)
+    if id == "watch" then
+        enter_watch()
+        return
+    end
+    if S.screen == "watch" then
+        S.watch.bar = false
+        set_keep_awake(false)
+        set_doze(false)
+        set_timer(0)
+        set_keys_visible(S.watch.restore_keys)
+    end
+    S.screen = id
+    S.active_tab = id
+    if id == "hourly" then
+        S.hour_page = clamp(S.hour_page, 0, hour_page_count() - 1)
+        local per = hour_per_page()
+        S.hour_selected = clamp(
+            S.hour_selected,
+            S.hour_page * per + 1,
+            math.min(24, S.hour_page * per + per)
+        )
+    elseif id == "daily" then
+        S.day_selected = clamp(S.day_selected, 1, 7)
+    end
+    update_keys()
+    schedule_nonwatch()
+    present("page")
+end
+
+ACT.open_editor = function()
+    S.editor.return_screen = S.screen ~= "editor" and S.screen or "home"
+    if S.location then
+        S.editor.lat = fmt_short_num(S.location.lat, 5)
+        S.editor.lon = fmt_short_num(S.location.lon, 5)
+    else
+        S.editor.lat = ""
+        S.editor.lon = ""
+    end
+    S.editor.active = "lat"
+    S.editor.error = nil
+    S.screen = "editor"
+    update_keys()
+    present("page")
+end
+
+ACT.manual_refresh = function()
+    if S.screen == "watch" then
+        ACT.watch_refresh()
+        return
+    end
+    if not S.location then
+        ACT.open_editor()
+        return
+    end
+    begin_refresh(true, true)
+end
+
+ACT.watch_refresh = function()
+    S.watch.last_attempt_hour = current_hour_key()
+    S.watch.last_attempt_epoch = local_epoch_from_sys()
+        or S.watch.last_attempt_epoch
+    S.watch.bar_at = current_ms()
+    begin_refresh(true, true)
+end
+
+ACT.watch_full_refresh = function()
+    S.watch.bar_at = current_ms()
+    S.watch.refresh_count = 0
+    schedule_watch()
+    present("full")
+end
+
+ACT.exit_watch = function()
+    exit_watch()
+end
+
+ACT.open_wifi_settings = function()
+    S.waiting_wifi = false
+    schedule_nonwatch()
+    if S.save_dirty then
+        persist()
+    end
+    local opened = false
+    if sys.open_wifi then
+        local ok = pcall(sys.open_wifi)
+        opened = ok
+    end
+    if not opened and net and net.open_wifi then
+        local ok = pcall(net.open_wifi)
+        opened = ok
+    end
+    if not opened then
+        S.fetch_state = "error"
+        S.fetch_error = L("无法打开 Wi-Fi 设置", "Could not open Wi-Fi settings")
+        present("page")
+    end
+end
+
+ACT.editor_field = function(field)
+    S.editor.active = field == "lon" and "lon" or "lat"
+    S.editor.error = nil
+    present("page")
+end
+
+ACT.editor_key = function(label)
+    local field = S.editor.active == "lon" and "lon" or "lat"
+    local value = S.editor[field] or ""
+    local back_label = L("退格", "Del")
+    if label == back_label then
+        value = value:sub(1, -2)
+    elseif label == "clear" then
+        value = ""
+    elseif label == "next" then
+        S.editor.active = field == "lat" and "lon" or "lat"
+        S.editor.error = nil
+        present("page")
+        return
+    elseif label == "-" then
+        if value:sub(1, 1) == "-" then
+            value = value:sub(2)
+        else
+            value = "-" .. value
+        end
+    elseif label == "." then
+        if not value:find(".", 1, true) then
+            if value == "" or value == "-" then
+                value = value .. "0."
+            else
+                value = value .. "."
+            end
+        end
+    elseif label:match("^%d$") then
+        if #value < 10 then
+            value = value .. label
+        end
+    end
+    if #value > 10 then
+        value = value:sub(1, 10)
+    end
+    S.editor[field] = value
+    S.editor.error = nil
+    present("page")
+end
+
+local function apply_location(lat, lon, city)
+    local location_changed = not S.location
+        or math.abs(S.location.lat - lat) > 0.000001
+        or math.abs(S.location.lon - lon) > 0.000001
+    cancel_search_request()
+    if location_changed then
+        if S.pending_id and net and net.cancel then
+            pcall(net.cancel, S.pending_id)
+        end
+        if S.reverse_id and net and net.cancel then
+            pcall(net.cancel, S.reverse_id)
+        end
+        S.pending_id = nil
+        S.reverse_id = nil
+        S.reverse_state = "idle"
+        S.city = nil
+        S.city_source = nil
+        S.waiting_wifi = false
+        S.weather = nil
+        S.fetch_state = "idle"
+        S.fetch_error = nil
+        S.watch.refresh_count = 0
+    end
+    S.location = {lat = lat, lon = lon}
+    if city ~= nil then
+        if S.reverse_id and net and net.cancel then
+            pcall(net.cancel, S.reverse_id)
+        end
+        S.reverse_id = nil
+        S.reverse_state = "idle"
+        S.city = sanitize_city(city)
+        S.city_source = S.city and "geocoding" or nil
+    end
+    S.editor.lat = fmt_short_num(lat, 5)
+    S.editor.lon = fmt_short_num(lon, 5)
+    S.editor.error = nil
+    S.screen = "home"
+    S.active_tab = "home"
+    S.day_selected = 1
+    S.hour_page = 0
+    S.hour_selected = 1
+    S.notice = nil
+    S.search.state = "idle"
+    S.search.results = {}
+    S.search.error = nil
+    S.search.waiting_wifi = false
+    S.search.id = nil
+    mark_dirty()
+    persist()
+    begin_refresh(true, false)
+    update_keys()
+    schedule_nonwatch()
+    present("page")
+end
+
+local function start_city_search(query)
+    query = trim_text(query)
+    if query == "" then
+        return
+    end
+    cancel_search_request()
+    S.search.query = query
+    S.search.results = {}
+    S.search.error = nil
+    S.search.state = "loading"
+    S.search.waiting_wifi = false
+    S.screen = "search"
+    update_keys()
+    if not net or not net.request then
+        S.search.state = "error"
+        S.search.error = L("此设备不支持联网搜索", "Networking is unavailable")
+        present("page")
+        return
+    end
+    local call_ok, request_id, request_error = pcall(net.request, {
+        url = geocoding_url(query),
+        method = "GET",
+        headers = {
+            ["Accept"] = "application/json",
+        },
+        timeout_ms = 15000,
+        max_bytes = 65536,
+        ua = "Lumi-Weather/1.0",
+    })
+    if call_ok and request_id ~= nil then
+        S.search.id = request_id
+    elseif not call_ok then
+        S.search.state = "error"
+        S.search.error = L("城市搜索失败，请稍后重试", "City search failed; try again")
+    elseif request_error == "no_wifi" then
+        S.search.state = "error"
+        S.search.waiting_wifi = true
+        S.search.error = L(
+            "Wi-Fi 尚未连接，连接后会自动重试",
+            "Wi-Fi is not connected; it will retry when ready"
+        )
+    else
+        S.search.state = "error"
+        S.search.error = L("城市搜索失败，请稍后重试", "City search failed; try again")
+    end
+    present("page")
+end
+
+ACT.editor_save = function()
+    local lat, lon, message = editor_values()
+    if lat == nil or lon == nil then
+        S.editor.error = message
+        present("page")
+        return
+    end
+    apply_location(lat, lon, nil)
+end
+
+ACT.open_city_search = function()
+    if not ui or not ui.input then
+        local message = L("系统输入框不可用，请继续使用经纬度", "System input is unavailable")
+        if S.screen == "search" then
+            S.search.state = "error"
+            S.search.error = message
+        else
+            S.editor.error = message
+        end
+        present("page")
+        return
+    end
+    S.input_mode = "city"
+    local ok = pcall(ui.input, {
+        title = L("搜索城市", "Search city"),
+        value = S.search.query or "",
+        placeholder = L("南京 / Beijing", "Nanjing / Beijing"),
+        max_len = 48,
+    })
+    if not ok then
+        S.input_mode = nil
+        if S.screen == "search" then
+            S.search.state = "error"
+            S.search.error = L("无法打开输入框", "Could not open input")
+        else
+            S.editor.error = L("无法打开输入框", "Could not open input")
+        end
+        present("page")
+    end
+end
+
+ACT.search_retry = function()
+    if S.search.state == "empty" then
+        ACT.open_city_search()
+    elseif S.search.query ~= "" then
+        start_city_search(S.search.query)
+    else
+        ACT.open_city_search()
+    end
+end
+
+ACT.search_again = function()
+    if S.search.state == "loading" then
+        cancel_search_request()
+        S.search.state = "error"
+        S.search.error = L("搜索已取消，可重新输入", "Search cancelled; enter a city again")
+    end
+    ACT.open_city_search()
+end
+
+ACT.search_cancel = function()
+    cancel_search_request()
+    S.search.state = "idle"
+    S.search.results = {}
+    S.search.error = nil
+    S.screen = "editor"
+    S.editor.active = S.editor.active or "lat"
+    update_keys()
+    present("page")
+end
+
+ACT.search_result = function(index)
+    local item = S.search.results[index]
+    if not item then
+        return
+    end
+    apply_location(item.lat, item.lon, item.name)
+end
+
+ACT.editor_cancel = function()
+    if S.location then
+        S.screen = S.editor.return_screen or "home"
+        S.active_tab = S.screen
+        S.editor.error = nil
+        update_keys()
+        present("page")
+    else
+        cleanup_app()
+        if sys.exit then
+            pcall(sys.exit)
+        end
+    end
+end
+
+ACT.hour_page = function(delta)
+    local count = hour_page_count()
+    S.hour_page = (S.hour_page + delta) % count
+    if S.hour_page < 0 then
+        S.hour_page = S.hour_page + count
+    end
+    S.hour_selected = hour_page_first(S.hour_page)
+    present("page")
+end
+
+ACT.hour_select = function(index)
+    S.hour_selected = clamp(index, 1, 24)
+    present("page")
+end
+
+ACT.day_select = function(index)
+    S.day_selected = clamp(index, 1, 7)
+    present("page")
+end
+
+cleanup_app = function()
+    if S.cleaned then
+        return
+    end
+    S.cleaned = true
+    set_timer(0)
+    set_doze(false)
+    set_keep_awake(false)
+    if S.screen == "watch" then
+        set_keys_visible(S.watch.restore_keys)
+        S.watch.bar = false
+    end
+    if S.pending_id and net and net.cancel then
+        pcall(net.cancel, S.pending_id)
+        S.pending_id = nil
+    end
+    if S.reverse_id and net and net.cancel then
+        pcall(net.cancel, S.reverse_id)
+        S.reverse_id = nil
+    end
+    cancel_search_request()
+    if S.save_dirty then
+        persist()
+    end
+end
+
+function on_init()
+    refresh_size()
+    S.cleaned = false
+    if S.location then
+        S.screen = "home"
+        S.active_tab = "home"
+    else
+        S.screen = "editor"
+        S.editor.active = "lat"
+    end
+    update_keys()
+    schedule_nonwatch()
+    if S.location and needs_refresh() then
+        start_fetch(true)
+        schedule_nonwatch()
+    end
+    if S.location and S.weather and not S.city then
+        start_reverse_lookup()
+    end
+end
+
+function on_draw()
+    draw_current()
+end
+
+function on_touch(ev, x, y)
+    if ev ~= "up" then
+        return
+    end
+    if S.screen == "watch" then
+        if S.watch.bar then
+            local fn = hit_at(x, y)
+            if fn then
+                fn()
+            else
+                hide_watch_bar()
+            end
+        else
+            show_watch_bar()
+        end
+        return
+    end
+    local fn = hit_at(x, y)
+    if fn then
+        fn()
+    end
+end
+
+function on_swipe()
+    if S.screen == "watch" and not S.watch.bar then
+        show_watch_bar()
+    end
+end
+
+function on_key(key)
+    refresh_size()
+    local left_key = W > H and 2 or 0
+    local right_key = W > H and 0 or 2
+    if S.screen == "watch" then
+        if key == left_key then
+            ACT.exit_watch()
+        elseif key == right_key then
+            if S.watch.bar then
+                ACT.watch_refresh()
+            else
+                show_watch_bar()
+            end
+        end
+        return
+    end
+    if S.screen == "editor" then
+        if key == left_key then
+            ACT.editor_cancel()
+        elseif key == right_key then
+            ACT.editor_save()
+        end
+        return
+    end
+    if S.screen == "search" then
+        if key == left_key then
+            ACT.search_cancel()
+        elseif key == right_key then
+            ACT.search_again()
+        end
+        return
+    end
+    if key == left_key then
+        cleanup_app()
+        if sys.exit then
+            pcall(sys.exit)
+        end
+    elseif key == right_key then
+        ACT.manual_refresh()
+    end
+end
+
+function on_timer()
+    if S.screen == "watch" then
+        if S.watch.bar
+            and current_ms() - S.watch.bar_at >= WATCH_BAR_IDLE_MS then
+            hide_watch_bar()
+            return
+        end
+        check_watch_due()
+        schedule_watch()
+    else
+        check_wifi_wait()
+    end
+end
+
+function on_wake()
+    refresh_size()
+    if S.screen == "watch" then
+        S.watch.bar = true
+        S.watch.bar_at = current_ms()
+        set_keys_visible(true)
+        local key = current_hour_key()
+        if not S.pending_id then
+            if (key and key ~= S.watch.last_attempt_hour) or needs_refresh() then
+                local now_epoch = local_epoch_from_sys()
+                local last_epoch = S.watch.last_attempt_epoch or 0
+                if now_epoch and now_epoch - last_epoch >= WATCH_MIN_REFRESH_SEC then
+                    S.watch.last_attempt_hour = key or S.watch.last_attempt_hour
+                    S.watch.last_attempt_epoch = now_epoch
+                    start_fetch(true)
+                else
+                    S.watch.last_attempt_hour = key or S.watch.last_attempt_hour
+                end
+            end
+        end
+        if S.weather and not S.city then
+            start_reverse_lookup()
+        end
+        update_keys()
+        schedule_watch()
+        present("full")
+        return
+    end
+    if S.location and not S.pending_id and not S.waiting_wifi and needs_refresh() then
+        start_fetch(true)
+    end
+    if S.weather and not S.city then
+        start_reverse_lookup()
+    end
+    update_keys()
+    schedule_nonwatch()
+    present("full")
+end
+
+function on_wifi(connected)
+    if connected and S.screen == "search"
+        and S.search.waiting_wifi and S.search.query ~= "" then
+        start_city_search(S.search.query)
+    end
+    if connected and S.waiting_wifi and S.screen ~= "watch" then
+        S.waiting_wifi = false
+        start_fetch(true)
+        schedule_nonwatch()
+        present("page")
+    end
+end
+
+function on_input(ok, text)
+    if S.input_mode ~= "city" then
+        return
+    end
+    S.input_mode = nil
+    if not ok then
+        return
+    end
+    local query = trim_text(text)
+    if query == "" then
+        return
+    end
+    start_city_search(query)
+end
+
+function on_net(req_id, ok, status, payload)
+    if S.search.id ~= nil and req_id == S.search.id then
+        S.search.id = nil
+        S.search.waiting_wifi = false
+        if not ok or status == 0 then
+            S.search.state = "error"
+            S.search.error = L("网络连接失败，请稍后重试", "Network failed; try again")
+        elseif status == 429 then
+            S.search.state = "error"
+            S.search.error = L("搜索过于频繁，请稍后再试", "Too many searches; try later")
+        elseif status < 200 or status >= 300 or type(payload) ~= "string" then
+            S.search.state = "error"
+            S.search.error = L("城市搜索服务暂时不可用", "City search is unavailable")
+        else
+            local decoded_ok, decoded = pcall(json.decode, payload)
+            local results = decoded_ok and parse_geocoding_results(decoded) or {}
+            S.search.results = results
+            S.search.error = nil
+            S.search.state = #results > 0 and "results" or "empty"
+        end
+        if S.screen == "search" then
+            present("page")
+        end
+        return
+    end
+    if S.reverse_id ~= nil and req_id == S.reverse_id then
+        S.reverse_id = nil
+        local city = nil
+        if ok and status == 200 and type(payload) == "string" then
+            local decoded_ok, decoded = pcall(json.decode, payload)
+            if decoded_ok then
+                city = parse_reverse_city(decoded)
+            end
+        end
+        if city then
+            S.city = city
+            S.city_source = "osm"
+            S.reverse_state = "idle"
+            mark_dirty()
+            persist()
+            if S.screen == "watch" then
+                schedule_watch()
+            end
+            present("page")
+        else
+            S.reverse_state = "error"
+        end
+        return
+    end
+    if req_id ~= S.pending_id then
+        return
+    end
+    S.pending_id = nil
+    local success = false
+    if not ok or status == 0 then
+        S.fetch_state = "error"
+        S.fetch_error = L("网络连接失败，已保留旧天气", "Network failed; previous weather kept")
+    elseif status == 429 then
+        S.fetch_state = "error"
+        S.fetch_error = L("请求过于频繁，请稍后再试", "Too many requests; try later")
+    elseif status < 200 or status >= 300 then
+        S.fetch_state = "error"
+        S.fetch_error = L("天气服务暂时不可用", "Weather service is unavailable")
+    elseif type(payload) ~= "string" then
+        S.fetch_state = "error"
+        S.fetch_error = L("天气响应格式错误", "Invalid weather response")
+    else
+        local decoded_ok, decoded = pcall(json.decode, payload)
+        local weather = decoded_ok and extract_weather(decoded) or nil
+        if weather then
+            S.weather = weather
+            S.fetch_state = "idle"
+            S.fetch_error = nil
+            S.notice = nil
+            S.waiting_wifi = false
+            mark_dirty()
+            persist()
+            success = true
+            start_reverse_lookup()
+            if S.screen == "hourly" then
+                S.hour_page = clamp(S.hour_page, 0, hour_page_count() - 1)
+                local per = hour_per_page()
+                S.hour_selected = clamp(
+                    S.hour_selected,
+                    S.hour_page * per + 1,
+                    math.min(24, S.hour_page * per + per)
+                )
+            end
+        else
+            S.fetch_state = "error"
+            S.fetch_error = L("天气响应不完整，已保留旧天气", "Incomplete weather response; previous data kept")
+        end
+    end
+    if S.screen == "watch" then
+        if success then
+            S.watch.refresh_count = S.watch.refresh_count + 1
+            if S.watch.refresh_count >= 6 then
+                S.watch.refresh_count = 0
+                schedule_watch()
+                present("full")
+                return
+            end
+        end
+        schedule_watch()
+        present("page")
+    else
+        schedule_nonwatch()
+        present("page")
+    end
+end
+
+function on_exit()
+    cleanup_app()
+end
+
+function leave_app()
+    cleanup_app()
+end
+
+return {
+    state = function()
+        return S
+    end,
+    url = api_url,
+    draw = draw_current,
+    hits = function()
+        return hits
+    end,
+    actions = ACT,
+    persist = persist,
+    cleanup = cleanup_app,
+    parse_weather = extract_weather,
+    search_url = geocoding_url,
+    parse_search = parse_geocoding_results,
+}

@@ -1,8 +1,8 @@
 # lumi_apps — Lumi for Pico Lua 应用开发指引
 
-`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/boxoban/` 与 `apps/magic-tower-classic/` 的开发和多视口模拟器回归经验整理。
+`lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/boxoban/`、`apps/magic-tower-classic/` 与 `apps/weather/` 的开发和多视口模拟器回归经验整理。
 
-当前 `lumi_apps` 集合包含 `2048`、`推箱子` 和 `魔塔·经典` 三个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
+当前 `lumi_apps` 集合包含 `2048`、`推箱子`、`魔塔·经典` 和 `天气简报` 四个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
 
 > **免责声明**
 >
@@ -1393,6 +1393,28 @@ tools/check_classic_magic_tower_runtime.lua
 - 设置页竖屏回归断言：“战斗 / 反馈 / 界面 / 结算”分区标题与“清残影间隔”字号不小于 20px，反馈卡片与界面分组之间留足间距，新增的结算弹窗开关卡片与底部说明卡不超出 `684×1182` 与 `684×1216` 视口，且不再提供“清除当前游戏存档”。
 - 另用 `tools/simulator_runtime.lua` 和浏览器模拟器在竖屏 `684×1182` 与横屏 `1182×684` 下驱动真实应用，确认开场 4 页旁白、玩家从最下方中央格先走到仙子面前再上滑撞仙子触发序章 16 页对话、658px 棋盘与手势移动、标题页/设置页（无清档入口、含结算弹窗开关）/游戏菜单/分区后的当前进度与双存档列表/对话/战斗的新版灰阶界面、浅灰砖墙、`save.json` 自动保存与续玩、`slot2.json`/`slot3.json` 手动存档、`settings.json` 独立持久化、关闭拾取弹窗后直接拾取、自动跳过按设置显示或隐藏合并结算，以及战斗内“跳过战斗”保留；同时核对放大后的文字绘制宽度不超过各自 `max_width`。
 - 运行 `texluac -p` 检查 `apps/magic-tower-classic/payload/main.lua`，核对 DAP manifest、PNG 图标，并用 `tools/build_dap.py` 检查生成的 DAP。
+
+#### 天气简报
+
+`apps/weather/` 是联网天气与值守模式参考应用，文件：
+
+```text
+apps/weather/manifest.json
+apps/weather/payload/main.lua
+apps/weather/payload/i18n.json
+apps/weather/payload/icons/read_0.png
+```
+
+1. **默认地点与单次天气请求**：未保存自定义地点时默认使用南京市中心 `32.0603, 118.7969`，首次启动即进入首页并请求天气；坐标编辑页也预填该值。`net.request` 使用固定的 Open-Meteo `/v1/forecast` URL，一次请求 `current`、`hourly` 与 `daily`；`forecast_hours=24` 从当前整点起返回 24 项，`forecast_days=7` 返回 7 天，`timezone=auto`、`wind_speed_unit=ms`、`timeformat=unixtime`。实测精简响应约 2.7 KB，URL 保持在 1023 字节限制内。
+2. **城市名搜索（经纬度入口保留）**：坐标编辑页提供“按城市名搜索”按钮，通过 `ui.input` 获取查询并在 `on_input` 中启动 Open-Meteo Geocoding 请求：`https://geocoding-api.open-meteo.com/v1/search?name=...&count=5&language=zh|en&format=json`。结果页列出最多 5 个候选（名称、行政区、国家、经纬度），选择后把名称与坐标写入当前地点并立即请求天气；搜索失败或空结果可返回原数字键盘，未保存的坐标输入不受影响。搜索到的城市标记为 `city_source=geocoding`，跳过 Nominatim 反查。
+3. **坐标输入与城市反查**：经纬度数字键盘和校验逻辑完整保留。Open-Meteo 天气与地理编码均不支持坐标反查，因此坐标保存后天气成功时额外请求一次 Nominatim `reverse`（`accept-language=zh-CN` / `en`，自定义 User-Agent）。中文结果从 `display_name` 提取市级名称，其他语言回退 `address.city/town/...`；结果随位置缓存，切换地点会取消旧请求，失败时仅显示坐标。界面保留 OpenStreetMap 署名，遵守 ODbL。
+4. **规范化快照与小存档**：响应经 `pcall(json.decode)` 后校验字段类型、数组长度与范围，只保留界面所需字段并复用同一组规范化表。`save.json` 为 schema 版本 1，保存经纬度、缓存城市名及来源、天气快照；完整 24h + 7d 快照写入后约 1.7 KB。未知版本或损坏顶层数据回退默认值，有效地点不会因坏天气快照被丢弃。
+5. **写入失败重试**：地点保存、天气成功、城市搜索选择与城市反查成功都是显式 checkpoint；`json.encode` 或 `fs.write` 失败（返回 `false`、`nil + err` 或抛错）时保留 dirty 标记，下一次成功写入或退出时重试。`on_exit` / `leave_app` 共用防重清理，只写一次未落盘状态。
+6. **真机像素界面**：采用单色“气象纸页”：地点行显示“城市名 · 经纬度”，首页大温度主卡、四项指标、未来 6 小时；逐时曲线与降水概率每页 6 项（横屏 8 项）；7 日清单共用周温标范围条；坐标键盘自带 `0 / 小数点 / 负号 / 退格 / 清空 / 下一项`，城市搜索页在四种视口直接按当前 `W,H` 排列表单和结果。天气符号全部由 `gfx.circle / line / rrect / fill` 绘制，不依赖位图或 `gfx.image`。
+7. **四视口与软键**：所有屏幕按 `gfx.size()` 直接排版，覆盖 `684×1182`、`1182×684`、`684×1216`、`1216×684`；搜索页左键返回编辑页、右键重新搜索，其余软键按物理左右语义随屏幕方向交换。网络失败保留旧天气；未连接 Wi-Fi 时普通页面以 1 秒定时器轮询最多 60 秒，值守模式不忙等，只在下个整点或手动刷新时重试。
+8. **值守模式对齐内置翻页桌钟**：进入时 `keep_awake(true)`、`doze(false)`，记录并隐藏软键；空闲时定时器对准下一分钟，分钟回调只读 `sys.time()`，小时变化才请求天气并刷新，且自动请求之间至少间隔 45 分钟，避免 14:59 刚更新、15:00 又重复联网与刷屏。每次重排值守定时器都保持 `doze(false)`；控制胶囊展开时用 1 秒定时器检查 15 秒闲置，收起后恢复隐藏软键；不调用会关闭触摸芯片的 `sys.doze(true)`。`on_wake` 展开控制并补刷过期数据，退出时统一 `set_timer(0)`、`doze(false)`、`keep_awake(false)` 并恢复软键。
+9. **值守边界**：应用退出、用户锁屏或系统切走后没有后台定时更新；Lua 也不能关闭 Wi-Fi 射频。值守每小时最多一次自动请求，刷新失败不自动高频重试。真机发布前需验证从系统 tickless 浅睡中整点发起 Wi-Fi 请求的可靠性和一夜耗电。
+10. **验证方式**：`python3 tools/check_weather.py` 统一校验 manifest、i18n、PNG 图标、Lua 语法、运行时与 DAP。`texlua tools/check_weather_runtime.lua` 覆盖严格整数 `gfx` mock、四视口全部屏幕、输入校验、城市名搜索候选与选点、城市反查与失败回退、单请求防重、过期回调忽略、换地点取消旧请求、HTTP / JSON 失败保留旧天气、三种写入失败重试、存档回环、损坏 / 未知版本回退、值守定时器 / 控制条 / 唤醒 / 退出清理与完整快照大小。另用 `tools/simulator_runtime.lua` 实际执行 `json.encode` / `decode` 的地点、城市与天气快照保存和重启恢复。
 
 ---
 

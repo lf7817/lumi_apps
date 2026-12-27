@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Generate the 256x256 Weather Brief icon with only the Python stdlib."""
+
+from __future__ import annotations
+
+import math
+import struct
+import zlib
+from pathlib import Path
+
+
+SIZE = 256
+SCALE = 3
+W = SIZE * SCALE
+PAPER = (251, 250, 246, 255)
+INK = (17, 17, 17, 255)
+
+
+def rounded_rect(canvas: bytearray, x: float, y: float, w: float, h: float, r: float, color):
+    x0, y0 = x * SCALE, y * SCALE
+    x1, y1 = (x + w) * SCALE, (y + h) * SCALE
+    radius = r * SCALE
+    for py in range(max(0, int(y0) - 1), min(W, int(y1) + 2)):
+        for px in range(max(0, int(x0) - 1), min(W, int(x1) + 2)):
+            cx = min(max(px + 0.5, x0 + radius), x1 - radius)
+            cy = min(max(py + 0.5, y0 + radius), y1 - radius)
+            if (px + 0.5 - cx) ** 2 + (py + 0.5 - cy) ** 2 <= radius * radius:
+                _put(canvas, px, py, color)
+
+
+def circle(canvas: bytearray, cx: float, cy: float, radius: float, color):
+    cx, cy, radius = cx * SCALE, cy * SCALE, radius * SCALE
+    for py in range(max(0, int(cy - radius) - 1), min(W, int(cy + radius) + 2)):
+        for px in range(max(0, int(cx - radius) - 1), min(W, int(cx + radius) + 2)):
+            if (px + 0.5 - cx) ** 2 + (py + 0.5 - cy) ** 2 <= radius * radius:
+                _put(canvas, px, py, color)
+
+
+def line(canvas: bytearray, x1: float, y1: float, x2: float, y2: float, width: float, color):
+    x1, y1, x2, y2 = x1 * SCALE, y1 * SCALE, x2 * SCALE, y2 * SCALE
+    half = width * SCALE / 2
+    minx, maxx = int(min(x1, x2) - half - 1), int(max(x1, x2) + half + 2)
+    miny, maxy = int(min(y1, y2) - half - 1), int(max(y1, y2) + half + 2)
+    dx, dy = x2 - x1, y2 - y1
+    length2 = dx * dx + dy * dy or 1
+    for py in range(max(0, miny), min(W, maxy)):
+        for px in range(max(0, minx), min(W, maxx)):
+            t = ((px + 0.5 - x1) * dx + (py + 0.5 - y1) * dy) / length2
+            t = min(1.0, max(0.0, t))
+            qx, qy = x1 + t * dx, y1 + t * dy
+            if (px + 0.5 - qx) ** 2 + (py + 0.5 - qy) ** 2 <= half * half:
+                _put(canvas, px, py, color)
+
+
+def _put(canvas: bytearray, x: int, y: int, color):
+    if 0 <= x < W and 0 <= y < W:
+        offset = (y * W + x) * 4
+        canvas[offset : offset + 4] = bytes(color)
+
+
+def downsample(canvas: bytearray) -> bytes:
+    output = bytearray(SIZE * SIZE * 4)
+    total = SCALE * SCALE
+    for y in range(SIZE):
+        for x in range(SIZE):
+            red = green = blue = alpha = 0
+            for sy in range(SCALE):
+                for sx in range(SCALE):
+                    offset = ((y * SCALE + sy) * W + x * SCALE + sx) * 4
+                    r, g, b, a = canvas[offset : offset + 4]
+                    red += r * a
+                    green += g * a
+                    blue += b * a
+                    alpha += a
+            offset = (y * SIZE + x) * 4
+            if alpha:
+                output[offset : offset + 4] = bytes(
+                    (
+                        red // alpha,
+                        green // alpha,
+                        blue // alpha,
+                        alpha // total,
+                    )
+                )
+    return bytes(output)
+
+
+def png_chunk(kind: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    )
+
+
+def write_png(path: Path, rgba: bytes):
+    rows = b"".join(
+        b"\x00" + rgba[y * SIZE * 4 : (y + 1) * SIZE * 4] for y in range(SIZE)
+    )
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0))
+        + png_chunk(b"IDAT", zlib.compress(rows, 9))
+        + png_chunk(b"IEND", b"")
+    )
+    path.write_bytes(png)
+
+
+def main():
+    canvas = bytearray(W * W * 4)
+
+    rounded_rect(canvas, 8, 8, 240, 240, 50, INK)
+    rounded_rect(canvas, 18, 18, 220, 220, 42, PAPER)
+
+    sun_x, sun_y = 94, 92
+    circle(canvas, sun_x, sun_y, 37, INK)
+    circle(canvas, sun_x, sun_y, 23, PAPER)
+    for index in range(8):
+        angle = index * math.pi / 4
+        x1 = sun_x + math.cos(angle) * 51
+        y1 = sun_y + math.sin(angle) * 51
+        x2 = sun_x + math.cos(angle) * 67
+        y2 = sun_y + math.sin(angle) * 67
+        line(canvas, x1, y1, x2, y2, 8, INK)
+
+    circle(canvas, 116, 164, 34, INK)
+    circle(canvas, 158, 139, 45, INK)
+    circle(canvas, 199, 163, 31, INK)
+    rounded_rect(canvas, 84, 151, 148, 47, 23, INK)
+    line(canvas, 116, 213, 106, 231, 8, INK)
+    line(canvas, 158, 213, 148, 231, 8, INK)
+    line(canvas, 200, 213, 190, 231, 8, INK)
+
+    output = Path("apps/weather/payload/icons/read_0.png")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    write_png(output, downsample(canvas))
+
+
+if __name__ == "__main__":
+    main()

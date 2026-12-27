@@ -2,7 +2,7 @@
 
 面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。
 
-`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子** 和 **魔塔·经典**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
+`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子**、**魔塔·经典** 和 **天气简报**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
 
 > **固件兼容范围：** 本仓库的 `.dap` 应用与开发指引适配固件 1.0.4 及以上版本。1.0.5 未改动 Lua 运行时、Lua API、DAP 格式和内置 8 个应用，按 1.0.4 规范打包的 `.dap` 可直接在 1.0.5 上使用；不兼容 1.0.2 及更早版本。
 
@@ -23,10 +23,11 @@
 | [`2048`](apps/2048/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/2048.dap) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
 | [`boxoban`](apps/boxoban/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/boxoban.dap) | 推箱子：Boxoban 数据 12 卷 360 关；“货运档案”界面、纯手势移动、星级评价、残局续玩与卷册进度 |
 | [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/magic-tower-classic.dap) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
+| [`weather`](apps/weather/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/weather.dap) | Open-Meteo 经纬度天气（默认南京）：当前实况、24 小时逐时、7 日预报与整点值守模式 |
 
 每个 `apps/<应用ID>/` 目录都是开发源目录；新增应用时沿用相同结构即可。安装前用 `tools/build_dap.py` 生成 `.dap`，再直接放到 `/sdcard/apps/`。
 
-三款应用使用统一的系统软键语义：物理左侧按键为返回 / 关闭 / 取消，根页面（无上一级时）为退出应用；物理右侧按键为开始 / 继续 / 确认等主要操作，不承担退出；横屏时自动交换 `0` / `2` 的物理位置。
+四款应用使用统一的系统软键语义：物理左侧按键为返回 / 关闭 / 取消，根页面（无上一级时）为退出应用；物理右侧按键为开始 / 继续 / 确认 / 刷新等主要操作，不承担退出；横屏时自动交换 `0` / `2` 的物理位置。
 
 静态站点会生成 `downloads/<应用ID>.dap`；本地可从源码重新构建：
 
@@ -61,6 +62,12 @@ lumi_apps/
         main.lua
         i18n.json
         icons/read_0.png
+    weather/              # Open-Meteo 天气简报
+      manifest.json
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
   docs/
     design/
       README.md           # 预览图与导出约定
@@ -72,7 +79,9 @@ lumi_apps/
     simulator_web/        # Bun + TypeScript 静态网页模拟器
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
+    check_weather_runtime.lua            # 天气 App 四视口、联网、存档与值守回归
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 payload/main.lua
+    build_weather_icon.py                # 生成天气 App 的 256×256 图标
     magic-tower-classic/                 # 经典魔塔可读源文件（main.source.lua）
     lua_minify.py         # Lua 压缩与局部变量短名化的公共实现
     build_dap.py          # 生成 Lumi 1.0.4+ DAP 应用包
@@ -85,6 +94,8 @@ lumi_apps/
 | [`tools/simulator_web/`](tools/simulator_web/) | 可在浏览器和静态托管平台运行的 TypeScript 模拟器；Lua 5.4 WASM 运行在 Web Worker 中，每个标签页使用独立会话 |
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
 | [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/payload/main.lua` |
+| [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
+| [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与值守调度回归 |
 | [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<应用ID>/` 生成 1.0.4+ 使用的 `.dap` ZIP 包 |
 
 ## 应用说明：2048
@@ -284,6 +295,53 @@ python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.
 - 取得风之罗盘后点“楼层”打开传送面板，可前往任何到过的楼层；图鉴与楼层面板用“上一页 / 下一页”翻页
 - 软键语义：标题页左键退出、右键继续/开始；游戏页左键返回标题页、右键打开菜单（自动寻路时变为“取消”）；规则说明页左键返回、右侧显示 `—`，不再出现两个“返回”；对话左键“跳过”、右键继续；物品获得与信息提示中左右键均可关闭；战斗进行中右键可跳过、无动作的一侧显示 `—`，自动结算、胜利或战利品页右键确认；设置页左键返回、右侧显示 `—`；横竖屏自动交换 `0` / `2` 的物理位置
 
+## 应用说明：天气简报
+
+<img src="apps/weather/payload/icons/read_0.png" width="144" alt="天气简报应用图标">
+
+`apps/weather/` 是使用 Open-Meteo 的天气应用。未保存自定义地点时默认使用南京市中心坐标 `32.0603°N, 118.7969°E`；用户既可按城市名搜索候选地点，也可继续输入 WGS84 纬度与经度。城市名搜索使用 Open-Meteo Geocoding 获取经纬度，坐标方式则额外查询一次 OpenStreetMap Nominatim 补城市名；两者都会缓存结果并显示“城市 · 经纬度”。
+
+### 特性
+
+- Open-Meteo `/v1/forecast` 单次请求返回当前实况、24 小时逐时与 7 日预报；固定字段和 `forecast_hours=24&forecast_days=7` 控制载荷，实测精简响应仅数 KB
+- 单色“气象纸页”界面：当前温度大字号主卡、四项关键指标、未来 6 小时预览、可翻页逐时曲线与降水概率、共享温标范围的 7 日清单
+- 自带经纬度数字键盘，支持小数点、负号（南纬 / 西经）、退格与范围校验；横竖屏均使用真实像素触控区
+- 城市名搜索与经纬度输入并存：点“按城市名搜索”调用系统输入框，列出最多 5 个 Open-Meteo Geocoding 候选；选中后写入经纬度并立即获取天气，搜索失败可随时返回数字键盘
+- 坐标反查城市名：使用 Nominatim `reverse` 获取市级名称并随位置缓存，不重复查询；切换地点会取消旧请求，查询失败不影响天气显示
+- 四个页签：现在、逐时、7日、值守；物理左键在根页退出，右键刷新；编辑、逐时、7日与值守页面的软键随上下文切换
+- 值守模式对齐内置翻页桌钟：`keep_awake(true)`、每次调度保持 `doze(false)` 与系统自动 tickless 浅睡，不启用会关闭触摸芯片的 `doze(true)`；空闲时隐藏软键，按下一分钟对齐定时器，整点才联网并刷新；自动请求至少间隔 45 分钟，避免刚更新又在邻近整点重复联网
+- 值守控制胶囊在轻点或滑动后出现，提供退出值守、立即刷新、清除残影；15 秒无操作自动收起。`on_wake` 会检查过期数据并补做刷新，退出时统一停表、关闭常亮并恢复原软键状态
+- `save.json` 使用 schema 版本 1，仅保存经纬度、缓存城市名、规范化天气快照与获取时间；损坏的顶层数据或未知版本回退默认值，有效地点不会因坏天气快照被丢弃
+- 写入失败（返回 `false`、`nil + err` 或抛错）保留待保存状态，在下次成功保存或退出时重试；退出只补写脏状态，`leave_app` / `on_exit` 不重复写入
+- 所有数据页面与值守看板保留 `Open-Meteo.com` 来源署名；全屏布局直接使用 `gfx.size()` 适配 `684×1182`、`1182×684`、`684×1216`、`1216×684`
+
+### 数据来源与许可
+
+- 天气数据：[Open-Meteo](https://open-meteo.com/)，采用 CC BY 4.0；免费 API 用于非商业用途，官方限额为每日 10,000 次、每小时 5,000 次、每分钟 600 次
+- 城市搜索：[Open-Meteo Geocoding](https://geocoding-api.open-meteo.com/)，位置数据基于 GeoNames；搜索结果会显示候选行政区与国家，选中后缓存名称与坐标
+- 城市反查：[OpenStreetMap Nominatim](https://nominatim.openstreetmap.org/)，地点数据 © OpenStreetMap contributors，ODbL；仅对用户保存的坐标做一次性查询并缓存，不用于自动补全或周期轮询，请求间隔至少 1 秒，网络失败时退回仅显示坐标
+- 应用使用精简字段并缓存结果：普通页面 15 分钟内复用缓存，值守模式每小时最多自动请求一次；手动刷新和整点更新都只保留一个在途请求
+- 应用退出、用户锁屏或系统切走后不会在后台继续更新；Lua 也不能关闭 Wi-Fi 射频。值守续航与长时联网唤醒仍需在目标真机实测
+
+### 安装
+
+```bash
+python3 tools/build_dap.py apps/weather -o dist/weather.dap
+```
+
+把 `dist/weather.dap` 复制到 `/sdcard/apps/weather.dap`，在「设置 → 未知来源应用」中开启后打开「天气简报」。应用数据写入：
+
+```text
+/sdcard/apps/data/weather/save.json
+```
+
+### 操作方式
+
+- 首次启动直接请求并显示南京天气；点“修改”进入坐标编辑页，可用“按城市名搜索”选择城市，也可继续用数字键盘输入经纬度；保存后立即请求新地点天气，Wi-Fi 未连接时显示等待状态与“打开 Wi-Fi 设置”
+- 首页点“修改”重新编辑坐标；四页签切换“现在 / 逐时 / 7日 / 值守”；右上角刷新按钮和物理右键都可手动刷新
+- 逐时页每 6 小时（横屏 8 小时）一页，点时段切换下方详情；7 日页点任一天，在详情卡查看体感、降水、日出日落、最大风、UV 与主导风向
+- 值守页进入后短暂显示控制栏，随后进入全屏看板；轻点、滑动或按右键重新显示控制，左键直接退出值守返回首页
+
 ## 开发 Lumi Lua 应用
 
 外部应用使用明文 Lua 5.4 源码，最终打包为 `.dap`。在 `apps/` 下为每个新应用建立独立目录：
@@ -371,6 +429,7 @@ bun test
 - 系统全局静音、音量等设置没有暴露给 Lua，应用只能控制自己主动调用的声音接口。
 - Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。
 - 本地与浏览器模拟器已对齐 684×1216 / 1216×684 屏幕与逻辑坐标系、34px 系统栏对应用视口的扣减、灰阶色值和字宽/字高规则；中文字体、图标细节、刷新耗时、残影和联网行为仍与真机存在差异，发布前仍需实机验证。
+- 天气简报的值守模式已在 mock 与真实模拟器运行时中验证 `keep_awake(true)` / `doze(false)`、按分钟定时与整点请求逻辑；从系统 tickless 浅睡中联网、不同 Wi-Fi 功耗档位和一夜值守续航仍需目标真机确认。
 - 系统手势在实机上的触发与方向受固件和方向影响；2048、推箱子与魔塔·经典都采用系统手势加触摸回退双路径，并保留关键屏幕按钮，发布前需要在真机复核滑动体验。
 - 升级固件后，接口地址或行为可能变化，请重新验证。
 
