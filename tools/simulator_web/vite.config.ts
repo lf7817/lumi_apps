@@ -111,7 +111,15 @@ function lumiDownloadAssetsPlugin(): Plugin {
           next();
           return;
         }
-        const archive = await buildDapArchive(appsDir, appId).catch(
+        const { publicApps } = await scanApps(appsDir);
+        const app = publicApps.find(
+          (candidate) =>
+            candidate.id === appId || candidate.sourceDirectory === appId,
+        );
+        const archive = await buildDapArchive(
+          appsDir,
+          app?.sourceDirectory ?? appId,
+        ).catch(
           () => null,
         );
         if (!archive) {
@@ -130,7 +138,10 @@ function lumiDownloadAssetsPlugin(): Plugin {
     async generateBundle() {
       const { publicApps } = await scanApps(appsDir);
       for (const app of publicApps) {
-        const archive = await buildDapArchive(appsDir, app.id);
+        const archive = await buildDapArchive(
+          appsDir,
+          app.sourceDirectory ?? app.id,
+        );
         if (archive) {
           this.emitFile({
             type: "asset",

@@ -20,22 +20,24 @@
 
 | 应用 | 状态 | DAP 下载 | 说明 |
 | --- | --- | --- | --- |
-| [`2048`](apps/2048/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/2048.dap) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
-| [`boxoban`](apps/boxoban/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/boxoban.dap) | 推箱子：Boxoban 数据 12 卷 360 关；“货运档案”界面、纯手势移动、星级评价、残局续玩与卷册进度 |
-| [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/magic-tower-classic.dap) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
-| [`weather`](apps/weather/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/weather.dap) | Open-Meteo 经纬度天气（默认南京）：当前实况、24 小时逐时、7 日预报与整点值守模式 |
+| [`2048`](apps/2048/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.2048.dap) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
+| [`boxoban`](apps/boxoban/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.boxoban.dap) | 推箱子：Boxoban 数据 12 卷 360 关；“货运档案”界面、纯手势移动、星级评价、残局续玩与卷册进度 |
+| [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.magic-tower-classic.dap) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
+| [`weather`](apps/weather/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.weather.dap) | Open-Meteo 经纬度天气（默认南京）：当前实况、24 小时逐时、7 日预报与整点值守模式 |
 
-每个 `apps/<应用ID>/` 目录都是开发源目录；新增应用时沿用相同结构即可。安装前用 `tools/build_dap.py` 生成 `.dap`，再直接放到 `/sdcard/apps/`。
+每个 `apps/<目录名>/` 目录都是开发源目录；新增应用时沿用相同结构即可。安装前用 `tools/build_dap.py` 生成 `.dap`，再直接放到 `/sdcard/apps/`。
+
+应用包标识（manifest 中的 `appId`）统一使用 `lf7817.<应用名>`，例如 `lf7817.2048`，与官方 `mindreset.*` 命名方式保持一致；源码目录名仍使用简洁的应用名。
 
 四款应用使用统一的系统软键语义：物理左侧按键为返回 / 关闭 / 取消，根页面（无上一级时）为退出应用；物理右侧按键为开始 / 继续 / 确认 / 刷新等主要操作，不承担退出；横屏时自动交换 `0` / `2` 的物理位置。
 
-静态站点会生成 `downloads/<应用ID>.dap`；本地可从源码重新构建：
+静态站点会生成 `downloads/<appId>.dap`；本地可从源码重新构建：
 
 ```bash
 python3 tools/build_dap.py --all apps -o dist
 ```
 
-生成的 `dist/<应用ID>.dap` 直接复制到 TF 卡 `/sdcard/apps/`，不要解压；外部包首次启动前需在「设置 → 未知来源应用」中开启。
+生成的 `dist/<appId>.dap` 直接复制到 TF 卡 `/sdcard/apps/`，不要解压；外部包首次启动前需在「设置 → 未知来源应用」中开启。
 
 ## 仓库结构
 
@@ -96,7 +98,7 @@ lumi_apps/
 | [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/payload/main.lua` |
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与值守调度回归 |
-| [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<应用ID>/` 生成 1.0.4+ 使用的 `.dap` ZIP 包 |
+| [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<目录名>/` 生成 1.0.4+ 使用的 `.dap` ZIP 包 |
 
 ## 应用说明：2048
 
@@ -127,13 +129,13 @@ lumi_apps/
 2. 生成 DAP（适配 1.0.4+）：
 
 ```bash
-python3 tools/build_dap.py apps/2048 -o dist/2048.dap
+python3 tools/build_dap.py apps/2048 -o dist/lf7817.2048.dap
 ```
 
-3. 把 `dist/2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
+3. 把 `dist/lf7817.2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
 
 ```text
-/sdcard/apps/2048.dap
+/sdcard/apps/lf7817.2048.dap
 ```
 
 4. 插卡、重启设备，在「设置 → 未知来源应用」中开启外部应用，然后在“应用”列表中打开 `2048`。
@@ -141,7 +143,7 @@ python3 tools/build_dap.py apps/2048 -o dist/2048.dap
 游戏存档由应用自动写入：
 
 ```text
-/sdcard/apps/data/2048/save.json
+/sdcard/apps/data/lf7817.2048/save.json
 ```
 
 ### 操作方式
@@ -194,13 +196,13 @@ python3 tools/build_dap.py apps/2048 -o dist/2048.dap
 2. 生成 DAP（适配 1.0.4+）：
 
 ```bash
-python3 tools/build_dap.py apps/boxoban -o dist/boxoban.dap
+python3 tools/build_dap.py apps/boxoban -o dist/lf7817.boxoban.dap
 ```
 
-3. 把 `dist/boxoban.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
+3. 把 `dist/lf7817.boxoban.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
 
 ```text
-/sdcard/apps/boxoban.dap
+/sdcard/apps/lf7817.boxoban.dap
 ```
 
 4. 插卡、重启设备，在「设置 → 未知来源应用」中开启外部应用，然后在应用列表中打开 `推箱子`。
@@ -208,7 +210,7 @@ python3 tools/build_dap.py apps/boxoban -o dist/boxoban.dap
 游戏存档由应用自动写入：
 
 ```text
-/sdcard/apps/data/boxoban/save.json
+/sdcard/apps/data/lf7817.boxoban/save.json
 ```
 
 ### 操作方式
@@ -258,13 +260,13 @@ python3 tools/build_dap.py apps/boxoban -o dist/boxoban.dap
 1. 生成 DAP（适配 1.0.4+）：
 
 ```bash
-python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.dap
+python3 tools/build_dap.py apps/magic-tower-classic -o dist/lf7817.magic-tower-classic.dap
 ```
 
-2. 把 `dist/magic-tower-classic.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
+2. 把 `dist/lf7817.magic-tower-classic.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
 
 ```text
-/sdcard/apps/magic-tower-classic.dap
+/sdcard/apps/lf7817.magic-tower-classic.dap
 ```
 
 3. 插卡、重启设备，在「设置 → 未知来源应用」中开启外部应用，然后在“应用”列表中打开 `魔塔·经典`。
@@ -272,12 +274,12 @@ python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.
 游戏数据文件：
 
 ```text
-/sdcard/apps/data/magic-tower-classic/save.json
-/sdcard/apps/data/magic-tower-classic/slot2.json
-/sdcard/apps/data/magic-tower-classic/slot2.json.meta
-/sdcard/apps/data/magic-tower-classic/slot3.json
-/sdcard/apps/data/magic-tower-classic/slot3.json.meta
-/sdcard/apps/data/magic-tower-classic/settings.json
+/sdcard/apps/data/lf7817.magic-tower-classic/save.json
+/sdcard/apps/data/lf7817.magic-tower-classic/slot2.json
+/sdcard/apps/data/lf7817.magic-tower-classic/slot2.json.meta
+/sdcard/apps/data/lf7817.magic-tower-classic/slot3.json
+/sdcard/apps/data/lf7817.magic-tower-classic/slot3.json.meta
+/sdcard/apps/data/lf7817.magic-tower-classic/settings.json
 ```
 
 ### 操作方式
@@ -306,7 +308,7 @@ python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.
 - Open-Meteo `/v1/forecast` 单次请求返回当前实况、24 小时逐时与 7 日预报；固定字段和 `forecast_hours=24&forecast_days=7` 控制载荷，实测精简响应仅数 KB
 - 单色“气象纸页”界面：当前温度大字号主卡、四项关键指标、未来 6 小时预览、可翻页逐时曲线与降水概率、共享温标范围的 7 日清单
 - “设置地点”页把经纬度折叠为备用入口：主操作为“自动定位当前城市”，其次为“搜索城市”；数字键盘仅在点“输入经纬度（备用）”后展开，支持小数点、负号（南纬 / 西经）、退格与范围校验
-- IP 自动定位与城市搜索：首次启动（尚未保存自定义地点）或点“自动定位当前城市”时，依次通过 ip-api.com（HTTP，当前真机可用）、ip.sb（HTTPS）与 FreeIPAPI（HTTPS）获取城市与经纬度；成功后立即请求天气并缓存结果，全部失败才回退南京。可能受 VPN、代理或移动网络影响。手动搜索通过系统输入框获取城市名，列出最多 5 个 Open-Meteo Geocoding 候选，选中后立即更新天气
+- IP 自动定位与城市搜索：首次启动（尚未保存自定义地点）或点“自动定位当前城市”时，依次通过 ip-api.com（HTTP，当前真机可用）、ip.sb（HTTPS）与 FreeIPAPI（HTTPS）获取城市与经纬度；ip-api 按界面语言传 `lang=zh-CN` / `en`，中文界面返回中文城市名。成功后立即请求天气并缓存结果；启动时若 Wi-Fi 尚未就绪，先显示南京默认天气并保持等待，Wi-Fi 连接后自动重试定位并替换城市和天气，三个定位服务都失败才回退南京。可能受 VPN、代理或移动网络影响。手动搜索通过系统输入框获取城市名，列出最多 5 个 Open-Meteo Geocoding 候选，选中后立即更新天气
 - 坐标反查城市名：使用 Nominatim `reverse` 获取市级名称并随位置缓存，不重复查询；切换地点会取消旧请求，查询失败不影响天气显示
 - 横竖屏均有地点设置入口：竖屏首页地点行显示图钉、`城市 · 经纬度` 与编辑图标；横屏首页、逐时和 7 日页顶栏在同一行显示图钉、`城市 · 经纬度 · 日期 时间 更新` 与编辑图标，不使用“修改”文字或胶囊框。点击地点行或顶栏地点信息进入“设置地点”页；地点设置页在竖屏竖排、横屏左右分栏，并保留自动定位、城市搜索、坐标备用和定位说明
 - 四个页签：现在、逐时、7日、值守；物理左键在根页退出，右键刷新；设置地点、备用坐标、城市搜索、逐时、7日与值守页面的软键随上下文切换
@@ -328,18 +330,18 @@ python3 tools/build_dap.py apps/magic-tower-classic -o dist/magic-tower-classic.
 ### 安装
 
 ```bash
-python3 tools/build_dap.py apps/weather -o dist/weather.dap
+python3 tools/build_dap.py apps/weather -o dist/lf7817.weather.dap
 ```
 
-把 `dist/weather.dap` 复制到 `/sdcard/apps/weather.dap`，在「设置 → 未知来源应用」中开启后打开「天气简报」。应用数据写入：
+把 `dist/lf7817.weather.dap` 复制到 `/sdcard/apps/lf7817.weather.dap`，在「设置 → 未知来源应用」中开启后打开「天气简报」。应用数据写入：
 
 ```text
-/sdcard/apps/data/weather/save.json
+/sdcard/apps/data/lf7817.weather/save.json
 ```
 
 ### 操作方式
 
-- 首次启动尚未保存地点时先尝试 IP 自动定位，成功则显示该城市天气；定位失败、超时或 Wi-Fi 未连接时回退南京，仍可正常查看默认天气。点首页地点行或横屏顶栏地点信息右侧的编辑图标进入“设置地点”：优先“自动定位当前城市”，其次“搜索城市”，只有点“输入经纬度（备用）”才显示数字键盘；保存后立即请求新地点天气，Wi-Fi 未连接时显示等待状态与“打开 Wi-Fi 设置”
+- 首次启动尚未保存地点时先尝试 IP 自动定位，成功则显示该城市天气；若 Wi-Fi 未就绪，先显示南京默认天气并在联网后自动重试定位；定位服务全部失败或超时时回退南京。点首页地点行或横屏顶栏地点信息右侧的编辑图标进入“设置地点”：优先“自动定位当前城市”，其次“搜索城市”，只有点“输入经纬度（备用）”才显示数字键盘；保存后立即请求新地点天气，Wi-Fi 未连接时显示等待状态与“打开 Wi-Fi 设置”
 - 四页签切换“现在 / 逐时 / 7日 / 值守”；右上角刷新按钮和物理右键都可手动刷新；横屏旋转后软键标签会随当前视口同步更新
 - 逐时页每 6 小时（横屏 8 小时）一页，点时段切换下方详情；7 日页点任一天，在详情卡查看体感、降水、日出日落、最大风、UV 与主导风向
 - 值守页进入后短暂显示控制栏，随后进入全屏看板；轻点、滑动或按右键重新显示控制，左键直接退出值守返回首页
@@ -399,10 +401,10 @@ bun run dev
 - 每个页面实例都有独立的 Lua 虚拟机、画布和虚拟文件系统；一个访问者的操作不会同步到其他访问者
 - 存档写入当前标签页自己的 IndexedDB 命名空间，刷新后保留；普通新标签页从空存档开始，“清空数据”只清当前标签页
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开
-- 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<应用ID>.dap`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
+- 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<appId>.dap`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
-- 支持把本地 `.dap` 包（包括刚下载的 `downloads/<应用ID>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
+- 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
 - 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4+ `sys.app_info` 字段、`quotes` 空实现和应用退出
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 和 `on_wifi` 同步连接状态；可随时切到离线（请求立即返回 `nil, "no_wifi"`）。浏览器请求受目标站点 CORS 限制，独立 `tools/simulator_runtime.lua` 仍为离线模拟；没有本地文件监听和自动重载

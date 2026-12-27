@@ -43,6 +43,8 @@ def check_manifest():
     app_id = manifest.get("appId", "")
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", app_id) or len(app_id.encode()) > 32:
         fail("invalid appId")
+    if app_id != "lf7817.weather":
+        fail(f"unexpected appId: {app_id}")
     version = manifest.get("version", "")
     if not version or len(version.encode()) > 31:
         fail("invalid version")

@@ -123,7 +123,12 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
       }
     }
 
-    const id = directory.name;
+    const manifestAppId = typeof manifest.appId === "string"
+      && DAP_APP_ID_PATTERN.test(manifest.appId)
+      && dapUtf8Length(manifest.appId) <= DAP_MAX_APP_ID_BYTES
+      ? manifest.appId
+      : directory.name;
+    const id = manifestAppId;
     const name = dapLocalizedName(i18nResult.value, id);
     const version =
       typeof manifest.version === "string" && manifest.version
@@ -138,6 +143,7 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
     publicApps.push({
       id,
       key: id,
+      sourceDirectory: directory.name,
       origin: "source",
       name,
       author: "",

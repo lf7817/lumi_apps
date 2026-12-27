@@ -1261,7 +1261,9 @@ test("no-Wi-Fi retry and open settings state", function()
     b.env.on_init()
     check(b.state.request_count == 2,
         "auto IP failure falls back to one default weather attempt")
-    check(b.api.state().ip.state == "error", "auto IP failure is recorded")
+    check(b.api.state().ip.state == "error", "auto IP waiting state is recorded")
+    check(b.api.state().ip.waiting_wifi, "auto IP waits for Wi-Fi instead of giving up")
+    check(b.state.timer_ms == 1000, "auto IP waiting keeps a Wi-Fi poll timer")
     b.api.actions.open_location()
     b.api.actions.open_editor()
     set_editor_values(b, "31.2304", "121.4737")
@@ -1278,6 +1280,56 @@ test("no-Wi-Fi retry and open settings state", function()
     b.api.actions.open_wifi_settings()
     check(b.state.wifi_open_count == 1, "open Wi-Fi settings reaches firmware")
     b.env.on_exit()
+end)
+
+test("first-launch auto IP retries after Wi-Fi becomes ready", function()
+    local b = boot()
+    b.state.request_behavior = "no_wifi"
+    b.env.on_init()
+    check(b.api.state().location_is_default, "default location is shown while offline")
+    check(b.api.state().ip.waiting_wifi, "auto IP keeps waiting for Wi-Fi")
+    check(b.api.state().waiting_wifi, "default weather waits for Wi-Fi too")
+    local before = b.state.request_count
+    b.state.wifi_connected = true
+    b.state.request_behavior = "ok"
+    b.env.on_timer()
+    check(b.state.request_count == before + 2,
+        "Wi-Fi ready retries auto IP and default weather once each")
+    local ip_id = b.state.last_ip_request_id
+    check(ip_id ~= nil, "auto IP restarts after Wi-Fi is ready")
+    local request = b.state.requests[ip_id]
+    check(request.url:find("ip-api.com", 1, true) ~= nil,
+        "auto IP retries from the first provider")
+    check(request.url:find("lang=zh-CN", 1, true) ~= nil,
+        "Chinese UI requests Chinese IP city names")
+    complete_ip(b, {
+        city = "南京市",
+        region = "江苏",
+        country = "中国",
+        latitude = 32.0607,
+        longitude = 118.763,
+    })
+    check(not b.api.state().location_is_default,
+        "auto IP replaces the default location")
+    check(b.api.state().city == "南京市", "auto IP applies the Chinese city name")
+    check(b.api.state().pending_id ~= nil,
+        "auto-located city starts a new weather request")
+    complete_weather(b, make_fixture())
+    check(b.api.state().weather ~= nil, "auto-located weather loads")
+    b.env.on_exit()
+
+    local via_event = boot()
+    via_event.state.request_behavior = "no_wifi"
+    via_event.env.on_init()
+    local event_before = via_event.state.request_count
+    via_event.state.wifi_connected = true
+    via_event.state.request_behavior = "ok"
+    via_event.env.on_wifi(true, "test-wifi")
+    check(via_event.state.request_count == event_before + 2,
+        "on_wifi also retries auto IP and weather immediately")
+    check(not via_event.api.state().ip.waiting_wifi,
+        "on_wifi clears the auto IP waiting flag")
+    via_event.env.on_exit()
 end)
 
 test("IP lookup is tried first and falls back to default Nanjing", function()

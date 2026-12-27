@@ -156,7 +156,7 @@ def check_manifest():
     assert len(raw) <= 1024, "manifest.json 超过 1024 字节"
     manifest = json.loads(raw.decode("utf-8"))
     assert manifest.get("formatVersion") == 1
-    assert manifest.get("appId") == "magic-tower-classic"
+    assert manifest.get("appId") == "lf7817.magic-tower-classic"
     version = manifest.get("version")
     assert isinstance(version, str) and 0 < len(version.encode("utf-8")) <= 31
     devices = manifest.get("device")

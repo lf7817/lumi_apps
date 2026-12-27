@@ -2,7 +2,7 @@
 
 `lumi_apps` 是面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。本指南适配固件 **1.0.4 及以上版本**（已在 1.0.4 / 1.0.5 验证），基于 1.0.4 内置的 8 个 DAP 应用，以及 `apps/2048/`、`apps/boxoban/`、`apps/magic-tower-classic/` 与 `apps/weather/` 的开发和多视口模拟器回归经验整理。
 
-当前 `lumi_apps` 集合包含 `2048`、`推箱子`、`魔塔·经典` 和 `天气简报` 四个应用。后续应用请继续放在 `apps/<应用ID>/` 下，并沿用同一套目录、manifest 和开发规范。
+当前 `lumi_apps` 集合包含 `2048`、`推箱子`、`魔塔·经典` 和 `天气简报` 四个应用。后续应用请继续放在 `apps/<目录名>/` 下，并沿用同一套目录、manifest 和开发规范。
 
 > **免责声明**
 >
@@ -50,7 +50,7 @@
 
 ### 应用集合结构
 
-仓库的 `apps/<应用ID>/` 是开发源目录，并直接采用标准 DAP 目录布局；设备上的应用是 `/sdcard/apps/<名称>.dap` 文件。打包器读取该目录并生成内容相同的 ZIP 包。
+仓库的 `apps/<目录名>/` 是开发源目录，并直接采用标准 DAP 目录布局；设备上的应用是 `/sdcard/apps/<appId>.dap` 文件。打包器读取该目录并生成内容相同的 ZIP 包。
 
 ```text
 lumi_apps/
@@ -85,13 +85,13 @@ lumi_apps/
 2. 在仓库根目录生成 DAP：
 
 ```bash
-python3 tools/build_dap.py apps/2048 -o dist/2048.dap
+python3 tools/build_dap.py apps/2048 -o dist/lf7817.2048.dap
 ```
 
-3. 把 `dist/2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下，最终路径应为：
+3. 把 `dist/lf7817.2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下，最终路径应为：
 
 ```text
-/sdcard/apps/2048.dap
+/sdcard/apps/lf7817.2048.dap
 ```
 
 4. 插卡并重启设备。外部 DAP 会被标记为未签名，首次使用前请在「设置 → 未知来源应用」中开启开关，然后打开“应用”列表中的 `2048`。
@@ -99,7 +99,7 @@ python3 tools/build_dap.py apps/2048 -o dist/2048.dap
 应用运行时，相对路径会落在自己的数据目录：
 
 ```text
-/sdcard/apps/data/2048/save.json
+/sdcard/apps/data/lf7817.2048/save.json
 ```
 
 ### 最小可运行应用
@@ -163,9 +163,9 @@ bun run dev
 - 触摸回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`），均在新标签页打开
-- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
+- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<appId>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
-- 支持把本地 `.dap` 包（包括刚下载的 `downloads/<应用ID>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
+- 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 与 `on_wifi` 回调同步反映连接状态；切到离线后请求立即返回 `nil, "no_wifi"`。联网模拟保留 4 并发上限、取消、超时、256 KiB 响应上限与 `on_net(req_id, ok, status, payload)` 回调，但受浏览器 CORS 与网络策略限制；独立 `simulator_runtime.lua` 仍为离线模拟。中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
 
 可用 `bun run build` 生成 `dist/`，`bun run preview` 本地预览，`bun test` 运行 Lua 会话测试。项目内已包含 Vercel 配置和 GitHub Pages 工作流；部署时静态托管服务只分发不可变文件，不会在服务器上执行 Lua 或保存用户状态。
@@ -193,7 +193,7 @@ bun run dev
 - 扫描流程：打开 `/sdcard/apps` → 过滤 `.dap` 普通文件 → 打开 ZIP → 验证 `manifest.json`、`payload/i18n.json` 与入口脚本 → 写入应用记录并按 `appId` 去重。
 - `payload/main.lua` 在顶层定义全局回调函数，例如 `on_init`、`on_draw`、`on_touch`，不是返回模块表。
 - 顶层 `local` 变量的生命周期等于应用运行期间，可用于保存游戏状态。
-- 仓库 `apps/<应用ID>/` 是开发源目录，不是设备目录；安装前先执行 `python3 tools/build_dap.py` 生成 `.dap`。
+- 仓库 `apps/<目录名>/` 是开发源目录，不是设备目录；安装前先执行 `python3 tools/build_dap.py` 生成 `.dap`。
 
 ### 明文源码、DAP 与内置应用
 
@@ -262,7 +262,7 @@ apps/
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `formatVersion` | number | 固定为 `1` |
-| `appId` | string | 1–32 字节，小写字母、数字、`.`、`_`、`-` |
+| `appId` | string | 1–32 字节，小写字母、数字、`.`、`_`、`-`；推荐使用 `<github-id>.<应用名>`，例如 `lf7817.2048` |
 | `version` | string | 非空，最长 31 字节 |
 | `device` | array | 至少含一个匹配 Lumi for Pico 的设备项 |
 | `device[].series` | string | `read` |
@@ -790,7 +790,7 @@ sys.beep(1800, 120)
 
 ### `fs` 文件接口
 
-1.0.4 及以上版本中相对路径位于当前应用的数据目录 `/sdcard/apps/data/<appId>/`。例如 `appId = "2048"` 时，`fs.write("save.json", raw)` 写入 `/sdcard/apps/data/2048/save.json`。
+1.0.4 及以上版本中相对路径位于当前应用的数据目录 `/sdcard/apps/data/<appId>/`。例如 `appId = "lf7817.2048"` 时，`fs.write("save.json", raw)` 写入 `/sdcard/apps/data/lf7817.2048/save.json`。
 
 ```lua
 local raw = fs.read("save.json")
@@ -1409,8 +1409,8 @@ apps/weather/payload/i18n.json
 apps/weather/payload/icons/read_0.png
 ```
 
-1. **地点选择顺序与单次天气请求**：未保存自定义地点时默认使用南京市中心 `32.0603, 118.7969`，但首次启动会先尝试 IP 自动定位（`location_is_default=true`）：成功则写入城市、坐标并请求该城市天气；三个 IP 服务都失败、超时或 Wi-Fi 未连接时回退默认南京并正常请求天气，`save.json` 保留默认地点标记，下次启动继续尝试 IP 定位；一旦保存了 IP、城市搜索或坐标地点，就不再自动定位。`net.request` 使用固定的 Open-Meteo `/v1/forecast` URL，一次请求 `current`、`hourly` 与 `daily`；`forecast_hours=24` 从当前整点起返回 24 项，`forecast_days=7` 返回 7 天，`timezone=auto`、`wind_speed_unit=ms`、`timeformat=unixtime`。实测精简响应约 2.7 KB，URL 保持在 1023 字节限制内。
-2. **自动定位（IP）**：按顺序尝试三个免密钥接口，任一成功即停止后续请求：① HTTP 的 `http://ip-api.com/json/?fields=status,message,country,regionName,city,lat,lon,query`（返回 `city` / `regionName` / `lat` / `lon`，免费版每分钟 45 次；当前真机唯一可用，因 ESP-IDF x509 证书库不信任 ip.sb / FreeIPAPI 的 Google Trust Services WE1、WE6 证书链，而 Open-Meteo 的 Let's Encrypt 证书链可用）；② `https://api.ip.sb/geoip`；③ `https://freeipapi.com/api/json`（显式 `follow_redirects=true`）。三个接口都直接给出城市与坐标，解析兼容 `city` / `cityName` / `city_name` 与 `region` / `regionName` / `region_name`，经纬度允许字符串数字（含 `lat` / `lon`）；单次超时 8 秒，全部失败、超时或解析无效才回退南京。已移除淘宝公开接口（`accessKey=alibaba-inc` 公共 key 易触发 `max qps`，且 `ip=myip` 可能因网络出口不同返回其他城市）与 GeoJS（部分国内 IP 无 `city` 字段且经纬度偏差较大），也不再使用 `insecure=true` 重试（真机固件会报 `No server verification option set [0x8017]`）。手动点击时 Wi-Fi 未连接会显示错误并用 1 秒定时器 + `on_wifi` 在联网后自动重试；切换城市或坐标会取消未完成的 IP 请求。首页与地点页显示通用的 `IP 定位` 署名，并提示 VPN / 代理可能影响准确性。
+1. **地点选择顺序与单次天气请求**：未保存自定义地点时默认使用南京市中心 `32.0603, 118.7969`，但首次启动会先尝试 IP 自动定位（`location_is_default=true`）：成功则写入城市、坐标并请求该城市天气；三个 IP 服务都失败或超时时回退默认南京并正常请求天气，`save.json` 保留默认地点标记，下次启动继续尝试 IP 定位。启动时若 Wi-Fi 未连接，自动定位不会直接放弃：先请求默认南京天气保证页面可用，同时保留 `ip.waiting_wifi`，用 1 秒定时器轮询并用 `on_wifi` 兜底，Wi-Fi 就绪后自动从第一个服务重试，成功后替换为实际城市和天气。一旦保存了 IP、城市搜索或坐标地点，就不再自动定位。`net.request` 使用固定的 Open-Meteo `/v1/forecast` URL，一次请求 `current`、`hourly` 与 `daily`；`forecast_hours=24` 从当前整点起返回 24 项，`forecast_days=7` 返回 7 天，`timezone=auto`、`wind_speed_unit=ms`、`timeformat=unixtime`。实测精简响应约 2.7 KB，URL 保持在 1023 字节限制内。
+2. **自动定位（IP）**：按顺序尝试三个免密钥接口，任一成功即停止后续请求：① HTTP 的 `http://ip-api.com/json/?fields=status,message,country,regionName,city,lat,lon,query&lang=zh-CN`（英文界面传 `lang=en`；返回 `city` / `regionName` / `lat` / `lon`，免费版每分钟 45 次；当前真机唯一可用，因 ESP-IDF x509 证书库不信任 ip.sb / FreeIPAPI 的 Google Trust Services WE1、WE6 证书链，而 Open-Meteo 的 Let's Encrypt 证书链可用）；② `https://api.ip.sb/geoip`；③ `https://freeipapi.com/api/json`（显式 `follow_redirects=true`）。三个接口都直接给出城市与坐标，解析兼容 `city` / `cityName` / `city_name` 与 `region` / `regionName` / `region_name`，经纬度允许字符串数字（含 `lat` / `lon`）；单次超时 8 秒，全部失败、超时或解析无效才回退南京。已移除淘宝公开接口（`accessKey=alibaba-inc` 公共 key 易触发 `max qps`，且 `ip=myip` 可能因网络出口不同返回其他城市）与 GeoJS（部分国内 IP 无 `city` 字段且经纬度偏差较大），也不再使用 `insecure=true` 重试（真机固件会报 `No server verification option set [0x8017]`）。自动定位与手动点击遇到 `no_wifi` 都会进入 `ip.waiting_wifi` 等待态，通过 1 秒定时器轮询 `sys.wifi_status()` / `net.status()` 并用 `on_wifi` 立即重试；切换城市或坐标会取消未完成的 IP 请求。首页与地点页显示通用的 `IP 定位` 署名，并提示 VPN / 代理可能影响准确性。
 3. **城市名搜索**：地点设置页的“搜索城市”和坐标备用页的“搜索城市”都通过 `ui.input` 获取查询并在 `on_input` 中启动 Open-Meteo Geocoding 请求：`https://geocoding-api.open-meteo.com/v1/search?name=...&count=5&language=zh|en&format=json`。结果页列出最多 5 个候选（名称、行政区、国家、经纬度），选择后把名称与坐标写入当前地点并立即请求天气；搜索失败或空结果可返回打开前的页面（地点设置页或坐标备用页），未保存的输入不受影响。搜索到的城市标记为 `city_source=geocoding`，跳过 Nominatim 反查。
 4. **经纬度备用与城市反查**：经纬度输入不再作为默认页面，而是“设置地点”页底部的“输入经纬度（备用）”入口；展开后保留完整数字键盘、校验和预览（预填当前坐标）。Open-Meteo 天气与地理编码均不支持坐标反查，因此坐标保存后天气成功时额外请求一次 Nominatim `reverse`（`accept-language=zh-CN` / `en`，自定义 User-Agent）。中文结果从 `display_name` 提取市级名称，其他语言回退 `address.city/town/...`；结果随位置缓存，切换地点会取消旧请求，失败时仅显示坐标。界面保留 OpenStreetMap 署名，遵守 ODbL。
 5. **规范化快照与小存档**：响应经 `pcall(json.decode)` 后校验字段类型、数组长度与范围，只保留界面所需字段并复用同一组规范化表。`save.json` 为 schema 版本 1，保存经纬度、可选默认地点标记、缓存城市名及来源（`ip` / `geocoding` / `osm`）、天气快照；完整 24h + 7d 快照写入后约 1.7 KB。未知版本或损坏顶层数据回退默认值，有效地点不会因坏天气快照被丢弃。
@@ -1419,7 +1419,7 @@ apps/weather/payload/icons/read_0.png
 8. **四视口与软键**：所有屏幕按 `gfx.size()` 直接排版，覆盖 `684×1182`、`1182×684`、`684×1216`、`1216×684`；横屏首页、逐时、7 日页顶栏共用含地点信息与编辑图标的地点入口。地点设置页左键返回、右键定位；坐标备用页左键取消、右键保存；搜索页左键返回来源页、右键重新搜索；旋转后 `draw_current` 发现横竖屏变化会重新调用 `update_keys()` 同步物理左右标签。网络失败保留旧天气；普通页面等待 Wi-Fi 时以 1 秒定时器轮询最多 60 秒，值守模式不忙等，只在下个整点或手动刷新时重试。
 9. **值守模式对齐内置翻页桌钟**：进入时 `keep_awake(true)`、`doze(false)`，记录并隐藏软键；空闲时定时器对准下一分钟，分钟回调只读 `sys.time()`，小时变化才请求天气并刷新，且自动请求之间至少间隔 45 分钟，避免 14:59 刚更新、15:00 又重复联网与刷屏。每次重排值守定时器都保持 `doze(false)`；控制胶囊展开时用 1 秒定时器检查 15 秒闲置，收起后恢复隐藏软键；不调用会关闭触摸芯片的 `sys.doze(true)`。`on_wake` 展开控制并补刷过期数据，退出时统一 `set_timer(0)`、`doze(false)`、`keep_awake(false)` 并恢复软键。
 10. **值守边界**：应用退出、用户锁屏或系统切走后没有后台定时更新；Lua 也不能关闭 Wi-Fi 射频。值守每小时最多一次自动请求，刷新失败不自动高频重试。真机发布前需验证从系统 tickless 浅睡中整点发起 Wi-Fi 请求的可靠性和一夜耗电。
-11. **验证方式**：`python3 tools/check_weather.py` 统一校验 manifest、i18n、PNG 图标、Lua 语法、运行时与 DAP。`texlua tools/check_weather_runtime.lua` 覆盖严格整数 `gfx` mock、四视口全部屏幕、逐时页提示图标位置与翻页标签不截断、地点设置页层级与坐标折叠、横屏顶栏设置入口、旋转软键同步、ip-api → ip.sb → FreeIPAPI 回退顺序与响应字段解析、自动定位失败回退南京、手动定位 Wi-Fi 重试、输入校验、城市名搜索候选与选点及返回来源页、城市反查与失败回退、单请求防重、过期回调忽略、换地点取消旧请求、HTTP / JSON 失败保留旧天气、三种写入失败重试、存档回环、损坏 / 未知版本回退、值守定时器 / 控制条 / 唤醒 / 退出清理与完整快照大小。另用 `tools/simulator_runtime.lua` 实际执行 `json.encode` / `decode` 的地点、城市与天气快照保存和重启恢复。
+11. **验证方式**：`python3 tools/check_weather.py` 统一校验 manifest、i18n、PNG 图标、Lua 语法、运行时与 DAP。`texlua tools/check_weather_runtime.lua` 覆盖严格整数 `gfx` mock、四视口全部屏幕、逐时页提示图标位置与翻页标签不截断、地点设置页层级与坐标折叠、横屏顶栏设置入口、旋转软键同步、ip-api → ip.sb → FreeIPAPI 回退顺序与响应字段解析、首次启动自动定位失败回退南京、启动 Wi-Fi 未就绪后的自动重试与 `on_wifi` 即时重试、中文城市参数、手动定位 Wi-Fi 重试、输入校验、城市名搜索候选与选点及返回来源页、城市反查与失败回退、单请求防重、过期回调忽略、换地点取消旧请求、HTTP / JSON 失败保留旧天气、三种写入失败重试、存档回环、损坏 / 未知版本回退、值守定时器 / 控制条 / 唤醒 / 退出清理与完整快照大小。另用 `tools/simulator_runtime.lua` 实际执行 `json.encode` / `decode` 的地点、城市与天气快照保存和重启恢复。
 
 ---
 
@@ -1461,7 +1461,7 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 
 ### 发布前检查
 
-- [ ] 已执行 `python3 tools/build_dap.py apps/<应用ID> -o dist/<应用ID>.dap`，输出 DAP 是合法 ZIP。
+- [ ] 已执行 `python3 tools/build_dap.py apps/<目录名> -o dist/<appId>.dap`，输出 DAP 是合法 ZIP。
 - [ ] 已包含 `manifest.json`、`payload/i18n.json`、`payload/icons/read_0.png`、`payload/main.lua`。
 - [ ] `appId` 为 1–32 字节，仅含小写字母、数字、`.`、`_`、`-`，且不与内置 `mindreset.*` 冲突。
 - [ ] `version` 非空且不超过 31 字节；`manifest.json` 与 `payload/i18n.json` 各不超过 1024 字节。

@@ -3635,8 +3635,7 @@ local function set_doze(enabled)
 end
 
 local function schedule_nonwatch()
-    local ip_waiting = S.screen == "location" and S.ip.waiting_wifi
-    if S.screen ~= "watch" and (S.waiting_wifi or ip_waiting) then
+    if S.screen ~= "watch" and (S.waiting_wifi or S.ip.waiting_wifi) then
         set_timer(1000)
     else
         set_timer(0)
@@ -3837,6 +3836,14 @@ end
 
 local IP = {}
 
+function IP.provider_url(provider)
+    local url = provider.url
+    if provider.name == "ipapi-http" then
+        return url .. "&lang=" .. (is_zh and "zh-CN" or "en")
+    end
+    return url
+end
+
 local function cancel_search_request()
     if S.search.id and net and net.cancel then
         pcall(net.cancel, S.search.id)
@@ -3939,7 +3946,6 @@ local function begin_refresh(force, redraw_always)
 end
 
 local function fallback_after_auto_ip()
-    S.ip.waiting_wifi = false
     if S.location_is_default and not S.pending_id and needs_refresh() then
         start_fetch(true)
     end
@@ -3973,6 +3979,7 @@ local function start_ip_locate(origin, attempt)
     if not net or not net.request then
         S.ip.origin = origin
         S.ip.state = "error"
+        S.ip.waiting_wifi = false
         S.ip.error = L("此设备不支持联网定位", "Networking is unavailable")
         if origin == "auto" then
             fallback_after_auto_ip()
@@ -3986,7 +3993,7 @@ local function start_ip_locate(origin, attempt)
     S.ip.waiting_wifi = false
     local provider = IP_LOOKUP_PROVIDERS[attempt]
     local request_options = {
-        url = provider.url,
+        url = IP.provider_url(provider),
         method = "GET",
         headers = {
             ["Accept"] = "application/json",
@@ -4010,12 +4017,15 @@ local function start_ip_locate(origin, attempt)
     end
     S.ip.state = "error"
     if request_error == "no_wifi" then
+        S.ip.waiting_wifi = true
         if origin == "auto" then
-            S.ip.error = L("Wi-Fi 未连接，已使用默认地点", "Wi-Fi off; using the default location")
+            S.ip.error = L(
+                "Wi-Fi 尚未连接，连接后会自动定位",
+                "Wi-Fi is not connected; location will retry automatically"
+            )
             fallback_after_auto_ip()
             return "waiting"
         end
-        S.ip.waiting_wifi = true
         S.ip.error = L("Wi-Fi 尚未连接，连接后会自动重试", "Wi-Fi is not connected; it will retry when ready")
         return "waiting"
     end
@@ -4131,7 +4141,7 @@ local function check_watch_due()
 end
 
 local function check_wifi_wait()
-    local ip_waiting = S.screen == "location" and S.ip.waiting_wifi
+    local ip_waiting = S.ip.waiting_wifi and S.screen ~= "watch"
     if not S.waiting_wifi and not ip_waiting then
         return
     end
@@ -4147,8 +4157,10 @@ local function check_wifi_wait()
     if connected then
         if ip_waiting then
             S.ip.waiting_wifi = false
-            start_ip_locate("manual")
-            present("page")
+            start_ip_locate(S.ip.origin or "manual")
+            if S.screen == "location" or S.screen == "home" then
+                present("page")
+            end
         end
         if S.waiting_wifi then
             S.waiting_wifi = false
@@ -4781,10 +4793,12 @@ function on_wake()
 end
 
 function on_wifi(connected)
-    if connected and S.screen == "location" and S.ip.waiting_wifi then
+    if connected and S.ip.waiting_wifi and S.screen ~= "watch" then
         S.ip.waiting_wifi = false
-        start_ip_locate("manual")
-        present("page")
+        start_ip_locate(S.ip.origin or "manual")
+        if S.screen == "location" or S.screen == "home" then
+            present("page")
+        end
     end
     if connected and S.screen == "search"
         and S.search.waiting_wifi and S.search.query ~= "" then
@@ -4984,12 +4998,12 @@ return {
     parse_search = parse_geocoding_results,
     parse_ip = parse_ip_location,
     ip_url = function()
-        return IP_LOOKUP_PROVIDERS[1].url
+        return IP.provider_url(IP_LOOKUP_PROVIDERS[1])
     end,
     ip_urls = function()
         local urls = {}
         for _, provider in ipairs(IP_LOOKUP_PROVIDERS) do
-            urls[#urls + 1] = provider.url
+            urls[#urls + 1] = IP.provider_url(provider)
         end
         return urls
     end,

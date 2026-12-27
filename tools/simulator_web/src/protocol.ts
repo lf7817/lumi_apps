@@ -3,6 +3,7 @@ export type LuaItem = Record<string, any>;
 export interface BundledApp {
   id: string;
   key: string;
+  sourceDirectory?: string;
   origin: "source" | "dap";
   name: string;
   author: string;

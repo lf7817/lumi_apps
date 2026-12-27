@@ -115,14 +115,17 @@ async function createTestZip(
 describe("bundled web assets", () => {
   test("scans apps with their source, manifest, and icon", async () => {
     const scanned = await scanApps(path.join(repoRoot, "apps"));
-    const app = scanned.publicApps.find((candidate) => candidate.id === "2048");
+    const app = scanned.publicApps.find(
+      (candidate) => candidate.id === "lf7817.2048",
+    );
     expect(app).toBeDefined();
-    expect(app?.key).toBe("2048");
+    expect(app?.key).toBe("lf7817.2048");
+    expect(app?.sourceDirectory).toBe("2048");
     expect(app?.origin).toBe("source");
     expect(app?.name).toBe("2048");
     expect(app?.manifestError).toBeNull();
     expect(app?.iconDataUrl?.startsWith("data:image/png;base64,")).toBe(true);
-    expect(scanned.sources["2048"]?.main).toBe(
+    expect(scanned.sources["lf7817.2048"]?.main).toBe(
       readFileSync(
         path.join(repoRoot, "apps", "2048", "payload", "main.lua"),
         "utf8",
@@ -208,16 +211,16 @@ describe("bundled web assets", () => {
     const manifest = JSON.parse(
       decoder.decode(entries.get("manifest.json")!),
     ) as { appId: string; device: Array<{ icon: string }> };
-    expect(manifest.appId).toBe("2048");
+    expect(manifest.appId).toBe("lf7817.2048");
     expect(manifest.device[0]?.icon).toBe("payload/icons/read_0.png");
     const main = decoder.decode(entries.get("payload/main.lua")!);
     expect(main).toContain("function on_init()");
 
     const scanned = await scanApps(path.join(repoRoot, "apps"));
-    expect(scanned.sources["2048"]?.main).toBe(main);
+    expect(scanned.sources["lf7817.2048"]?.main).toBe(main);
 
     const parsed = await parseDapPackage(archive, "2048.dap");
-    expect(parsed.appId).toBe("2048");
+    expect(parsed.appId).toBe("lf7817.2048");
     expect(parsed.name).toBe("2048");
     expect(parsed.version).toBe("1.0.0");
     expect(parsed.capabilities).toEqual(["STORAGE.FILES"]);
@@ -246,7 +249,7 @@ describe("bundled web assets", () => {
       })),
     );
     const parsed = await parseDapPackage(deflated, "2048-deflated.dap");
-    expect(parsed.appId).toBe("2048");
+    expect(parsed.appId).toBe("lf7817.2048");
     expect(parsed.main).toContain("function on_init()");
 
     const missingManifest = createZip([

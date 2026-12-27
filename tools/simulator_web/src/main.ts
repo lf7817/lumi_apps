@@ -1238,10 +1238,15 @@ function initialize(): void {
   const query = new URLSearchParams(window.location.search);
   const requestedApp = query.get("app");
   const rememberedApp = loadString("lumi-sim-app", "");
+  const matchesApp = (app: BundledApp, value: string | null) =>
+    value !== null &&
+    (app.key === value ||
+      app.id === value ||
+      app.sourceDirectory === value);
   const preferred =
-    apps.find((app) => app.key === requestedApp || app.id === requestedApp)
+    apps.find((app) => matchesApp(app, requestedApp))
       ?.key ??
-    apps.find((app) => app.key === rememberedApp || app.id === rememberedApp)
+    apps.find((app) => matchesApp(app, rememberedApp))
       ?.key ??
     apps[0]!.key;
   const orientation = loadString("lumi-sim-orientation", "portrait");
