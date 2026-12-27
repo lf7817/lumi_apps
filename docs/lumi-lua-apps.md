@@ -137,7 +137,7 @@ end
 ```
 
 ```bash
-python3 tools/build_dap.py apps/hello -o dist/hello.dap
+python3 tools/build_dap.py apps/hello -o dist/lf7817.hello.dap
 ```
 
 打包器会按该目录生成 DAP，并保持 `manifest.json` 与 `payload/` 结构不变。
@@ -188,7 +188,7 @@ bun run dev
 
 - 1.0.4 及以上版本扫描 `/sdcard/apps/` 下的普通文件，只接受小写 `.dap` 后缀；文件应直接位于该目录，不再解压到子目录。
 - DAP 是 ZIP 容器，默认入口为 `payload/main.lua`，manifest 为 `manifest.json`，本地化名称为 `payload/i18n.json`。
-- 应用标识来自 DAP manifest 的 `appId`，不是 `.dap` 文件名；长度 1–32 字节，只允许小写字母、数字、`.`、`_`、`-`。
+- 应用标识来自 DAP manifest 的 `appId`，不是 `.dap` 文件名；长度 1–32 字节，只允许小写字母、数字、`.`、`_`、`-`。仓库规则要求 `appId` 必须包含命名空间（`<namespace>.<app-name>`）；仓库自有应用默认使用 `lf7817.*`，外部 PR 保留贡献者 `manifest.json` 中已有的合法命名空间和 `appId`。
 - 最多 32 个应用槽位（含内置 8 个），外部 DAP 按 `appId` 去重。
 - 扫描流程：打开 `/sdcard/apps` → 过滤 `.dap` 普通文件 → 打开 ZIP → 验证 `manifest.json`、`payload/i18n.json` 与入口脚本 → 写入应用记录并按 `appId` 去重。
 - `payload/main.lua` 在顶层定义全局回调函数，例如 `on_init`、`on_draw`、`on_touch`，不是返回模块表。
@@ -243,7 +243,7 @@ apps/
 ```json
 {
   "formatVersion": 1,
-  "appId": "example.app",
+  "appId": "lf7817.example",
   "version": "1.0.0",
   "device": [
     {
@@ -262,7 +262,7 @@ apps/
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `formatVersion` | number | 固定为 `1` |
-| `appId` | string | 1–32 字节，小写字母、数字、`.`、`_`、`-`；推荐使用 `<github-id>.<应用名>`，例如 `lf7817.2048` |
+| `appId` | string | 1–32 字节，小写字母、数字、`.`、`_`、`-`；必须包含命名空间，格式为 `<namespace>.<app-name>`。仓库自有应用默认使用 `lf7817.<app-name>`（如 `lf7817.2048`）；外部 PR 保留其 `manifest.json` 中已有的合法 `appId` |
 | `version` | string | 非空，最长 31 字节 |
 | `device` | array | 至少含一个匹配 Lumi for Pico 的设备项 |
 | `device[].series` | string | `read` |
@@ -1463,7 +1463,7 @@ KOReader 同步没有显式调用 `sys.wifi_ensure()` 或 `sys.open_wifi()`；Wi
 
 - [ ] 已执行 `python3 tools/build_dap.py apps/<目录名> -o dist/<appId>.dap`，输出 DAP 是合法 ZIP。
 - [ ] 已包含 `manifest.json`、`payload/i18n.json`、`payload/icons/read_0.png`、`payload/main.lua`。
-- [ ] `appId` 为 1–32 字节，仅含小写字母、数字、`.`、`_`、`-`，且不与内置 `mindreset.*` 冲突。
+- [ ] `appId` 为 1–32 字节，仅含小写字母、数字、`.`、`_`、`-`，包含命名空间（`<namespace>.<app-name>`；仓库自有应用默认为 `lf7817.*`，外部 PR 保留原 `manifest.json` 的合法命名空间），且不与内置 `mindreset.*` 或现有应用冲突。
 - [ ] `version` 非空且不超过 31 字节；`manifest.json` 与 `payload/i18n.json` 各不超过 1024 字节。
 - [ ] `device` 含 `series=read`、`model=read_0`、`edition=1` 的条目，图标路径合法且文件存在。
 - [ ] `zh-Hans-CN`、`zh-Hant-TW`、`en-US` 名称均不超过 63 字节；`capabilities` 不超过 12 项。

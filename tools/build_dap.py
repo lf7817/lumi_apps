@@ -119,6 +119,15 @@ def validate_manifest(
             "appId must contain only lowercase letters, digits, '.', '_' or '-' "
             "and must not start with punctuation"
         )
+    if (
+        "." not in app_id
+        or app_id.startswith(".")
+        or app_id.endswith(".")
+        or ".." in app_id
+    ):
+        raise DapError(
+            "appId must include a namespace prefix, for example lf7817.2048"
+        )
     if utf8_length(app_id) > MAX_APP_ID_BYTES:
         raise DapError(f"appId exceeds {MAX_APP_ID_BYTES} bytes")
 
