@@ -1405,6 +1405,14 @@ end)
 
 test("location hub hides coordinates and landscape topbar has a settings entry", function()
     local b = boot_ready()
+    b.set_panel(684, 1216, true)
+    b.api.actions.go_screen("home")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "上海 · 31.23°N · 121.47°E"),
+        "portrait location row matches the design draft")
+    check(not has_text(b.state.texts, "修改"),
+        "portrait location row uses an icon instead of Edit text")
     b.api.actions.open_location()
     check(b.api.state().screen == "location", "location hub opens")
     b.state.texts = {}
@@ -1427,10 +1435,15 @@ test("location hub hides coordinates and landscape topbar has a settings entry",
     b.set_panel(1216, 684, true)
     b.state.texts = {}
     b.env.on_draw()
-    check(has_text(b.state.texts, "修改"), "landscape topbar shows a settings entry")
-    b.env.on_touch("up", 520, 39)
+    check(not has_text(b.state.texts, "修改"),
+        "landscape topbar has no Edit text")
+    check(has_text(b.state.texts, "上海 · 31.23°N · 121.47°E"),
+        "landscape topbar shows city and coordinates like the design draft")
+    check(has_text(b.state.texts, "更新"),
+        "landscape topbar includes the update time like the design draft")
+    b.env.on_touch("up", 1074, 41)
     check(b.api.state().screen == "location",
-        "tapping the landscape location chip opens the hub")
+        "tapping the landscape edit icon opens the hub")
     b.state.texts = {}
     b.env.on_draw()
     check(has_text(b.state.texts, "设置地点"), "landscape location page renders")
@@ -1438,7 +1451,16 @@ test("location hub hides coordinates and landscape topbar has a settings entry",
     b.api.actions.go_screen("hourly")
     b.state.texts = {}
     b.env.on_draw()
-    check(has_text(b.state.texts, "修改"), "hourly landscape topbar shares the entry")
+    check(not has_text(b.state.texts, "修改"),
+        "hourly landscape topbar has no Edit text")
+    check(has_text(b.state.texts, "上海 · 31.23°N · 121.47°E"),
+        "hourly landscape topbar shares the design-draft location line")
+    b.env.on_touch("up", 1074, 41)
+    check(b.api.state().screen == "location",
+        "hourly topbar edit icon opens the hub")
+    b.api.actions.location_cancel()
+    check(b.api.state().screen == "hourly",
+        "location cancel returns to the hourly topbar")
     check(b.state.keys_left == "刷新" and b.state.keys_right == "退出",
         "landscape rotation swaps soft-key labels")
     b.set_panel(684, 1216, true)

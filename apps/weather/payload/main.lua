@@ -120,6 +120,7 @@ local S = {
 local W, H = 684, 1182
 local hits = {}
 local ACT = {}
+local UI = {}
 local cleanup_app
 
 local function I(value)
@@ -325,6 +326,9 @@ local function location_label()
     local city = city_display_name()
     if city then
         return city .. " · " .. coords
+    end
+    if S.location_is_default then
+        return L("南京（默认）", "Nanjing (default)") .. " · " .. coords
     end
     return coords
 end
@@ -1117,6 +1121,39 @@ local function draw_full_icon(cx, cy, radius, color)
     cline(cx + radius * 0.34, cy - radius * 0.34, cx - radius * 0.34, cy + radius * 0.34, stroke, color)
 end
 
+function UI.pin(cx, cy, scale)
+    scale = scale or 1
+    ccircle(cx, cy - 3 * scale, 8 * scale, C.ink)
+    ccircle(cx, cy - 3 * scale, 3 * scale, C.paper)
+    local stroke = math.max(2, I(2 * scale))
+    cline(cx - 5 * scale, cy + 3 * scale, cx, cy + 14 * scale, stroke, C.ink)
+    cline(cx + 5 * scale, cy + 3 * scale, cx, cy + 14 * scale, stroke, C.ink)
+end
+
+function UI.edit(cx, cy, radius)
+    local stroke = math.max(2, I(radius * 0.15))
+    local x0, y0 = cx - radius * 0.72, cy + radius * 0.72
+    local x1, y1 = cx + radius * 0.58, cy - radius * 0.58
+    cline(
+        x0 + radius * 0.16, y0 - radius * 0.30,
+        x1 - radius * 0.30, y1 + radius * 0.16,
+        stroke, C.ink
+    )
+    cline(
+        x0 + radius * 0.46, y0 - radius * 0.04,
+        x1 - radius * 0.04, y1 + radius * 0.48,
+        stroke, C.ink
+    )
+    cline(x0, y0, x0 + radius * 0.16, y0 - radius * 0.30, stroke, C.ink)
+    cline(x0, y0, x0 + radius * 0.46, y0 - radius * 0.04, stroke, C.ink)
+    cline(
+        x1 - radius * 0.30, y1 + radius * 0.16,
+        x1 - radius * 0.04, y1 + radius * 0.48,
+        stroke, C.ink
+    )
+    cline(cx - radius * 0.9, cy + radius * 0.95, cx + radius * 0.95, cy + radius * 0.95, stroke, C.ink)
+end
+
 local function refresh_size()
     local width, height = gfx.size()
     W = I(width)
@@ -1147,6 +1184,30 @@ local function status_text()
         return updated_hm() .. L(" 更新", " updated")
     end
     return L("等待天气数据", "Waiting for weather")
+end
+
+function UI.update_stamp()
+    if not S.weather then
+        if S.ip.state == "loading" then
+            return L("定位中…", "Locating…")
+        end
+        return status_text()
+    end
+    local parts = local_parts(current_local_epoch())
+    local date
+    if is_zh then
+        date = string.format("%d月%d日", parts.month, parts.day)
+    else
+        date = string.format("%s %d", MONTHS_EN[parts.month] or "?", parts.day)
+    end
+    if S.fetch_state == "loading" then
+        return date .. " " .. L("正在更新…", "updating…")
+    elseif S.fetch_state == "waiting_wifi" then
+        return date .. " " .. L("等待 Wi-Fi", "waiting Wi-Fi")
+    elseif S.fetch_state == "error" or S.fetch_state == "offline" then
+        return date .. " " .. L("离线", "offline")
+    end
+    return date .. " " .. updated_hm() .. L(" 更新", " updated")
 end
 
 local function storage_note()
@@ -1208,51 +1269,39 @@ local function draw_topbar_landscape(title, subtitle, show_refresh)
     local x, y = 24, 18
     local width = W - 48
     local title_width = text_w(title, 32, true)
-    ctext(x, y + 2, title, 32, true, C.ink, 0, 320)
+    ctext(x, y + 2, title, 32, true, C.ink, 0, 300)
     local right_edge = x + width
     local refresh_size = 54
     if show_refresh ~= false then
         draw_refresh_button(right_edge - refresh_size, y - 1, refresh_size)
     end
-    local status_w = 176
-    local status_right = right_edge
-        - (show_refresh == false and 0 or (refresh_size + 14))
-    ctext(status_right, y + 15, status_text(), 15, true, C.muted, 2, status_w)
     local subtitle_x = x + title_width + 10
     local subtitle_w = 0
     if subtitle and subtitle ~= "" then
         subtitle_w = math.min(text_w(subtitle, 14, true), 150)
         ctext(subtitle_x, y + 17, subtitle, 14, true, C.muted, 0, 150)
     end
-    local chip_x = math.max(x + 286, subtitle_x + subtitle_w + 16)
-    local chip_right = status_right - status_w - 12
-    local chip_w = math.max(160, chip_right - chip_x)
-    local chip_y = y - 2
-    local chip_h = 46
-    crrect(chip_x, chip_y, chip_w, chip_h, 23, C.surface)
-    cring(chip_x, chip_y, chip_w, chip_h, 23, 2, C.ink)
-    local chip_text = location_name() .. " · " .. L("修改", "Edit")
+    local area_x = math.max(x + 260, subtitle_x + subtitle_w + 16)
+    local area_right = right_edge
+        - (show_refresh == false and 0 or (refresh_size + 18))
+    local edit_radius = 10
+    local edit_cx = area_right - edit_radius - 2
+    local line_y = y + 14
+    UI.pin(area_x + 8, line_y + 11, 0.72)
+    local text_x = area_x + 24
+    local max_text = math.max(100, edit_cx - edit_radius - 12 - text_x)
     ctext(
-        chip_x + 18,
-        chip_y + (chip_h - 19 * 1.15) * 0.5,
-        chip_text,
-        19,
+        text_x,
+        line_y,
+        location_label() .. " · " .. UI.update_stamp(),
+        is_zh and 19 or 17,
         true,
         C.ink,
         0,
-        chip_w - 52
+        max_text
     )
-    ctext(
-        chip_x + chip_w - 10,
-        chip_y + (chip_h - 22 * 1.15) * 0.5,
-        "›",
-        24,
-        true,
-        C.ink,
-        2,
-        28
-    )
-    add_hit(chip_x, chip_y, chip_w, chip_h, function()
+    UI.edit(edit_cx, y + 23, edit_radius)
+    add_hit(area_x - 8, y - 4, area_right - area_x + 8, 54, function()
         ACT.open_location()
     end)
 end
@@ -1287,14 +1336,12 @@ end
 local function draw_location_row(x, y, width, height)
     local pin_x = x + 12
     local pin_y = y + height * 0.5
-    ccircle(pin_x, pin_y - 3, 8, C.ink)
-    ccircle(pin_x, pin_y - 3, 3, C.paper)
-    cline(pin_x - 5, pin_y + 3, pin_x, pin_y + 14, 2, C.ink)
-    cline(pin_x + 5, pin_y + 3, pin_x, pin_y + 14, 2, C.ink)
+    UI.pin(pin_x, pin_y, 1)
+    local edit_r = 10
+    local edit_cx = x + width - 16
     ctext(x + 30, y + (height - 23 * 1.15) * 0.5,
-        location_name(), 23, true, C.ink, 0, width - 120)
-    ctext(x + width - 4, y + (height - 18 * 1.15) * 0.5,
-        L("修改 ›", "Edit ›"), 18, true, C.muted, 2, 90)
+        location_label(), 22, true, C.ink, 0, width - 72)
+    UI.edit(edit_cx, y + height * 0.5, edit_r)
     cline(x, y + height - 1, x + width, y + height - 1, 1, C.rule)
     add_hit(x, y, width, height, function()
         ACT.open_location()
