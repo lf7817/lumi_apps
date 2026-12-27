@@ -63,6 +63,7 @@ export class SimulatorClient {
     height: number,
     sessionId: string,
     localApp?: LocalDapSource,
+    wifiEnabled = true,
   ): Promise<SimSnapshot> {
     return this.request({
       type: "launch",
@@ -70,6 +71,7 @@ export class SimulatorClient {
       width,
       height,
       sessionId,
+      wifiEnabled,
       ...(localApp ? { localApp } : {}),
     });
   }
@@ -86,6 +88,10 @@ export class SimulatorClient {
     return this.request({ type: "clear-data" });
   }
 
+  setWifi(enabled: boolean): Promise<SimSnapshot> {
+    return this.request({ type: "set-wifi", enabled });
+  }
+
   dispose(): void {
     this.worker.terminate();
     for (const pending of this.pending.values()) {
@@ -100,7 +106,8 @@ export class SimulatorClient {
       | Omit<Extract<WorkerRequest, { type: "launch" }>, "id">
       | Omit<Extract<WorkerRequest, { type: "command" }>, "id">
       | Omit<Extract<WorkerRequest, { type: "reload" }>, "id">
-      | Omit<Extract<WorkerRequest, { type: "clear-data" }>, "id">,
+      | Omit<Extract<WorkerRequest, { type: "clear-data" }>, "id">
+      | Omit<Extract<WorkerRequest, { type: "set-wifi" }>, "id">,
   ): Promise<SimSnapshot> {
     const id = this.nextId;
     this.nextId += 1;

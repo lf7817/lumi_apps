@@ -166,7 +166,7 @@ bun run dev
 - 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<应用ID>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<应用ID>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
-- `net` 固定返回离线状态（`nil, "no_wifi"`）；中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
+- 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 与 `on_wifi` 回调同步反映连接状态；切到离线后请求立即返回 `nil, "no_wifi"`。联网模拟保留 4 并发上限、取消、超时、256 KiB 响应上限与 `on_net(req_id, ok, status, payload)` 回调，但受浏览器 CORS 与网络策略限制；独立 `simulator_runtime.lua` 仍为离线模拟。中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
 
 可用 `bun run build` 生成 `dist/`，`bun run preview` 本地预览，`bun test` 运行 Lua 会话测试。项目内已包含 Vercel 配置和 GitHub Pages 工作流；部署时静态托管服务只分发不可变文件，不会在服务器上执行 Lua 或保存用户状态。
 
@@ -1027,6 +1027,10 @@ end
 - JSON 响应必须用 `pcall(json.decode, payload)` 并校验字段类型；不要直接相信服务端数据。
 - 应用退出或切换状态时可调用 `net.cancel(req_id)`，且回调里要再次确认当前页面/状态，避免旧响应覆盖新状态。
 - 不要在 `on_net` 中死等或做重活；需要长时间处理时先刷新状态，把工作拆到后续回调或定时器中完成（不要把 `sys.tick()` 当 yield，它会触发系统点击音）。
+
+#### 浏览器模拟器联网
+
+浏览器模拟器默认开启“模拟 Wi‑Fi”，`net` 请求由宿主页面通过浏览器 `fetch` 发出，`sys.wifi_status()`、`net.status()` 和 `on_wifi(connected, ssid)` 会随开关同步变化；关闭开关即进入离线模拟，`net.request` 立即返回 `nil, "no_wifi"`。浏览器请求受目标站点 CORS、混合内容与浏览器网络策略限制，不能设置 `User-Agent`、`Cookie` 等受限请求头，也不会完整复现设备的 TLS 校验与重定向限制；独立 `tools/simulator_runtime.lua` 保持离线模拟。
 
 #### 最小 Wi-Fi 重试示例
 

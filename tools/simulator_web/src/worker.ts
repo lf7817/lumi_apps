@@ -4,6 +4,7 @@ import runtimeSource from "virtual:lumi-runtime";
 import { appSources } from "virtual:lumi-app-sources";
 import { VirtualFileSystem } from "./file-system";
 import { LuaSession, type LuaApp } from "./lua-session";
+import { BrowserFetchNetwork, type BrowserNetworkResult } from "./network";
 import {
   type CommandRequest,
   type LaunchRequest,
@@ -29,6 +30,8 @@ let store: IndexedDbFileStore | null = null;
 let currentSourceKey = "";
 let currentApp: LuaApp | null = null;
 let currentSessionId = "";
+let wifiEnabled = true;
+let currentNetwork: BrowserFetchNetwork | null = null;
 let generation = 0;
 let timerMs = 0;
 let timerHandle: ReturnType<typeof setTimeout> | null = null;
@@ -141,6 +144,8 @@ function makeSnapshot(
 
 function closeSession(): void {
   clearTimer();
+  currentNetwork?.cancelAll();
+  currentNetwork = null;
   if (session) {
     try {
       session.close();
@@ -182,6 +187,64 @@ async function createSession(
   }
   const appPath = `/apps/${app.id}/payload/main.lua`;
   files.write(appPath, app.main);
+  const sessionGeneration = generation;
+  let sessionReady = false;
+  const pendingResults: Array<{
+    id: number;
+    result: BrowserNetworkResult;
+  }> = [];
+
+  const deliverResult = (id: number, result: BrowserNetworkResult): void => {
+    if (!sessionReady) {
+      pendingResults.push({ id, result });
+      return;
+    }
+    enqueue(async () => {
+      if (
+        sessionGeneration !== generation ||
+        !session ||
+        session.hasExited
+      ) {
+        return;
+      }
+      try {
+        const dispatched = dispatchLua({
+          cmd: "net_result",
+          id,
+          ok: result.ok,
+          status: result.status,
+          payload: result.payload,
+        });
+        updateTimerFromItems(dispatched.items);
+        workerScope.postMessage({
+          type: "event",
+          snapshot: makeSnapshot(dispatched.items),
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error);
+        workerScope.postMessage({
+          type: "event",
+          snapshot: makeSnapshot(
+            [
+              {
+                type: "error",
+                source: "net",
+                text: message,
+              },
+            ],
+            message,
+          ),
+        });
+      }
+    });
+  };
+
+  const network = new BrowserFetchNetwork({
+    enabled: () => wifiEnabled,
+    onResult: deliverResult,
+  });
+  currentNetwork = network;
   sessionStartedAt = performance.now();
   session = await LuaSession.create({
     factory,
@@ -190,7 +253,12 @@ async function createSession(
     files,
     width,
     height,
+    network,
   });
+  sessionReady = true;
+  for (const pending of pendingResults.splice(0)) {
+    deliverResult(pending.id, pending.result);
+  }
 
   const items = session.initialItems;
   updateTimerFromItems(items);
@@ -238,6 +306,7 @@ async function handleLaunch(request: LaunchRequest): Promise<SimSnapshot> {
   const app = resolveLaunchApp(request);
   closeSession();
   generation += 1;
+  wifiEnabled = request.wifiEnabled !== false;
   timerMs = 0;
   currentSourceKey = request.appId;
   currentApp = app;
@@ -296,6 +365,19 @@ async function handleRequest(request: WorkerRequest): Promise<SimSnapshot> {
       return handleReload();
     case "clear-data":
       return handleClear();
+    case "set-wifi": {
+      wifiEnabled = request.enabled === true;
+      if (!session || session.hasExited) {
+        return makeSnapshot([]);
+      }
+      const result = dispatchLua({
+        cmd: "wifi",
+        connected: wifiEnabled,
+        ssid: wifiEnabled ? "Simulator Wi-Fi" : "",
+      });
+      updateTimerFromItems(result.items);
+      return makeSnapshot(result.items);
+    }
   }
 }
 

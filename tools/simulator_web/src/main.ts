@@ -40,6 +40,7 @@ const dom = {
   clearDataBtn: element<HTMLButtonElement>("clearDataBtn"),
   refreshToggle: element<HTMLInputElement>("refreshToggle"),
   soundToggle: element<HTMLInputElement>("soundToggle"),
+  wifiToggle: element<HTMLInputElement>("wifiToggle"),
   clearLogBtn: element<HTMLButtonElement>("clearLogBtn"),
   logList: element<HTMLDivElement>("logList"),
   luaInfo: element<HTMLSpanElement>("luaInfo"),
@@ -59,6 +60,7 @@ const dom = {
   screenMeta: element<HTMLSpanElement>("screenMeta"),
   dragPill: element<HTMLSpanElement>("dragPill"),
   timerPill: element<HTMLSpanElement>("timerPill"),
+  wifiPill: element<HTMLSpanElement>("wifiPill"),
   pointerCoords: element<HTMLSpanElement>("pointerCoords"),
   refreshInfo: element<HTMLSpanElement>("refreshInfo"),
   toast: element<HTMLDivElement>("toast"),
@@ -99,6 +101,7 @@ let currentError: string | null = null;
 let appExited = false;
 let soundEnabled = true;
 let showRefresh = true;
+let wifiEnabled = true;
 let eventQueue: Promise<void> = Promise.resolve();
 let inputQueue: InputOptions[] = [];
 let activeInput: InputOptions | null = null;
@@ -348,6 +351,8 @@ function updateChrome(): void {
 
   dom.dragPill.textContent = uiState.drag_mode ? "拖拽模式" : "触摸模式";
   dom.dragPill.classList.toggle("active", uiState.drag_mode === true);
+  dom.wifiPill.textContent = wifiEnabled ? "Wi-Fi 已连接" : "Wi-Fi 离线";
+  dom.wifiPill.classList.toggle("active", wifiEnabled);
   dom.timerPill.textContent =
     uiState.timer_ms > 0 ? `定时器 ${uiState.timer_ms}ms` : "无定时器";
   dom.timerPill.classList.toggle("active", uiState.timer_ms > 0);
@@ -608,6 +613,7 @@ async function launchApp(
       size.height,
       sessionId,
       localApp,
+      wifiEnabled,
     );
     if (epoch !== stateEpoch) {
       return;
@@ -1024,6 +1030,30 @@ function bindEvents(): void {
     saveBoolean("lumi-sim-sound", soundEnabled);
     audio.setEnabled(soundEnabled);
   });
+  dom.wifiToggle.addEventListener("change", () => {
+    wifiEnabled = dom.wifiToggle.checked;
+    saveBoolean("lumi-sim-wifi", wifiEnabled);
+    updateChrome();
+    appendLog("event", `模拟 Wi-Fi：${wifiEnabled ? "已连接" : "离线"}`);
+    if (currentApp) {
+      void client
+        .setWifi(wifiEnabled)
+        .then((snapshot) => {
+          if (
+            currentApp &&
+            snapshot.appId === currentApp.key &&
+            snapshot.generation >= generation
+          ) {
+            applySnapshot(snapshot, { reason: "event" });
+          }
+        })
+        .catch((error: unknown) => {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          appendLog("error", `切换模拟 Wi-Fi 失败：${message}`);
+        });
+    }
+  });
   dom.clearLogBtn.addEventListener("click", clearLog);
 
   dom.softLeft.addEventListener("click", () => sendSoftKey(0, "左键"));
@@ -1168,8 +1198,10 @@ function bindEvents(): void {
 function initialize(): void {
   soundEnabled = loadBoolean("lumi-sim-sound", true);
   showRefresh = loadBoolean("lumi-sim-refresh", true);
+  wifiEnabled = loadBoolean("lumi-sim-wifi", true);
   dom.soundToggle.checked = soundEnabled;
   dom.refreshToggle.checked = showRefresh;
+  dom.wifiToggle.checked = wifiEnabled;
   audio.setEnabled(soundEnabled);
 
   renderer = new CanvasRenderer(

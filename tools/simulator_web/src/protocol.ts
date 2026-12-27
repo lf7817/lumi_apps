@@ -56,6 +56,7 @@ export interface LaunchRequest {
   height: number;
   sessionId: string;
   localApp?: LocalDapSource;
+  wifiEnabled?: boolean;
 }
 
 export interface LocalDapSource {
@@ -82,11 +83,18 @@ export interface ClearDataRequest {
   type: "clear-data";
 }
 
+export interface WifiRequest {
+  id: number;
+  type: "set-wifi";
+  enabled: boolean;
+}
+
 export type WorkerRequest =
   | LaunchRequest
   | CommandRequest
   | ReloadRequest
-  | ClearDataRequest;
+  | ClearDataRequest
+  | WifiRequest;
 
 export interface WorkerSuccess {
   id: number;

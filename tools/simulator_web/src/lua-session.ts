@@ -15,6 +15,15 @@ export interface LuaApp {
   capabilities?: string[];
 }
 
+export interface LuaNetworkBridge {
+  connected(): boolean;
+  request(options: unknown): number;
+  cancel(id: number): void;
+  status(): unknown;
+  wifiEnsure(): void;
+  openWifi(): void;
+}
+
 export interface LuaSessionOptions {
   factory: LuaFactory;
   runtimeSource: string;
@@ -22,6 +31,7 @@ export interface LuaSessionOptions {
   files: VirtualFileSystem;
   width: number;
   height: number;
+  network?: LuaNetworkBridge;
 }
 
 export interface LuaDispatchResult {
@@ -150,6 +160,48 @@ export class LuaSession {
     );
     engine.global.set("__lumi_host_list", (path: unknown) =>
       options.files.list(String(path)),
+    );
+    engine.global.set(
+      "__lumi_host_net_connected",
+      () => options.network?.connected() === true,
+    );
+    engine.global.set(
+      "__lumi_host_net_request",
+      (encoded: unknown) => {
+        if (!options.network) {
+          return 0;
+        }
+        try {
+          return options.network.request(JSON.parse(String(encoded)));
+        } catch {
+          return 0;
+        }
+      },
+    );
+    engine.global.set(
+      "__lumi_host_net_cancel",
+      (id: unknown) => {
+        options.network?.cancel(Number(id) || 0);
+        return true;
+      },
+    );
+    engine.global.set(
+      "__lumi_host_net_status",
+      () => JSON.stringify(options.network?.status() ?? {}),
+    );
+    engine.global.set(
+      "__lumi_host_wifi_ensure",
+      () => {
+        options.network?.wifiEnsure();
+        return true;
+      },
+    );
+    engine.global.set(
+      "__lumi_host_open_wifi",
+      () => {
+        options.network?.openWifi();
+        return true;
+      },
     );
 
     try {

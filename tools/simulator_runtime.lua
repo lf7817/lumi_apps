@@ -720,6 +720,23 @@ local gfx = {
     end,
 }
 
+local host_net_status = rawget(_G, "__lumi_host_net_status")
+
+local function read_host_net_status()
+    if type(host_net_status) ~= "function" then
+        return nil
+    end
+    local ok, raw = pcall(host_net_status)
+    if not ok or type(raw) ~= "string" or raw == "" then
+        return nil
+    end
+    local decoded_ok, value = pcall(decode_json, raw)
+    if decoded_ok and type(value) == "table" then
+        return value
+    end
+    return nil
+end
+
 local sys = {
     API_VERSION = 1,
 }
@@ -975,15 +992,30 @@ sys.mem = function()
 end
 
 sys.wifi_status = function()
-    return false, "", false
+    local status = read_host_net_status()
+    if not status then
+        return false, "", false
+    end
+    local connected = status.connected == true
+    return connected, connected and tostring(status.ssid or "") or "", status.wifi_on == true
 end
 
 sys.wifi_ensure = function()
-    emit_log("info", "sys.wifi_ensure requested (simulator network is offline)")
+    local ensure_fn = rawget(_G, "__lumi_host_wifi_ensure")
+    if type(ensure_fn) == "function" then
+        pcall(ensure_fn)
+    else
+        emit_log("info", "sys.wifi_ensure requested (simulator network is offline)")
+    end
 end
 
 sys.open_wifi = function()
-    emit_log("info", "sys.open_wifi requested (Wi-Fi settings are not simulated)")
+    local open_fn = rawget(_G, "__lumi_host_open_wifi")
+    if type(open_fn) == "function" then
+        pcall(open_fn)
+    else
+        emit_log("info", "sys.open_wifi requested (Wi-Fi settings are not simulated)")
+    end
 end
 
 sys.read_stats = function()
@@ -1473,42 +1505,215 @@ ui.input = function(options)
     }))
 end
 
-local net = {
-    request = function()
-        return nil, "no_wifi"
-    end,
-    get = function()
-        return nil, "no_wifi"
-    end,
-    download = function()
-        return nil, "no_wifi"
-    end,
-    cancel = function() end,
-    busy = function()
+local host_net_connected = rawget(_G, "__lumi_host_net_connected")
+local host_net_request = rawget(_G, "__lumi_host_net_request")
+local host_net_cancel = rawget(_G, "__lumi_host_net_cancel")
+local host_wifi_ensure = rawget(_G, "__lumi_host_wifi_ensure")
+local host_open_wifi = rawget(_G, "__lumi_host_open_wifi")
+local net_requests = {}
+local net_active_count = 0
+
+local function net_is_connected()
+    if type(host_net_connected) ~= "function" then
         return false
+    end
+    local ok, connected = pcall(host_net_connected)
+    return ok and connected == true
+end
+
+local function net_request(options)
+    if type(options) ~= "table" then
+        return nil, "bad_url"
+    end
+    local url = options.url
+    if type(url) ~= "string" or url == "" then
+        return nil, "bad_url"
+    end
+    if #url > 1023 then
+        return nil, "url_too_long"
+    end
+    if not (url:match("^http://") or url:match("^https://")) then
+        return nil, "bad_url"
+    end
+    if type(host_net_request) ~= "function" or not net_is_connected() then
+        return nil, "no_wifi"
+    end
+    if net_active_count >= 4 then
+        return nil, "busy"
+    end
+    local method = tostring(options.method or "GET"):upper()
+    local allowed_methods = {
+        GET = true,
+        POST = true,
+        PUT = true,
+        PATCH = true,
+        DELETE = true,
+        HEAD = true,
+    }
+    if not allowed_methods[method] then
+        return nil, "bad_method"
+    end
+    local body = options.body
+    if body ~= nil then
+        if type(body) ~= "string" then
+            body = tostring(body)
+        end
+        if #body > 65536 then
+            return nil, "body_too_large"
+        end
+    end
+    local save_to = options.save_to
+    if save_to ~= nil then
+        if type(save_to) ~= "string" or #save_to > 96
+            or type(normalize_data_path(save_to)) ~= "string" then
+            return nil, "bad_path"
+        end
+    end
+    local host_options = {
+        url = url,
+        method = method,
+        headers = type(options.headers) == "table" and options.headers or nil,
+        body = body,
+        timeout_ms = tonumber(options.timeout_ms) or 15000,
+        max_bytes = tonumber(options.max_bytes) or 262144,
+        ua = options.ua,
+    }
+    if options.follow_redirects ~= nil then
+        host_options.follow_redirects = options.follow_redirects == true
+    end
+    local encode_ok, encoded = pcall(encode_json, host_options, nil, true)
+    if not encode_ok or type(encoded) ~= "string" then
+        return nil, "task_fail"
+    end
+    local ok, request_id = pcall(host_net_request, encoded)
+    if not ok or type(request_id) ~= "number" or request_id <= 0 then
+        return nil, "task_fail"
+    end
+    request_id = host_math.floor(request_id)
+    net_requests[request_id] = {save_to = save_to}
+    net_active_count = net_active_count + 1
+    return request_id
+end
+
+local function complete_net_request(request_id, ok, status, payload)
+    local metadata = net_requests[request_id]
+    if not metadata then
+        return nil
+    end
+    net_requests[request_id] = nil
+    net_active_count = host_math.max(0, net_active_count - 1)
+    local success = ok == true
+    local status_code = tonumber(status) or 0
+    local body = payload
+    if type(body) ~= "string" then
+        body = body == nil and "" or tostring(body)
+    end
+    if success and status_code >= 200 and status_code < 300 and metadata.save_to then
+        local full_path = normalize_data_path(metadata.save_to)
+        if not full_path then
+            return request_id, false, status_code, "bad_path"
+        end
+        local wrote, write_error = write_host_file(full_path, body)
+        if not wrote then
+            return request_id, false, status_code, write_error or "write_failed"
+        end
+        body = metadata.save_to
+    end
+    return request_id, success, status_code, body
+end
+
+local net = {
+    request = net_request,
+    get = function(url, options)
+        local request_options = {}
+        if type(options) == "table" then
+            for key, value in pairs(options) do
+                request_options[key] = value
+            end
+        end
+        request_options.url = url
+        request_options.method = "GET"
+        return net_request(request_options)
+    end,
+    download = function(url, path, options)
+        local request_options = {}
+        if type(options) == "table" then
+            for key, value in pairs(options) do
+                request_options[key] = value
+            end
+        end
+        request_options.url = url
+        request_options.method = "GET"
+        request_options.save_to = path
+        return net_request(request_options)
+    end,
+    cancel = function(request_id)
+        if request_id == nil then
+            for pending_id in pairs(net_requests) do
+                if type(host_net_cancel) == "function" then
+                    pcall(host_net_cancel, pending_id)
+                end
+            end
+            net_requests = {}
+            net_active_count = 0
+            return true
+        end
+        request_id = tonumber(request_id)
+        if not request_id or not net_requests[request_id] then
+            return false
+        end
+        if type(host_net_cancel) == "function" then
+            pcall(host_net_cancel, request_id)
+        end
+        net_requests[request_id] = nil
+        net_active_count = host_math.max(0, net_active_count - 1)
+        return true
+    end,
+    busy = function()
+        return net_active_count > 0
     end,
     active = function()
-        return false
+        return net_active_count
     end,
     status = function(request_id)
         if request_id ~= nil then
-            return nil
+            return net_requests[request_id] and "pending" or nil
+        end
+        local status = read_host_net_status()
+        if not status then
+            return {
+                wifi_on = false,
+                connected = false,
+                ssid = "",
+                level = 0,
+                active = 0,
+                max_slots = 4,
+            }
         end
         return {
-            wifi_on = false,
-            connected = false,
-            ssid = "",
-            level = 0,
-            active = 0,
-            max_slots = 4,
+            wifi_on = status.wifi_on == true,
+            connected = status.connected == true,
+            ssid = tostring(status.ssid or ""),
+            level = tonumber(status.level) or 0,
+            active = net_active_count,
+            max_slots = tonumber(status.max_slots) or 4,
         }
     end,
     wifi_ensure = function()
-        emit_log("info", "net.wifi_ensure requested (simulator network is offline)")
+        if type(host_wifi_ensure) == "function" then
+            pcall(host_wifi_ensure)
+        else
+            emit_log("info", "net.wifi_ensure requested (simulator network is offline)")
+        end
     end,
     open_wifi = function()
-        emit_log("info", "net.open_wifi requested (Wi-Fi settings are not simulated)")
+        if type(host_open_wifi) == "function" then
+            pcall(host_open_wifi)
+        else
+            emit_log("info", "net.open_wifi requested (Wi-Fi settings are not simulated)")
+        end
     end,
+    _complete = complete_net_request,
 }
 
 local alarm_items = {}
@@ -1946,6 +2151,18 @@ local function dispatch_command(command)
         end
     elseif name == "input" then
         call_callback("on_input", command.ok == true, tostring(command.text or ""))
+    elseif name == "net_result" then
+        local request_id, net_ok, net_status, net_payload = net._complete(
+            tonumber(command.id),
+            command.ok == true,
+            tonumber(command.status) or 0,
+            command.payload
+        )
+        if request_id then
+            call_callback("on_net", request_id, net_ok, net_status, net_payload)
+        end
+    elseif name == "wifi" then
+        call_callback("on_wifi", command.connected == true, tostring(command.ssid or ""))
     elseif name == "exit" then
         exit_requested = true
         finish_exit()

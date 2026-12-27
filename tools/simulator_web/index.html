@@ -76,6 +76,11 @@
           <input id="soundToggle" type="checkbox" checked>
           <span class="switch" aria-hidden="true"></span>
         </label>
+        <label class="toggle-row" for="wifiToggle">
+          <span>模拟 Wi-Fi（直连浏览器网络）</span>
+          <input id="wifiToggle" type="checkbox" checked>
+          <span class="switch" aria-hidden="true"></span>
+        </label>
         <p class="session-note">
           每个标签页运行独立的 Lua 虚拟机；刷新保留本轮存档，新标签页之间不共享状态。
         </p>
@@ -113,6 +118,7 @@
           <span id="screenMeta">684 × 1216 · 竖屏</span>
         </div>
         <div class="runtime-pills">
+          <span id="wifiPill" class="pill active">Wi-Fi 已连接</span>
           <span id="dragPill" class="pill">触摸模式</span>
           <span id="timerPill" class="pill">无定时器</span>
         </div>
