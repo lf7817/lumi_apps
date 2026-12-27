@@ -263,6 +263,16 @@ local function make_geocoding_fixture()
     }
 end
 
+local function make_ip_fixture()
+    return {
+        city = "上海市",
+        region = "上海",
+        country = "中国",
+        latitude = "31.2304",
+        longitude = "121.4737",
+    }
+end
+
 local function boot(options)
     options = options or {}
     local state = {
@@ -285,13 +295,20 @@ local function boot(options)
         last_weather_request_id = nil,
         last_city_request_id = nil,
         last_search_request_id = nil,
+        last_ip_request_id = nil,
+        last_ipsb_request_id = nil,
+        last_freeipapi_request_id = nil,
         ui_input_calls = 0,
         cancelled_id = nil,
         cancelled_ids = {},
         write_fail = nil,
         fs_read_error = false,
         flushes = {},
+        rings = {},
+        rrects = {},
         text_count = 0,
+        texts = {},
+        text_infos = {},
         gfx_calls = 0,
         keys_left = nil,
         keys_right = nil,
@@ -366,12 +383,18 @@ local function boot(options)
             rect(x, y, width, height, "rrect")
             integer(radius, "rrect.radius")
             integer(color, "rrect.color")
+            state.rrects[#state.rrects + 1] = {
+                x = x, y = y, w = width, h = height, radius = radius, color = color,
+            }
         end,
         ring = function(x, y, width, height, radius, stroke, color)
             rect(x, y, width, height, "ring")
             integer(radius, "ring.radius")
             integer(stroke, "ring.stroke")
             integer(color, "ring.color")
+            state.rings[#state.rings + 1] = {
+                x = x, y = y, w = width, h = height, radius = radius,
+            }
         end,
         circle = function(cx, cy, radius, color)
             integer(cx, "circle.cx")
@@ -416,6 +439,15 @@ local function boot(options)
                 check(x - width >= -5 and x <= vw + 5, "right text x out: " .. tostring(value))
             end
             state.text_count = state.text_count + 1
+            state.texts[#state.texts + 1] = tostring(value)
+            state.text_infos[#state.text_infos + 1] = {
+                text = tostring(value),
+                x = x,
+                y = y,
+                size = size,
+                max_width = max_width,
+                measured = text_width(value, size),
+            }
             state.gfx_calls = state.gfx_calls + 1
         end,
         text_w = function(value, size)
@@ -510,11 +542,20 @@ local function boot(options)
             state.requests[id] = request_options
             state.last_request = request_options
             state.last_request_id = id
-            if tostring(request_options.url):find("geocoding-api.open-meteo.com", 1, true) then
+            local request_url = tostring(request_options.url)
+            if request_url:find("geocoding-api.open-meteo.com", 1, true) then
                 state.last_search_request_id = id
-            elseif tostring(request_options.url):find("api.open-meteo.com", 1, true) then
+            elseif request_url:find("ip-api.com", 1, true) then
+                state.last_ip_request_id = id
+            elseif request_url:find("api.ip.sb", 1, true) then
+                state.last_ip_request_id = id
+                state.last_ipsb_request_id = id
+            elseif request_url:find("freeipapi.com", 1, true) then
+                state.last_ip_request_id = id
+                state.last_freeipapi_request_id = id
+            elseif request_url:find("api.open-meteo.com", 1, true) then
                 state.last_weather_request_id = id
-            elseif tostring(request_options.url):find("nominatim.openstreetmap.org", 1, true) then
+            elseif request_url:find("nominatim.openstreetmap.org", 1, true) then
                 state.last_city_request_id = id
             end
             return id
@@ -601,19 +642,46 @@ local function complete_city(b, data)
     )
 end
 
+local function complete_ip(b, data)
+    check(b.state.last_ip_request_id ~= nil, "missing pending IP request")
+    b.env.on_net(
+        b.state.last_ip_request_id,
+        true,
+        200,
+        b.json.encode(data or make_ip_fixture())
+    )
+end
+
+local function fail_ip(b)
+    local attempts = 0
+    while b.api.state().ip.id ~= nil and attempts < 10 do
+        b.env.on_net(b.api.state().ip.id, false, 0, "")
+        attempts = attempts + 1
+    end
+    check(attempts > 0, "missing pending IP request")
+end
+
 local function set_editor_values(b, lat, lon)
     b.api.state().editor.lat = lat
     b.api.state().editor.lon = lon
 end
 
+local function has_text(texts, needle)
+    for _, value in ipairs(texts) do
+        if tostring(value):find(needle, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 local function boot_ready(options)
     local b = boot(options)
     b.env.on_init()
-    if b.api.state().screen == "editor" then
-        set_editor_values(b, "31.2304", "121.4737")
-        b.api.actions.editor_save()
-        complete_weather(b, make_fixture())
-    elseif b.api.state().pending_id then
+    if b.api.state().ip.id then
+        complete_ip(b, options and options.ip or make_ip_fixture())
+    end
+    if b.api.state().pending_id then
         complete_weather(b, make_fixture())
     end
     if b.api.state().reverse_id then
@@ -628,9 +696,22 @@ test("input validation and keypad do not write before save", function()
     check(b.api.state().screen == "home", "first launch should use default Nanjing")
     check(b.api.state().location.lat == 32.0603, "default latitude is Nanjing")
     check(b.api.state().location.lon == 118.7969, "default longitude is Nanjing")
-    check(b.state.request_count == 1, "first launch requests default Nanjing weather")
+    check(b.state.request_count == 1, "first launch starts one IP lookup")
+    check(b.state.last_ip_request_id == 1, "fresh launch asks the IP service for the city")
+    check(b.api.state().ip.state == "loading", "IP lookup starts loading")
+    check(b.api.state().weather == nil, "weather waits for the IP lookup")
     local requests_before = b.state.request_count
+    b.api.actions.open_location()
+    check(b.api.state().screen == "location", "Edit opens the location hub first")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "正在定位当前城市"), "location hub starts with IP lookup")
+    check(has_text(b.state.texts, "搜索城市"), "location hub offers manual city search")
+    check(has_text(b.state.texts, "输入经纬度（备用）"), "coordinates stay as a fallback link")
+    check(not has_text(b.state.texts, "纬度 LAT"), "coordinate keypad is hidden on the hub")
     b.api.actions.open_editor()
+    check(b.api.state().screen == "editor", "fallback link opens the coordinate editor")
+    check(b.state.cancelled_id == 1, "opening the fallback cancels the pending IP lookup")
     for index = 1, 30 do
         b.api.actions.editor_key(tostring(index % 10))
     end
@@ -647,7 +728,7 @@ test("input validation and keypad do not write before save", function()
     check(b.files["save.json"] ~= nil, "location must be saved")
     check(not b.api.state().save_dirty, "successful save clears dirty flag")
     check(b.state.request_count == requests_before + 1, "valid save cancels old and starts one request")
-    check(b.state.cancelled_id == 1, "old Nanjing request is cancelled")
+    check(b.state.cancelled_id == 1, "old IP lookup stays cancelled")
     check(#b.api.url() <= 1023, "request URL must stay below firmware limit")
     check(b.api.url():find("forecast_hours=24", 1, true), "URL must request 24 hours")
     check(b.api.url():find("forecast_days=7", 1, true), "URL must request 7 days")
@@ -673,9 +754,12 @@ test("weather response updates cache and all pages draw in four viewports", func
         b.env.on_draw()
         b.api.actions.go_screen("daily")
         b.env.on_draw()
+        b.api.actions.open_location()
+        b.env.on_draw()
         b.api.actions.open_editor()
         b.env.on_draw()
         b.api.actions.editor_cancel()
+        b.api.actions.location_cancel()
         b.api.actions.go_screen("watch")
         b.env.on_draw()
         b.api.actions.exit_watch()
@@ -685,9 +769,169 @@ test("weather response updates cache and all pages draw in four viewports", func
     b.env.on_exit()
 end)
 
+test("hourly info icon ring is centered around the info badge", function()
+    local b = boot_ready()
+    b.set_panel(684, 1216, true)
+    b.api.actions.go_screen("hourly")
+    b.state.rings = {}
+    b.env.on_draw()
+    local info_ring = nil
+    for _, ring in ipairs(b.state.rings) do
+        if ring.w == 42 and ring.h == 42 then
+            info_ring = ring
+        end
+    end
+    check(info_ring ~= nil, "hourly info ring is drawn")
+    check(info_ring.x == 43, "info ring top-left aligns with the icon center")
+    check(info_ring.y == 1043, "info ring stays vertically centered in the hint card")
+    b.env.on_exit()
+end)
+
+test("hourly pager label fits the page and hour range in both orientations", function()
+    local b = boot_ready()
+    for _, panel in ipairs({
+        {684, 1216, true},
+        {1216, 684, true},
+    }) do
+        b.set_panel(panel[1], panel[2], panel[3])
+        b.api.actions.go_screen("hourly")
+        b.state.text_infos = {}
+        b.env.on_draw()
+        local found = false
+        for _, item in ipairs(b.state.text_infos) do
+            if item.text:find(" / ", 1, true) and item.text:find(" · ", 1, true)
+                and item.text:find("时", 1, true) then
+                found = true
+                check(item.max_width ~= nil, "pager label has a bounded width")
+                check(item.max_width >= item.measured,
+                    "pager label is not truncated at " .. panel[1] .. "x" .. panel[2])
+            end
+        end
+        check(found, "hourly pager label is drawn")
+    end
+    b.env.on_exit()
+end)
+
+test("hourly temperature and precipitation percent keep a clear vertical gap", function()
+    local b = boot_ready()
+    for _, case in ipairs({
+        {screen = "home", panel = {684, 1216, true}},
+        {screen = "home", panel = {1216, 684, true}},
+        {screen = "hourly", panel = {684, 1216, true}},
+        {screen = "hourly", panel = {1216, 684, true}},
+    }) do
+        b.set_panel(case.panel[1], case.panel[2], case.panel[3])
+        b.api.actions.go_screen(case.screen)
+        b.state.text_infos = {}
+        b.env.on_draw()
+        local temps = {}
+        local probs = {}
+        for _, item in ipairs(b.state.text_infos) do
+            if item.text:match("^%-?%d+$") and (item.size == 25 or item.size == 26) then
+                temps[#temps + 1] = item
+            elseif item.text:match("^%d+%%$") and item.size == 13 then
+                probs[#probs + 1] = item
+            end
+        end
+        check(#probs > 0, "hourly percentages are drawn")
+        for _, prob in ipairs(probs) do
+            local best_gap = nil
+            for _, temp in ipairs(temps) do
+                local center = temp.x + temp.measured * 0.5
+                if math.abs(center - prob.x) <= 1.0 and temp.y < prob.y then
+                    local gap = prob.y - (temp.y + math.ceil(temp.size * 1.15))
+                    if best_gap == nil or gap < best_gap then
+                        best_gap = gap
+                    end
+                end
+            end
+            check(best_gap ~= nil, "temperature above percent in same column")
+            check(best_gap >= 4,
+                "temperature and precipitation percent need a clear gap: "
+                    .. tostring(best_gap))
+        end
+    end
+    b.env.on_exit()
+end)
+
+test("centered hourly temperatures align by the number, not the degree sign", function()
+    local b = boot_ready()
+    for _, case in ipairs({
+        {screen = "home", panel = {684, 1216, true}, temp_size = 26},
+        {screen = "home", panel = {1216, 684, true}, temp_size = 26},
+        {screen = "hourly", panel = {684, 1216, true}, temp_size = 25},
+        {screen = "hourly", panel = {1216, 684, true}, temp_size = 25},
+    }) do
+        b.set_panel(case.panel[1], case.panel[2], case.panel[3])
+        b.api.actions.go_screen(case.screen)
+        b.state.text_infos = {}
+        b.env.on_draw()
+        local probs = {}
+        local numbers = {}
+        local degrees = {}
+        for _, item in ipairs(b.state.text_infos) do
+            if item.text:match("^%d+%%$") and item.size == 13 then
+                probs[#probs + 1] = item
+            elseif item.size == case.temp_size and item.text == "°" then
+                degrees[#degrees + 1] = item
+            elseif item.size == case.temp_size and item.text:match("^%-?%d+$") then
+                numbers[#numbers + 1] = item
+            end
+        end
+        check(#probs > 0, "hourly percentages are drawn")
+        check(#degrees > 0, "degree sign is drawn separately from the number")
+        for _, prob in ipairs(probs) do
+            local matched = false
+            for _, number in ipairs(numbers) do
+                local center = number.x + number.measured * 0.5
+                if number.y < prob.y and math.abs(center - prob.x) <= 1.0 then
+                    local degree_ok = false
+                    for _, degree in ipairs(degrees) do
+                        if degree.y == number.y
+                            and math.abs(degree.x - (number.x + number.measured)) <= 1.5 then
+                            degree_ok = true
+                            break
+                        end
+                    end
+                    check(degree_ok, "degree sign sits immediately right of the number")
+                    matched = true
+                    break
+                end
+            end
+            check(matched, "temperature number center aligns with its column center")
+        end
+    end
+    b.env.on_exit()
+end)
+
+test("landscape home right column bottom aligns with the hero card", function()
+    local b = boot_ready()
+    b.set_panel(1216, 684, true)
+    b.api.actions.go_screen("home")
+    b.state.rrects = {}
+    b.env.on_draw()
+    local hero_bottom = nil
+    local preview_bottom = nil
+    for _, item in ipairs(b.state.rrects) do
+        if item.x == 24 and item.w == 360 and item.h >= 500 then
+            hero_bottom = item.y + item.h
+        elseif item.x == 408 and item.w == 750 and item.y > 400 then
+            preview_bottom = item.y + item.h
+        end
+    end
+    check(hero_bottom ~= nil, "hero card is drawn")
+    check(preview_bottom ~= nil, "hourly preview card is drawn")
+    check(preview_bottom == hero_bottom,
+        "right column bottom aligns with the hero card bottom")
+    b.env.on_exit()
+end)
+
 test("reverse geocoding fills and caches the city without blocking weather", function()
     local b = boot()
     b.env.on_init()
+    fail_ip(b)
+    check(b.state.last_weather_request_id ~= nil,
+        "IP failure falls back to default Nanjing weather")
     complete_weather(b, make_fixture())
     check(b.state.last_city_request_id ~= nil, "weather success starts one city lookup")
     local city_request = b.state.requests[b.state.last_city_request_id]
@@ -703,6 +947,7 @@ test("reverse geocoding fills and caches the city without blocking weather", fun
 
     local failed = boot()
     failed.env.on_init()
+    fail_ip(failed)
     complete_weather(failed, make_fixture())
     local request_id = failed.state.last_city_request_id
     failed.env.on_net(request_id, true, 500, "")
@@ -714,9 +959,10 @@ end)
 test("city-name search gets coordinates while keeping coordinate input", function()
     local b = boot()
     b.env.on_init()
-    local first_weather = b.state.last_weather_request_id
-    b.api.actions.open_editor()
-    check(b.api.state().screen == "editor", "editor still exposes coordinate keypad")
+    local first_request = b.state.last_ip_request_id
+    check(first_request ~= nil, "first launch has a pending IP lookup")
+    b.api.actions.open_location()
+    check(b.api.state().screen == "location", "location hub opens first")
     b.api.actions.open_city_search()
     check(b.state.ui_input_calls == 1, "city search opens the system text input")
     check(b.state.last_ui_input.max_len == 48, "city input has a bounded length")
@@ -746,8 +992,8 @@ test("city-name search gets coordinates while keeping coordinate input", functio
     check(b.api.state().city == "苏州", "selected city name is stored")
     check(b.api.state().city_source == "geocoding", "search result records geocoding source")
     check(b.api.state().weather == nil, "changing city clears old weather")
-    check(b.state.cancelled_ids[#b.state.cancelled_ids] == first_weather,
-        "old weather request is cancelled")
+    check(b.state.cancelled_ids[#b.state.cancelled_ids] == first_request,
+        "pending IP lookup is cancelled")
     local saved = b.json.decode(b.save_text())
     check(saved.city == "苏州" and saved.city_source == "geocoding", "city search result is persisted")
     check(b.api.state().reverse_id == nil, "search result skips unnecessary reverse lookup")
@@ -758,7 +1004,7 @@ test("city-name search gets coordinates while keeping coordinate input", functio
 
     local empty = boot()
     empty.env.on_init()
-    empty.api.actions.open_editor()
+    empty.api.actions.open_location()
     empty.api.actions.open_city_search()
     empty.env.on_input(true, "不存在城市")
     local empty_id = empty.state.last_search_request_id
@@ -766,7 +1012,12 @@ test("city-name search gets coordinates while keeping coordinate input", functio
     check(empty.api.state().search.state == "empty", "empty result has a clear state")
     check(empty.api.state().screen == "search", "empty result stays on search screen")
     empty.env.on_key(0)
-    check(empty.api.state().screen == "editor", "left key returns to coordinate editor")
+    check(empty.api.state().screen == "location", "left key returns to the location hub")
+    empty.api.actions.open_editor()
+    empty.api.actions.open_city_search()
+    empty.api.actions.search_cancel()
+    check(empty.api.state().screen == "editor",
+        "search returns to coordinate editor when opened from the fallback")
     empty.env.on_exit()
 end)
 
@@ -836,9 +1087,12 @@ test("save round-trip, corrupt file and unknown version fallback", function()
     local second = boot({files = {["save.json"] = raw}})
     second.env.on_init()
     check(second.api.state().screen == "home", "valid save should restore home")
-    check(second.api.state().location.lat == 32.0603, "location lat round-trip")
-    check(second.api.state().location.lon == 118.7969, "location lon round-trip")
-    check(second.api.state().city == "南京市", "city round-trip")
+    check(second.api.state().location.lat == 31.2304, "location lat round-trip")
+    check(second.api.state().location.lon == 121.4737, "location lon round-trip")
+    check(second.api.state().city == "上海市", "IP city round-trip")
+    check(second.api.state().city_source == "ip", "IP source round-trip")
+    check(second.api.state().ip.id == nil, "saved location skips automatic IP lookup")
+    check(second.state.request_count == 0, "fresh saved weather skips startup requests")
     check(second.api.state().weather ~= nil, "weather round-trip")
     second.env.on_draw()
     second.env.on_exit()
@@ -848,6 +1102,7 @@ test("save round-trip, corrupt file and unknown version fallback", function()
     check(corrupt.api.state().screen == "home", "corrupt save falls back to default Nanjing")
     check(corrupt.api.state().location.lat == 32.0603, "corrupt save uses default latitude")
     check(corrupt.api.state().weather == nil, "corrupt save discards invalid top-level data")
+    check(corrupt.state.last_ip_request_id ~= nil, "corrupt save restarts IP lookup")
 
     local unknown = make_json().encode({
         version = 999,
@@ -1004,6 +1259,10 @@ test("no-Wi-Fi retry and open settings state", function()
     local b = boot()
     b.state.request_behavior = "no_wifi"
     b.env.on_init()
+    check(b.state.request_count == 2,
+        "auto IP failure falls back to one default weather attempt")
+    check(b.api.state().ip.state == "error", "auto IP failure is recorded")
+    b.api.actions.open_location()
     b.api.actions.open_editor()
     set_editor_values(b, "31.2304", "121.4737")
     b.api.actions.editor_save()
@@ -1013,11 +1272,210 @@ test("no-Wi-Fi retry and open settings state", function()
     b.state.request_behavior = "ok"
     b.env.on_timer()
     check(not b.api.state().waiting_wifi, "wifi poll clears waiting")
-    check(b.state.request_count == 3, "wifi poll retries request once")
+    check(b.state.request_count == 4, "wifi poll retries request once")
     b.env.on_net(b.state.last_request_id, true, 200, b.json.encode(make_fixture()))
     check(b.api.state().weather ~= nil, "retried request succeeds")
     b.api.actions.open_wifi_settings()
     check(b.state.wifi_open_count == 1, "open Wi-Fi settings reaches firmware")
+    b.env.on_exit()
+end)
+
+test("IP lookup is tried first and falls back to default Nanjing", function()
+    local b = boot()
+    b.env.on_init()
+    check(b.state.last_ip_request_id == 1, "first launch starts IP lookup")
+    check(b.state.last_weather_request_id == nil, "weather waits for IP resolution")
+    check(b.api.state().location_is_default, "fresh state marks default location")
+    b.api.actions.open_location()
+    check(b.api.state().screen == "location", "location hub opens during lookup")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "正在定位当前城市"), "location hub shows IP loading state")
+    check(b.api.ip_url():find("ip-api.com", 1, true) ~= nil,
+        "IP lookup starts with ip-api")
+    check(#b.api.ip_urls() == 3, "IP lookup keeps three providers")
+    local first_id = b.state.last_ip_request_id
+    check(b.state.requests[first_id].url:find("ip-api.com", 1, true) ~= nil,
+        "first launch requests ip-api first")
+    complete_ip(b)
+    check(b.api.state().location.lat == 31.2304, "IP latitude applied")
+    check(b.api.state().location.lon == 121.4737, "IP longitude applied")
+    check(b.api.state().city == "上海市", "IP city applied")
+    check(b.api.state().city_source == "ip", "IP source recorded")
+    check(not b.api.state().location_is_default, "IP location no longer default")
+    check(b.api.state().screen == "home", "IP success returns home")
+    check(b.api.state().pending_id ~= nil, "IP success starts weather refresh")
+    check(b.state.last_weather_request_id ~= nil, "weather request issued after IP lookup")
+    complete_weather(b, make_fixture())
+    check(b.api.state().weather ~= nil, "weather loads for IP city")
+    local saved = b.json.decode(b.save_text())
+    check(saved.city == "上海市" and saved.city_source == "ip", "IP city persisted")
+    check(saved.location_is_default ~= true, "chosen IP location is saved")
+    b.api.actions.open_location()
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "上海"), "location hub shows IP city")
+    check(has_text(b.state.texts, "IP 自动定位"), "location hub shows IP source badge")
+    b.env.on_exit()
+
+    local fallback = boot()
+    fallback.env.on_init()
+    check(fallback.state.last_ip_request_id ~= nil, "fresh boot waits on IP")
+    fail_ip(fallback)
+    check(fallback.api.state().ip.state == "error", "failed IP providers set error state")
+    check(fallback.state.last_weather_request_id ~= nil, "fallback requests default weather")
+    check(fallback.api.state().location.lat == 32.0603, "fallback keeps Nanjing latitude")
+    complete_weather(fallback, make_fixture())
+    check(fallback.api.state().weather ~= nil, "default Nanjing weather still loads")
+    local fallback_save = fallback.json.decode(fallback.save_text())
+    check(fallback_save.location_is_default == true, "fallback save keeps default marker")
+    local resumed = boot({files = {["save.json"] = fallback.save_text()}})
+    resumed.env.on_init()
+    check(resumed.state.last_ip_request_id ~= nil,
+        "default fallback retries IP lookup on the next launch")
+    fallback.env.on_exit()
+    resumed.env.on_exit()
+end)
+
+test("IP provider payload variants are parsed", function()
+    local b = boot_ready()
+    local free = b.api.parse_ip({
+        cityName = "南京市",
+        regionName = "江苏省",
+        latitude = 32.0607,
+        longitude = 118.763,
+    })
+    check(free ~= nil and free.city == "南京市" and free.lat == 32.0607,
+        "FreeIPAPI-style fields are parsed")
+    local ipapi = b.api.parse_ip({
+        status = "success",
+        city = "Nanjing",
+        regionName = "Jiangsu",
+        lat = 32.0607,
+        lon = 118.763,
+    })
+    check(ipapi ~= nil and ipapi.city == "Nanjing" and ipapi.lat == 32.0607
+        and ipapi.lon == 118.763, "ip-api style fields are parsed")
+    local ipsb = b.api.parse_ip({
+        city = "Nanjing",
+        region = "Jiangsu",
+        latitude = 32.0589,
+        longitude = 118.7738,
+    })
+    check(ipsb ~= nil and ipsb.city == "Nanjing" and ipsb.lat == 32.0589,
+        "ip.sb fields are parsed")
+    check(b.api.parse_ip({status = "fail", message = "reserved range"}) == nil,
+        "failed ip-api payload is rejected")
+    b.env.on_exit()
+end)
+
+test("IP lookup falls back from ip-api to ip.sb and FreeIPAPI", function()
+    local b = boot()
+    b.env.on_init()
+    local first_id = b.state.last_ip_request_id
+    check(b.state.requests[first_id].url:find("ip-api.com", 1, true) ~= nil,
+        "first provider is ip-api")
+    b.env.on_net(first_id, true, 429, "")
+    check(b.api.state().ip.state == "loading", "ip.sb starts after ip-api fails")
+    local retry_id = b.state.last_ip_request_id
+    check(retry_id ~= nil and retry_id ~= first_id, "fallback issues a second request")
+    local retry_request = b.state.requests[retry_id]
+    check(retry_request.url:find("api.ip.sb/geoip", 1, true),
+        "second request uses ip.sb")
+    b.env.on_net(retry_id, false, 0, "")
+    local third_id = b.state.last_ip_request_id
+    check(third_id ~= nil and third_id ~= retry_id, "fallback issues a third request")
+    local third_request = b.state.requests[third_id]
+    check(third_request.url:find("freeipapi.com", 1, true),
+        "third request uses FreeIPAPI")
+    check(third_request.follow_redirects == true,
+        "FreeIPAPI follows its redirect")
+    complete_ip(b, {
+        city = "Nanjing",
+        region = "Jiangsu",
+        country = "China",
+        latitude = 32.0607,
+        longitude = 118.763,
+    })
+    check(b.api.state().city == "Nanjing", "third provider city is applied")
+    check(b.api.state().city_source == "ip", "fallback still records IP source")
+    check(b.api.state().pending_id ~= nil, "fallback city starts weather refresh")
+    b.env.on_exit()
+end)
+
+test("location hub hides coordinates and landscape topbar has a settings entry", function()
+    local b = boot_ready()
+    b.api.actions.open_location()
+    check(b.api.state().screen == "location", "location hub opens")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "自动定位当前城市"), "IP locate is the primary action")
+    check(has_text(b.state.texts, "搜索城市"), "city search is the secondary action")
+    check(has_text(b.state.texts, "输入经纬度（备用）"), "coordinates are a fallback link")
+    check(not has_text(b.state.texts, "纬度 LAT"), "coordinate keypad is hidden initially")
+    b.api.actions.open_editor()
+    check(b.api.state().screen == "editor", "fallback link opens coordinate editor")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "输入经纬度"), "fallback editor is clearly labelled")
+    check(has_text(b.state.texts, "纬度 LAT"), "fallback editor exposes coordinate fields")
+    b.api.actions.editor_cancel()
+    check(b.api.state().screen == "location", "editor cancel returns to location hub")
+    b.api.actions.location_cancel()
+    check(b.api.state().screen == "home", "location hub cancel returns home")
+
+    b.set_panel(1216, 684, true)
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "修改"), "landscape topbar shows a settings entry")
+    b.env.on_touch("up", 520, 39)
+    check(b.api.state().screen == "location",
+        "tapping the landscape location chip opens the hub")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "设置地点"), "landscape location page renders")
+    b.api.actions.location_cancel()
+    b.api.actions.go_screen("hourly")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "修改"), "hourly landscape topbar shares the entry")
+    check(b.state.keys_left == "刷新" and b.state.keys_right == "退出",
+        "landscape rotation swaps soft-key labels")
+    b.set_panel(684, 1216, true)
+    b.env.on_draw()
+    check(b.state.keys_left == "退出" and b.state.keys_right == "刷新",
+        "portrait rotation restores soft-key labels")
+    b.env.on_exit()
+end)
+
+test("manual IP locate retries after Wi-Fi returns", function()
+    local b = boot_ready()
+    b.api.actions.open_location()
+    b.state.request_behavior = "no_wifi"
+    b.api.actions.ip_locate()
+    check(b.api.state().ip.state == "error", "manual IP no-wifi shows error")
+    check(b.api.state().ip.waiting_wifi, "manual IP waits for wifi")
+    check(b.state.timer_ms == 1000, "IP wifi wait polls")
+    local before = b.state.request_count
+    b.state.wifi_connected = true
+    b.state.request_behavior = "ok"
+    b.env.on_timer()
+    check(not b.api.state().ip.waiting_wifi, "wifi poll clears IP wait")
+    check(b.state.request_count == before + 1, "wifi poll retries IP lookup")
+    local request_id = b.state.last_ip_request_id
+    check(b.state.requests[request_id].url:find("ip-api.com", 1, true) ~= nil,
+        "manual IP retries from the first provider")
+    complete_ip(b, {
+        city = "杭州市",
+        region = "浙江",
+        country = "中国",
+        latitude = 30.2741,
+        longitude = 120.1551,
+    })
+    check(b.api.state().city == "杭州市", "manual IP city applied")
+    check(b.api.state().screen == "home", "manual IP success returns home")
+    complete_weather(b, make_fixture())
+    check(b.api.state().weather ~= nil, "manual IP weather loaded")
     b.env.on_exit()
 end)
 
