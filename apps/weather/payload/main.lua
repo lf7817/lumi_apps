@@ -3657,7 +3657,7 @@ local function schedule_watch()
         return
     end
     set_doze(false)
-    if S.watch.bar then
+    if S.waiting_wifi or S.watch.bar then
         set_timer(1000)
         return
     end
@@ -3921,11 +3921,6 @@ local function start_fetch(force)
         return "started"
     end
     if request_error == "no_wifi" then
-        if S.screen == "watch" then
-            S.fetch_state = "offline"
-            S.fetch_error = L("无 Wi-Fi，下个整点再试", "No Wi-Fi; retry next hour")
-            return "offline"
-        end
         S.waiting_wifi = true
         S.wifi_deadline = current_ms() + WIFI_WAIT_MS
         S.fetch_state = "waiting_wifi"
@@ -4175,10 +4170,19 @@ local function check_wifi_wait()
         if S.waiting_wifi then
             S.waiting_wifi = false
             local outcome = start_fetch(true)
-            schedule_nonwatch()
-            if outcome == "started" or outcome == "error" then
-                present("page")
+            if S.screen == "watch" then
+                schedule_watch()
+                if outcome == "error" then
+                    present("page")
+                end
+            else
+                schedule_nonwatch()
+                if outcome == "started" or outcome == "error" then
+                    present("page")
+                end
             end
+        elseif S.screen == "watch" then
+            schedule_watch()
         else
             schedule_nonwatch()
         end
@@ -4187,12 +4191,22 @@ local function check_wifi_wait()
     if S.waiting_wifi and current_ms() >= S.wifi_deadline then
         S.waiting_wifi = false
         S.fetch_state = "error"
-        S.fetch_error = L("Wi-Fi 尚未连接，请检查网络", "Wi-Fi is not connected")
-        schedule_nonwatch()
-        present("page")
+        if S.screen == "watch" then
+            S.fetch_error = L("Wi-Fi 尚未连接，下个整点再试",
+                "Wi-Fi is not connected; retry next hour")
+            schedule_watch()
+        else
+            S.fetch_error = L("Wi-Fi 尚未连接，请检查网络", "Wi-Fi is not connected")
+            schedule_nonwatch()
+            present("page")
+        end
         return
     end
-    schedule_nonwatch()
+    if S.screen == "watch" then
+        schedule_watch()
+    else
+        schedule_nonwatch()
+    end
 end
 
 ACT.go_screen = function(id)
@@ -4756,6 +4770,11 @@ function on_timer()
             hide_watch_bar()
             return
         end
+        if S.waiting_wifi then
+            check_wifi_wait()
+            schedule_watch()
+            return
+        end
         check_watch_due()
         schedule_watch()
     else
@@ -4770,11 +4789,15 @@ function on_wake()
         S.watch.bar_at = current_ms()
         set_keys_visible(true)
         local key = current_hour_key()
-        if not S.pending_id then
-            if (key and key ~= S.watch.last_attempt_hour) or needs_refresh() then
+        local stale = needs_refresh()
+        if not S.pending_id and not S.waiting_wifi then
+            if (key and key ~= S.watch.last_attempt_hour) or stale then
                 local now_epoch = local_epoch_from_sys()
                 local last_epoch = S.watch.last_attempt_epoch or 0
-                if now_epoch and now_epoch - last_epoch >= WATCH_MIN_REFRESH_SEC then
+                if now_epoch and (
+                    now_epoch - last_epoch >= WATCH_MIN_REFRESH_SEC
+                    or stale
+                ) then
                     S.watch.last_attempt_hour = key or S.watch.last_attempt_hour
                     S.watch.last_attempt_epoch = now_epoch
                     start_fetch(true)
@@ -4803,6 +4826,11 @@ function on_wake()
 end
 
 function on_wifi(connected)
+    if connected and S.screen == "watch" and S.waiting_wifi then
+        S.waiting_wifi = false
+        start_fetch(true)
+        schedule_watch()
+    end
     if connected and S.ip.waiting_wifi and S.screen ~= "watch" then
         S.ip.waiting_wifi = false
         start_ip_locate(S.ip.origin or "manual")

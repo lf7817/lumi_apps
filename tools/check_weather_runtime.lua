@@ -1216,13 +1216,23 @@ test("watch mode follows flip-clock sleep, timer, control and cleanup flow", fun
     check(b.state.keys_visible, "controls reveal keys")
     b.state.request_behavior = "no_wifi"
     b.env.on_key(2)
-    check(b.api.state().fetch_state == "offline", "watch no-wifi becomes offline state")
-    check(not b.api.state().waiting_wifi, "watch must not busy-poll Wi-Fi")
+    check(b.api.state().fetch_state == "waiting_wifi",
+        "watch no-wifi enters a short Wi-Fi wait")
+    check(b.api.state().waiting_wifi, "watch waits for Wi-Fi instead of giving up")
+    check(b.state.timer_ms == 1000, "watch Wi-Fi wait uses a short poll timer")
     b.state.request_behavior = "ok"
     b.advance(15000)
     b.env.on_timer()
     check(not b.api.state().watch.bar, "controls hide after 15 seconds")
     check(not b.state.keys_visible, "keys hide with controls")
+    b.state.wifi_connected = true
+    local before_wifi_retry = b.state.request_count
+    b.env.on_timer()
+    check(not b.api.state().waiting_wifi, "Wi-Fi poll clears watch wait")
+    check(b.state.request_count == before_wifi_retry + 1,
+        "watch retries refresh once Wi-Fi is ready")
+    b.env.on_net(b.state.last_request_id, true, 200, b.json.encode(make_fixture(5)))
+    check(b.api.state().weather.current.temp == 5, "watch retry updates weather")
 
     b.env.on_key(0)
     check(b.api.state().screen == "home", "left key exits watch to home")
@@ -1240,6 +1250,63 @@ test("watch mode follows flip-clock sleep, timer, control and cleanup flow", fun
     check(not b.state.keep_awake, "on_exit clears keep_awake")
     check(b.state.timer_ms == 0, "on_exit stops timer")
     check(not b.state.doze, "on_exit leaves doze disabled")
+end)
+
+test("watch hourly update waits for Wi-Fi after sleep", function()
+    local b = boot_ready()
+    b.api.actions.go_screen("watch")
+    b.advance(5000)
+    b.env.on_timer()
+    check(not b.api.state().watch.bar, "watch control bar is idle")
+    local before = b.state.request_count
+    b.set_clock(BASE_CLOCK + 3605)
+    b.state.request_behavior = "no_wifi"
+    b.env.on_timer()
+    check(b.state.request_count == before + 1,
+        "hourly tick attempts one automatic refresh")
+    check(b.api.state().fetch_state == "waiting_wifi",
+        "hourly no-wifi waits instead of skipping the hour")
+    check(b.api.state().waiting_wifi, "watch keeps a Wi-Fi wait state")
+    check(b.state.timer_ms == 1000, "watch Wi-Fi wait polls once per second")
+    b.state.wifi_connected = true
+    b.state.request_behavior = "ok"
+    b.env.on_wifi(true, "test-wifi")
+    check(not b.api.state().waiting_wifi, "on_wifi clears watch wait")
+    check(b.state.request_count == before + 2,
+        "on_wifi retries the hourly refresh immediately")
+    local request_id = b.state.last_weather_request_id
+    check(request_id ~= nil, "hourly retry issues a weather request")
+    b.env.on_net(request_id, true, 200, b.json.encode(make_fixture(8)))
+    check(b.api.state().weather.current.temp == 8,
+        "retried hourly refresh updates weather")
+    b.env.on_exit()
+
+    local expired = boot_ready()
+    expired.api.actions.go_screen("watch")
+    expired.advance(5000)
+    expired.env.on_timer()
+    expired.set_clock(BASE_CLOCK + 3605)
+    expired.state.request_behavior = "no_wifi"
+    expired.state.wifi_connected = false
+    expired.env.on_timer()
+    check(expired.api.state().waiting_wifi, "watch starts bounded Wi-Fi wait")
+    expired.advance(61000)
+    expired.env.on_timer()
+    check(not expired.api.state().waiting_wifi, "watch Wi-Fi wait has a deadline")
+    check(expired.api.state().fetch_state == "error",
+        "expired Wi-Fi wait records an error")
+    check(expired.state.timer_ms > 500,
+        "watch returns to minute scheduling after Wi-Fi wait")
+    expired.set_clock(BASE_CLOCK + 3605 + 180)
+    expired.state.wifi_connected = true
+    expired.state.request_behavior = "ok"
+    local wake_before = expired.state.request_count
+    expired.env.on_wake()
+    check(expired.state.request_count == wake_before + 1,
+        "wake immediately retries stale weather after a failed hour")
+    check(expired.api.state().fetch_state == "loading",
+        "wake retry starts a fresh request")
+    expired.env.on_exit()
 end)
 
 test("watch cooldown avoids double refresh around an hour boundary", function()
