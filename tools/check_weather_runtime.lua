@@ -1211,9 +1211,19 @@ test("watch mode follows flip-clock sleep, timer, control and cleanup flow", fun
     b.env.on_timer()
     check(b.state.request_count == requests_before + 1, "same hour stays single-flight")
 
+    b.env.on_touch("down", 300, 300)
+    b.advance(200)
+    b.env.on_touch("up", 300, 300)
+    check(not b.api.state().watch.bar, "short tap does not reveal watch controls")
     b.env.on_swipe()
-    check(b.api.state().watch.bar, "swipe reveals controls")
-    check(b.state.keys_visible, "controls reveal keys")
+    check(not b.api.state().watch.bar, "swipe does not reveal watch controls")
+    b.env.on_touch("down", 300, 300)
+    b.advance(900)
+    b.env.on_timer()
+    check(b.api.state().watch.bar, "long press reveals watch controls")
+    check(b.state.keys_visible, "watch controls reveal keys")
+    b.env.on_touch("up", 300, 300)
+    check(b.api.state().watch.bar, "releasing after reveal keeps watch controls")
     b.state.request_behavior = "no_wifi"
     b.env.on_key(2)
     check(b.api.state().fetch_state == "waiting_wifi",
@@ -1235,7 +1245,12 @@ test("watch mode follows flip-clock sleep, timer, control and cleanup flow", fun
     check(b.api.state().weather.current.temp == 5, "watch retry updates weather")
 
     b.env.on_key(0)
-    check(b.api.state().screen == "home", "left key exits watch to home")
+    check(b.api.state().screen == "watch", "left key must not exit idle watch")
+    check(b.api.state().watch.bar, "left key opens watch controls when idle")
+    b.env.on_touch("down", 100, 1100)
+    b.env.on_touch("up", 100, 1100)
+    check(b.api.state().screen == "home",
+        "control bar exit still works with one tap")
     check(not b.state.keep_awake, "leaving watch releases keep_awake")
     check(b.state.timer_ms == 0, "leaving watch stops timer")
     check(b.state.keys_visible, "leaving watch restores keys")

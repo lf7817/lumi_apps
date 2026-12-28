@@ -109,6 +109,10 @@ local S = {
         last_attempt_hour = nil,
         last_attempt_epoch = nil,
         refresh_count = 0,
+        show_hold_at = nil,
+        show_x = 0,
+        show_y = 0,
+        consume_up = false,
     },
     hour_page = 0,
     hour_selected = 1,
@@ -122,6 +126,9 @@ local hits = {}
 local ACT = {}
 local UI = {}
 local cleanup_app
+
+UI.WATCH_SHOW_MS = 800
+UI.WATCH_POLL_MS = 100
 
 local function I(value)
     return math.floor((tonumber(value) or 0) + 0.5)
@@ -3385,7 +3392,7 @@ local function draw_watch_portrait()
         local capsule_y = H - 28 - 92
         draw_watch_capsule(pad - 6, capsule_y, width + 12, 92)
     else
-        ctext(pad, foot_y, L("轻点或滑动 · 显示控制", "Tap or swipe · show controls"),
+        ctext(pad, foot_y, L("长按屏幕 · 显示控制", "Long press · show controls"),
             18, true, C.ink, 0, width * 0.55)
         ctext(pad + width, foot_y, L("天气数据 · Open-Meteo.com", "Weather data · Open-Meteo.com"),
             18, true, C.muted, 2, width * 0.43)
@@ -3501,7 +3508,7 @@ local function draw_watch_info_landscape(x, y, width, include_hint)
     if include_hint then
         local left = x + 3 * cell_w
         cline(left, y + 6, left, y + 48, 1, C.rule)
-        ctext(left + 16, y + 15, L("轻点或滑动 · 显示控制", "Tap or swipe · controls"),
+        ctext(left + 16, y + 15, L("长按屏幕 · 显示控制", "Long press · controls"),
             17, true, C.muted, 0, cell_w - 18)
     end
     cline(x, y + 54, x + width, y + 54, 1, C.rule)
@@ -3657,6 +3664,10 @@ local function schedule_watch()
         return
     end
     set_doze(false)
+    if S.watch.show_hold_at then
+        set_timer(UI.WATCH_POLL_MS)
+        return
+    end
     if S.waiting_wifi or S.watch.bar then
         set_timer(1000)
         return
@@ -4054,6 +4065,7 @@ local function hide_watch_bar()
         return
     end
     S.watch.bar = false
+    S.watch.show_hold_at = nil
     set_keys_visible(false)
     update_keys()
     schedule_watch()
@@ -4088,6 +4100,8 @@ local function enter_watch()
     S.waiting_wifi = false
     S.watch.bar = true
     S.watch.bar_at = current_ms() - (WATCH_BAR_IDLE_MS - WATCH_BAR_ENTRY_MS)
+    S.watch.show_hold_at = nil
+    S.watch.consume_up = false
     S.watch.refresh_count = 0
     S.watch.last_attempt_hour = current_hour_key()
     local now_epoch = local_epoch_from_sys()
@@ -4112,6 +4126,7 @@ local function exit_watch()
     end
     local restore = S.watch.restore_keys
     S.watch.bar = false
+    S.watch.show_hold_at = nil
     S.screen = "home"
     S.active_tab = "home"
     S.waiting_wifi = false
@@ -4685,20 +4700,58 @@ function on_draw()
 end
 
 function on_touch(ev, x, y)
-    if ev ~= "up" then
-        return
+    if S.watch.consume_up then
+        if ev == "up" then
+            S.watch.consume_up = false
+            return
+        elseif ev ~= "down" then
+            return
+        end
+        S.watch.consume_up = false
     end
     if S.screen == "watch" then
-        if S.watch.bar then
-            local fn = hit_at(x, y)
-            if fn then
-                fn()
-            else
-                hide_watch_bar()
+        if ev == "down" then
+            if not S.watch.bar then
+                S.watch.show_hold_at = current_ms()
+                S.watch.show_x = x
+                S.watch.show_y = y
+                schedule_watch()
             end
-        else
-            show_watch_bar()
+            return
+        elseif ev == "move" then
+            if S.watch.show_hold_at
+                and (math.abs(x - S.watch.show_x) > 24
+                    or math.abs(y - S.watch.show_y) > 24) then
+                S.watch.show_hold_at = nil
+                schedule_watch()
+            end
+            return
+        elseif ev == "up" then
+            if S.watch.show_hold_at then
+                local held = current_ms() - S.watch.show_hold_at
+                local moved = math.abs(x - S.watch.show_x) > 24
+                    or math.abs(y - S.watch.show_y) > 24
+                S.watch.show_hold_at = nil
+                if not moved and held >= UI.WATCH_SHOW_MS then
+                    show_watch_bar()
+                else
+                    schedule_watch()
+                end
+                return
+            end
+            if S.watch.bar then
+                local fn = hit_at(x, y)
+                if fn then
+                    fn()
+                else
+                    hide_watch_bar()
+                end
+            end
+            return
         end
+        return
+    end
+    if ev ~= "up" then
         return
     end
     local fn = hit_at(x, y)
@@ -4708,8 +4761,9 @@ function on_touch(ev, x, y)
 end
 
 function on_swipe()
-    if S.screen == "watch" and not S.watch.bar then
-        show_watch_bar()
+    if S.watch.show_hold_at then
+        S.watch.show_hold_at = nil
+        schedule_watch()
     end
 end
 
@@ -4719,7 +4773,11 @@ function on_key(key)
     local right_key = W > H and 0 or 2
     if S.screen == "watch" then
         if key == left_key then
-            ACT.exit_watch()
+            if S.watch.bar then
+                ACT.exit_watch()
+            else
+                show_watch_bar()
+            end
         elseif key == right_key then
             if S.watch.bar then
                 ACT.watch_refresh()
@@ -4765,6 +4823,16 @@ end
 
 function on_timer()
     if S.screen == "watch" then
+        if S.watch.show_hold_at then
+            if current_ms() - S.watch.show_hold_at >= UI.WATCH_SHOW_MS then
+                S.watch.show_hold_at = nil
+                S.watch.consume_up = true
+                show_watch_bar()
+                return
+            end
+            schedule_watch()
+            return
+        end
         if S.watch.bar
             and current_ms() - S.watch.bar_at >= WATCH_BAR_IDLE_MS then
             hide_watch_bar()
