@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import base64
 import re
 import shutil
 import struct
@@ -21,6 +22,18 @@ I18N = APP / "payload" / "i18n.json"
 ICON = APP / "payload" / "icons" / "read_0.png"
 MAIN = APP / "payload" / "main.lua"
 PAGE_DIR = ROOT / "tools" / "simulator_web" / "public" / "parking"
+SURNAMES = [
+    "王", "李", "张", "刘", "陈", "杨", "黄", "赵", "吴", "周",
+    "徐", "孙", "马", "朱", "胡", "郭", "何", "高", "林", "罗",
+    "郑", "梁", "谢", "宋", "唐", "许", "韩", "冯", "邓", "曹",
+    "彭", "曾", "肖", "田", "董", "袁", "潘", "于", "蒋", "蔡",
+    "余", "杜",
+]
+PROVINCES = [
+    "京", "津", "冀", "晋", "蒙", "辽", "吉", "黑", "沪", "苏", "浙",
+    "皖", "闽", "赣", "鲁", "豫", "鄂", "湘", "粤", "桂", "琼", "渝",
+    "川", "贵", "云", "藏", "陕", "甘", "青", "宁", "新",
+]
 
 
 def fail(message: str):
@@ -129,24 +142,54 @@ def check_page():
         fail("page must not render URL parameters as HTML")
     if "Content-Security-Policy" not in index:
         fail("page is missing a Content-Security-Policy")
+    if 'class="back-link" href="../"' not in index or "返回 Lumi Apps" not in index:
+        fail("contact page is missing the return-to-apps link")
     if "@media (max-width: 840px)" not in styles:
         fail("page is missing mobile layout rules")
     if shutil.which("bun"):
         run_tool(["bun", "tools/check_parking_page.mjs"])
 
 
-def make_commands(phone: str, label: str, width: int = 684) -> list[dict]:
+def make_commands(
+    phone: str,
+    surname: str = "张",
+    province: str = "沪",
+    plate_number: str = "A12345",
+    width: int = 684,
+) -> list[dict]:
     right_key = 0 if width > 684 else 2
-    label_touch = (
-        {"x": 520, "y": 280}
-        if width > 684
-        else {"x": 200, "y": 450}
-    )
+    if width > 684:
+        plate_field = (520, 200)
+        label_field = (520, 325)
+        p_columns, p_gap, p_grid_x, p_grid_y, p_cell_height = 8, 10, 40, 244, 64
+        s_columns, s_gap, s_grid_x, s_grid_y, s_cell_height = 7, 8, 40, 240, 60
+    else:
+        plate_field = (200, 390)
+        label_field = (200, 535)
+        p_columns, p_gap, p_grid_x, p_grid_y, p_cell_height = 5, 10, 40, 302, 74
+        s_columns, s_gap, s_grid_x, s_grid_y, s_cell_height = 6, 10, 40, 304, 94
+
+    p_cell_width = (width - 80 - p_gap * (p_columns - 1)) // p_columns
+    province_index = PROVINCES.index(province)
+    province_column = province_index % p_columns
+    province_row = province_index // p_columns
+    province_x = p_grid_x + province_column * (p_cell_width + p_gap) + p_cell_width // 2
+    province_y = p_grid_y + province_row * (p_cell_height + p_gap) + p_cell_height // 2
+
+    s_cell_width = (width - 80 - s_gap * (s_columns - 1)) // s_columns
+    surname_index = SURNAMES.index(surname)
+    surname_column = surname_index % s_columns
+    surname_row = surname_index // s_columns
+    surname_x = s_grid_x + surname_column * (s_cell_width + s_gap) + s_cell_width // 2
+    surname_y = s_grid_y + surname_row * (s_cell_height + s_gap) + s_cell_height // 2
     return [
         {"cmd": "key", "key": right_key},
         {"cmd": "input", "ok": True, "text": phone},
-        {"cmd": "touch", "ev": "up", "x": label_touch["x"], "y": label_touch["y"]},
-        {"cmd": "input", "ok": True, "text": label},
+        {"cmd": "touch", "ev": "up", "x": plate_field[0], "y": plate_field[1]},
+        {"cmd": "touch", "ev": "up", "x": province_x, "y": province_y},
+        {"cmd": "input", "ok": True, "text": plate_number},
+        {"cmd": "touch", "ev": "up", "x": label_field[0], "y": label_field[1]},
+        {"cmd": "touch", "ev": "up", "x": surname_x, "y": surname_y},
         {"cmd": "key", "key": right_key},
     ]
 
@@ -414,31 +457,101 @@ def decode_version6_m(matrix: list[list[bool]]) -> str:
         fail(f"QR payload is not UTF-8: {exc}")
 
 
+def decode_compact_url(url: str) -> dict[str, str]:
+    prefix = "https://lf7817.github.io/lumi_apps/parking/?d="
+    if not url.startswith(prefix):
+        fail(f"unexpected QR page URL: {url}")
+    encoded = url[len(prefix) :]
+    try:
+        raw = base64.urlsafe_b64decode(encoded + "=" * ((4 - len(encoded) % 4) % 4))
+    except Exception as exc:
+        fail(f"compact QR payload is not Base64URL: {exc}")
+    if len(raw) < 10:
+        fail("compact QR payload is too short")
+    flags = raw[0]
+    if flags & ~7:
+        fail("compact QR payload has unknown flags")
+    nibbles = []
+    for byte in raw[1:9]:
+        nibbles.extend((byte >> 4, byte & 15))
+    digits = []
+    index = 0
+    while index < 15 and nibbles[index] != 15:
+        if nibbles[index] > 9:
+            fail("compact QR phone contains a non-decimal nibble")
+        digits.append(str(nibbles[index]))
+        index += 1
+    while index < 16:
+        if nibbles[index] != 15:
+            fail("compact QR phone padding is invalid")
+        index += 1
+    phone = ("+" if flags & 1 else "") + "".join(digits)
+    position = 9
+    label = ""
+    if flags & 2:
+        if position >= len(raw):
+            fail("compact QR label length is missing")
+        length = raw[position]
+        position += 1
+        if not 1 <= length <= 24 or position + length > len(raw):
+            fail("compact QR label length is invalid")
+        try:
+            label = raw[position : position + length].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            fail(f"compact QR label is not UTF-8: {exc}")
+        position += length
+    plate = ""
+    if flags & 4:
+        if position + 2 > len(raw):
+            fail("compact QR plate header is missing")
+        province_index = raw[position]
+        length = raw[position + 1]
+        position += 2
+        if province_index >= len(PROVINCES) or not 5 <= length <= 7 or position + length > len(raw):
+            fail("compact QR plate header is invalid")
+        remainder = raw[position : position + length].decode("ascii", errors="strict")
+        position += length
+        plate = PROVINCES[province_index] + remainder
+    if position != len(raw):
+        fail("compact QR payload has trailing bytes")
+    return {"phone": phone, "label": label, "plate": plate}
+
+
 def check_simulator():
     with tempfile.TemporaryDirectory(prefix="parking-check-") as directory:
         data_dir = Path(directory)
-        commands = make_commands("13800000001", "张先生")
+        commands = make_commands("13800000001", "张", "沪", "A12345")
         commands.append({"cmd": "key", "key": 2})
+        commands.append({"cmd": "timer", "now_ms": 2000})
         objects = run_simulator(data_dir, commands)
         check_text_fit(objects, "portrait")
+        wallpaper_toasts = [
+            item.get("text")
+            for item in objects
+            if item.get("type") == "toast"
+        ]
+        if wallpaper_toasts != ["已设为锁屏壁纸"]:
+            fail(f"unexpected overlays around wallpaper capture: {wallpaper_toasts}")
         if not any(
             item.get("type") == "toast" and item.get("text") == "已设为锁屏壁纸"
             for item in objects
         ):
             fail("simulated lock.capture did not complete the wallpaper action")
         payload = decode_version6_m(extract_matrix(objects))
-        expected = (
-            "https://lf7817.github.io/lumi_apps/parking/"
-            "?v=1&p=13800000001&n=5byg5YWI55Sf"
-        )
-        if payload != expected:
-            fail(f"QR payload mismatch: {payload}")
+        contact = decode_compact_url(payload)
+        if contact != {
+            "phone": "13800000001",
+            "label": "张先生",
+            "plate": "沪A12345",
+        }:
+            fail(f"QR payload mismatch: {contact}")
         config_path = data_dir / "config.json"
         config_raw = config_path.read_text(encoding="utf-8")
         if json.loads(config_raw) != {
-            "version": 1,
+            "version": 2,
             "phone": "13800000001",
             "label": "张先生",
+            "plate": "沪A12345",
         }:
             fail(f"unexpected persisted config: {config_raw}")
         if len(config_raw.encode()) > 1024:
@@ -473,23 +586,39 @@ def check_simulator():
 
         landscape_dir = Path(directory) / "landscape"
         landscape_dir.mkdir()
+        (landscape_dir / "config.json").write_text(
+            json.dumps(
+                {
+                    "version": 2,
+                    "phone": "+861380000000012",
+                    "label": "张先生的停车位置",
+                    "plate": "沪AD12345",
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
         landscape = run_simulator(
             landscape_dir,
-            make_commands("+861380000000012", "张先生的停车位置", 1216),
+            [{"cmd": "exit"}],
             width=1216,
             height=684,
         )
         check_text_fit(landscape, "landscape")
         longest = decode_version6_m(extract_matrix(landscape))
-        if len(longest.encode("utf-8")) != 103:
-            fail(f"maximum QR URL should be 103 bytes, got {len(longest.encode())}")
-        if not longest.startswith("https://lf7817.github.io/lumi_apps/parking/?v=1&p=%2B"):
-            fail("international phone did not use %2B encoding")
+        if len(longest.encode("utf-8")) > 106:
+            fail(f"maximum QR URL exceeds Version 6 M: {len(longest.encode())}")
+        if decode_compact_url(longest) != {
+            "phone": "+861380000000012",
+            "label": "张先生的停车位置",
+            "plate": "沪AD12345",
+        }:
+            fail("maximum compact QR payload did not round-trip")
 
         for bad in (
             "{broken",
             '{"version":99,"phone":"13800000001","label":"张先生"}',
-            '{"version":1,"phone":"###","label":"张先生"}',
+            '{"version":2,"phone":"###","label":"张先生","plate":"沪A12345"}',
         ):
             corrupt_dir = Path(directory) / f"corrupt-{abs(hash(bad))}"
             corrupt_dir.mkdir()

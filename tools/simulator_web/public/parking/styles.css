@@ -91,6 +91,39 @@ body::before {
   margin-bottom: 24px;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.back-link {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  background: rgba(255, 253, 247, 0.72);
+  backdrop-filter: blur(10px);
+  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.back-link:hover {
+  border-color: rgba(31, 90, 69, 0.28);
+  color: var(--green);
+  background: var(--paper-strong);
+}
+
+.back-link:focus-visible {
+  outline: 3px solid rgba(31, 90, 69, 0.38);
+  outline-offset: 3px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -277,6 +310,14 @@ body::before {
   font-size: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.owner-plate {
+  margin-top: 4px;
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
 }
 
 .owner-badge {
@@ -745,7 +786,13 @@ body::before {
   }
 
   .topbar {
+    flex-wrap: wrap;
     margin: 0 4px 16px;
+  }
+
+  .topbar-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .contact-card {

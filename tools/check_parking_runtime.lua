@@ -40,10 +40,11 @@ local function make_json()
     return {
         encode = function(value)
             return string.format(
-                '{"version":%d,"phone":"%s","label":"%s"}',
+                '{"version":%d,"phone":"%s","label":"%s","plate":"%s"}',
                 value.version,
                 json_escape(value.phone or ""),
-                json_escape(value.label or "")
+                json_escape(value.label or ""),
+                json_escape(value.plate or "")
             )
         end,
         decode = function(raw)
@@ -58,6 +59,7 @@ local function make_json()
                 version = version,
                 phone = raw:match('"phone"%s*:%s*"([^"]*)"') or "",
                 label = raw:match('"label"%s*:%s*"([^"]*)"') or "",
+                plate = raw:match('"plate"%s*:%s*"([^"]*)"') or "",
             }
         end,
     }
@@ -375,7 +377,7 @@ end)
 
 test("standby poster is clean and controls auto-hide", function()
     local app = make_app({
-        store = {["config.json"] = '{"version":1,"phone":"13800000001","label":"张先生"}'},
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}'},
     })
     app.call("on_init")
     check(app.state.keys_visible == false, "card should use the full panel")
@@ -428,12 +430,22 @@ test("field edits save once and exit does not double-write", function()
     check(app.state.successes == 1, "phone should save immediately")
     check(app.state.keys[1] == "返回" and app.state.keys[2] == "生成",
         "edit keys should update")
-    app.call("on_touch", "up", 200, 450)
-    check(#app.state.ui_inputs == 2, "label input should open")
-    app.call("on_input", true, "张先生")
-    check(app.state.successes == 2, "label should save immediately")
+    app.call("on_touch", "up", 200, 390)
+    check(app.has_text(app.state.ops, "选择车牌"),
+        "plate field should open the province picker")
+    app.call("on_touch", "up", 462, 423)
+    app.call("on_input", true, "A12345")
+    check(app.state.successes == 2, "plate should save immediately")
+    check(app.store["config.json"]:find('"plate":"沪A12345"', 1, true),
+        "province and remainder should be persisted")
+
+    app.call("on_touch", "up", 200, 535)
+    check(app.has_text(app.state.ops, "选择称呼"),
+        "label field should open the Chinese picker")
+    app.call("on_touch", "up", 290, 351)
+    check(app.state.successes == 3, "label should save immediately")
     app.call("on_key", 2)
-    check(app.state.successes == 2, "closing edit must not duplicate save")
+    check(app.state.successes == 3, "closing edit must not duplicate save")
     check(app.state.keys[1] == "收起" and app.state.keys[2] == "壁纸",
         "card should open with the short control hint")
     check(app.state.keys_visible == false, "card should stay full panel")
@@ -443,11 +455,64 @@ test("field edits save once and exit does not double-write", function()
     check(app.state.exits == 1, "root left key should exit")
     app.call("on_exit")
     check(app.state.keep_awake == false, "exit must restore keep_awake")
-    check(app.state.successes == 2, "clean exit must not write")
+    check(app.state.successes == 3, "clean exit must not write")
     check(app.store["config.json"]:find('"phone":"13800000001"', 1, true),
         "normalized phone should be stored")
     check(app.store["config.json"]:find('"label":"张先生"', 1, true),
         "label should be stored")
+    check(app.store["config.json"]:find('"plate":"沪A12345"', 1, true),
+        "plate should be stored")
+end)
+
+test("Chinese labels use in-app presets instead of ui.input", function()
+    local app = make_app()
+    app.call("on_init")
+    app.call("on_key", 2)
+    app.call("on_input", true, "13800000001")
+    app.call("on_touch", "up", 200, 535)
+    check(#app.state.ui_inputs == 1, "picker must not open the system keyboard")
+    check(app.has_text(app.state.ops, "选择称呼"), "picker should render")
+
+    app.call("on_touch", "up", 224, 246)
+    app.call("on_touch", "up", 290, 351)
+    check(app.store["config.json"]:find('"label":"张女士"', 1, true),
+        "title toggle and surname should compose Chinese text")
+    check(#app.state.ui_inputs == 1, "preset selection must stay in-app")
+
+    app.call("on_touch", "up", 200, 535)
+    app.call("on_touch", "up", 567, 246)
+    check(#app.state.ui_inputs == 2, "custom action should open the ASCII input")
+    app.call("on_input", true, "wang")
+    check(app.store["config.json"]:find('"label":"王女士"', 1, true),
+        "pinyin surname should map to Chinese without an IME")
+
+    app.call("on_touch", "up", 200, 535)
+    app.call("on_touch", "up", 98, 246)
+    app.call("on_touch", "up", 567, 246)
+    app.call("on_input", true, "Tony")
+    check(app.store["config.json"]:find('"label":"Tony"', 1, true),
+        "ASCII custom label should still be supported")
+end)
+
+test("plate picker selects province, validates number and clears", function()
+    local app = make_app()
+    app.call("on_init")
+    app.call("on_key", 2)
+    app.call("on_input", true, "13800000001")
+    app.call("on_touch", "up", 200, 390)
+    check(app.has_text(app.state.ops, "选择车牌"), "plate picker should render")
+    app.call("on_touch", "up", 462, 591)
+    app.call("on_input", true, "12")
+    check(app.store["config.json"]:find('"plate":""', 1, true),
+        "invalid plate number must not save")
+    app.call("on_touch", "up", 462, 591)
+    app.call("on_input", true, "B67890")
+    check(app.store["config.json"]:find('"plate":"粤B67890"', 1, true),
+        "province and ASCII number should compose the plate")
+    app.call("on_touch", "up", 200, 390)
+    app.call("on_touch", "up", 559, 246)
+    check(app.store["config.json"]:find('"plate":""', 1, true),
+        "clear action should remove the plate")
 end)
 
 test("write failures stay dirty and retry once on exit", function()
@@ -501,12 +566,25 @@ end)
 
 test("wallpaper capture uses full panel and pixelpad flow", function()
     local app = make_app({
-        store = {["config.json"] = '{"version":1,"phone":"13800000001","label":"张先生"}'},
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}'},
     })
     app.call("on_init")
     app.call("on_key", 2)
-    check(#app.state.captures == 1, "wallpaper action should capture once")
-    check(app.state.timer_ms == 0, "capture should stop the control tray timer")
+    check(#app.state.captures == 0, "capture must wait for the clean poster refresh")
+    check(app.state.timer_ms == 1200, "wallpaper should arm the delayed capture timer")
+    check(app.state.flushes[#app.state.flushes].mode == "full",
+        "wallpaper preparation should fully refresh the clean poster")
+    check(#app.state.toasts == 0,
+        "wallpaper preparation must not add an overlay before capture")
+    local clean_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
+    check(not app.has_text(clean_ops, "修改信息")
+        and not app.has_text(clean_ops, "设为壁纸"),
+        "the screen must be clean before the capture timer fires")
+
+    app.state.millis = 5000
+    app.call("on_timer")
+    check(#app.state.captures == 1, "wallpaper timer should capture once")
+    check(app.state.timer_ms == 0, "capture should stop its timer")
     local capture = app.state.captures[1]
     check(capture.options.activate == true and capture.options.clear_overlay == true,
         "lock.capture options should match Pixel Pad")
@@ -516,10 +594,14 @@ test("wallpaper capture uses full panel and pixelpad flow", function()
     check(app.has_text(capture.ops, "扫码联系")
         and app.has_text(capture.ops, "看到来电后，我会尽快赶来，谢谢理解。"),
         "portrait lock poster should contain the full design")
+    check(app.has_text(capture.ops, "沪A·12345") and app.has_text(capture.ops, "张先生"),
+        "portrait lock poster should include plate and label")
     local normal_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
     check(not app.has_text(normal_ops, "修改信息")
         and not app.has_text(normal_ops, "设为壁纸"),
         "normal standby should be redrawn without controls after capture")
+    check(app.state.toasts[#app.state.toasts] == "已设为锁屏壁纸",
+        "capture should confirm success after the delay")
     app.call("on_draw")
     check(#app.state.captures == 1, "capture must not repeat on redraw")
     check(app.state.keys_visible == false, "capture must keep the full-panel layout")
@@ -531,7 +613,7 @@ test("landscape keys keep physical left/right semantics", function()
     local left_app = make_app({
         panel_width = 1216,
         panel_height = 684,
-        store = {["config.json"] = '{"version":1,"phone":"13800000001","label":""}'},
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"","plate":""}'},
     })
     left_app.call("on_init")
     check(left_app.state.keys[1] == "壁纸" and left_app.state.keys[2] == "收起",
@@ -545,10 +627,14 @@ test("landscape keys keep physical left/right semantics", function()
     local right_app = make_app({
         panel_width = 1216,
         panel_height = 684,
-        store = {["config.json"] = '{"version":1,"phone":"13800000001","label":""}'},
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"","plate":""}'},
     })
     right_app.call("on_init")
     right_app.call("on_key", 0)
+    check(#right_app.state.captures == 0,
+        "landscape capture must also wait for the clean refresh")
+    right_app.state.millis = 5000
+    right_app.call("on_timer")
     check(#right_app.state.captures == 1, "physical right key should set wallpaper")
     local poster = right_app.state.captures[1].ops
     check(right_app.has_text(poster, "扫码")
@@ -573,7 +659,7 @@ test("four viewports reject non-integers and stay in bounds", function()
             panel_height = viewport.panel_height,
             keys_visible = viewport.keys_visible,
             store = {
-                ["config.json"] = '{"version":1,"phone":"13800000001","label":"沪A12345"}',
+                ["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}',
             },
         })
         card.call("on_init")
@@ -595,12 +681,46 @@ test("four viewports reject non-integers and stay in bounds", function()
         edit.state.ops = {}
         edit.call("on_draw")
         check_bounds(edit)
+
+        local picker = make_app({
+            panel_width = viewport.panel_width,
+            panel_height = viewport.panel_height,
+            keys_visible = viewport.keys_visible,
+        })
+        picker.call("on_init")
+        picker.set_size(viewport.panel_width, viewport.panel_height)
+        picker.call("on_key", viewport.panel_width > viewport.panel_height and 0 or 2)
+        picker.call("on_input", true, "13800000001")
+        picker.call(
+            "on_touch",
+            "up",
+            viewport.panel_width > viewport.panel_height and 500 or 200,
+            viewport.panel_width > viewport.panel_height and 325 or 535
+        )
+        check_bounds(picker)
+
+        local plate_picker = make_app({
+            panel_width = viewport.panel_width,
+            panel_height = viewport.panel_height,
+            keys_visible = viewport.keys_visible,
+        })
+        plate_picker.call("on_init")
+        plate_picker.set_size(viewport.panel_width, viewport.panel_height)
+        plate_picker.call("on_key", viewport.panel_width > viewport.panel_height and 0 or 2)
+        plate_picker.call("on_input", true, "13800000001")
+        plate_picker.call(
+            "on_touch",
+            "up",
+            viewport.panel_width > viewport.panel_height and 500 or 200,
+            viewport.panel_width > viewport.panel_height and 200 or 390
+        )
+        check_bounds(plate_picker)
     end
 end)
 
 test("wake restores keep-awake and repaints", function()
     local app = make_app({
-        store = {["config.json"] = '{"version":1,"phone":"13800000001","label":""}'},
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"","plate":""}'},
     })
     app.call("on_init")
     app.call("on_exit")

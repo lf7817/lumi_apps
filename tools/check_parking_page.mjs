@@ -49,6 +49,7 @@ async function loadPage({ search, userAgent = "Mozilla/5.0" }) {
     "copyLabel",
     "phoneDisplay",
     "ownerName",
+    "plateDisplay",
     "callHint",
     "wechatHint",
     "statusPill",
@@ -61,6 +62,7 @@ async function loadPage({ search, userAgent = "Mozilla/5.0" }) {
   elements.copyLabel.textContent = "复制号码备用";
   elements.wechatHint.hidden = true;
   elements.invalidPanel.hidden = true;
+  elements.plateDisplay.hidden = true;
 
   globalThis.window = {
     location: { search },
@@ -134,6 +136,28 @@ async function loadPage({ search, userAgent = "Mozilla/5.0" }) {
   assert.equal(elements.phoneDisplay.textContent, "138 0000 0001");
   assert.equal(elements.ownerName.textContent, "临时停靠车辆");
   assert.equal(elements.wechatHint.hidden, true);
+  assert.equal(elements.plateDisplay.hidden, true);
+}
+
+{
+  const { elements } = await loadPage({
+    search: "?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMzQ1",
+  });
+  assert.equal(elements.callLink.href, "tel:13800000001");
+  assert.equal(elements.phoneDisplay.textContent, "138 0000 0001");
+  assert.equal(elements.ownerName.textContent, "张先生");
+  assert.equal(elements.plateDisplay.textContent, "车牌 沪A·12345");
+  assert.equal(elements.plateDisplay.hidden, false);
+  assert.equal(globalThis.document.title, "停车联系 · 张先生");
+}
+
+{
+  const { elements } = await loadPage({
+    search: "?d=ABOAAAAAH___",
+  });
+  assert.equal(elements.callLink.href, "tel:13800000001");
+  assert.equal(elements.ownerName.textContent, "临时停靠车辆");
+  assert.equal(elements.plateDisplay.hidden, true);
 }
 
 {

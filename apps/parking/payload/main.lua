@@ -12,16 +12,47 @@ local QR_BLOCK_COUNT = 4
 local QR_DATA_PER_BLOCK = 27
 local QR_EC_PER_BLOCK = 16
 local BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+local SURNAMES = {
+    "王", "李", "张", "刘", "陈", "杨", "黄", "赵", "吴", "周",
+    "徐", "孙", "马", "朱", "胡", "郭", "何", "高", "林", "罗",
+    "郑", "梁", "谢", "宋", "唐", "许", "韩", "冯", "邓", "曹",
+    "彭", "曾", "肖", "田", "董", "袁", "潘", "于", "蒋", "蔡",
+    "余", "杜",
+}
+local PINYIN_SURNAMES = {
+    wang = "王", li = "李", zhang = "张", liu = "刘", chen = "陈",
+    yang = "杨", huang = "黄", zhao = "赵", wu = "吴", zhou = "周",
+    xu = "徐", sun = "孙", ma = "马", zhu = "朱", hu = "胡",
+    guo = "郭", he = "何", gao = "高", lin = "林", luo = "罗",
+    zheng = "郑", liang = "梁", xie = "谢", song = "宋", tang = "唐",
+    han = "韩", feng = "冯", deng = "邓", cao = "曹", peng = "彭",
+    zeng = "曾", xiao = "肖", tian = "田", dong = "董", yuan = "袁",
+    pan = "潘", yu = "于", jiang = "蒋", cai = "蔡", du = "杜",
+}
+local PROVINCES = {
+    "京", "津", "冀", "晋", "蒙", "辽", "吉", "黑", "沪", "苏", "浙",
+    "皖", "闽", "赣", "鲁", "豫", "鄂", "湘", "粤", "桂", "琼", "渝",
+    "川", "贵", "云", "藏", "陕", "甘", "青", "宁", "新",
+}
+local PROVINCE_INDEX = {}
+for index, province in ipairs(PROVINCES) do
+    PROVINCE_INDEX[province] = index
+end
 
 local config = {
-    version = 1,
+    version = 2,
     phone = "",
     label = "",
+    plate = "",
 }
 local screen = "edit"
 local qr_matrix = nil
 local pending_lock = false
+local lock_capture_ready = false
+local lock_timer_running = false
 local input_field = nil
+local picker_title = "先生"
+local plate_province = "京"
 local hits = {}
 local save_dirty = false
 local save_dirty_at = nil
@@ -32,6 +63,7 @@ local controls_expire_at = 0
 local controls_timer_running = false
 local CONTROLS_IDLE_MS = 15000
 local FIRST_HINT_MS = 5000
+local CAPTURE_DELAY_MS = 1200
 local present
 
 local function round(value)
@@ -98,6 +130,46 @@ local function normalize_label(value)
     return text
 end
 
+local function normalize_plate_remainder(value)
+    if type(value) ~= "string" then
+        return nil
+    end
+    local text = trim(value):gsub("[%s%-]", ""):gsub("·", ""):gsub("•", ""):upper()
+    if #text < 5 or #text > 7 or not text:match("^[A-Z][A-Z0-9]+$") then
+        return nil
+    end
+    return text
+end
+
+local function split_plate(value)
+    if type(value) ~= "string" then
+        return nil, nil
+    end
+    local text = trim(value)
+    if #text < 4 or PROVINCE_INDEX[text:sub(1, 3)] == nil then
+        return nil, nil
+    end
+    local remainder = normalize_plate_remainder(text:sub(4))
+    if not remainder then
+        return nil, nil
+    end
+    return text:sub(1, 3), remainder
+end
+
+local function normalize_plate(value)
+    if type(value) ~= "string" then
+        return nil
+    end
+    if trim(value) == "" then
+        return ""
+    end
+    local province, remainder = split_plate(value)
+    if not province then
+        return nil
+    end
+    return province .. remainder
+end
+
 local function has_valid_phone()
     return normalize_phone(config.phone) ~= nil
 end
@@ -146,13 +218,42 @@ local function build_page_url()
     if not phone then
         return nil
     end
-    local encoded_phone = phone:sub(1, 1) == "+"
-        and ("%2B" .. phone:sub(2))
-        or phone
-    local url = PAGE_BASE .. "?v=1&p=" .. encoded_phone
+    local plus = phone:sub(1, 1) == "+"
+    local digits = plus and phone:sub(2) or phone
+    local flags = plus and 1 or 0
     if config.label ~= "" then
-        url = url .. "&n=" .. base64url_encode(config.label)
+        flags = flags | 2
     end
+    if config.plate ~= "" then
+        flags = flags | 4
+    end
+
+    local parts = {string.char(flags)}
+    for byte_index = 1, 8 do
+        local first = digits:byte(byte_index * 2 - 1)
+        local second = digits:byte(byte_index * 2)
+        local high = first and (first - 48) or 15
+        local low = second and (second - 48) or 15
+        parts[#parts + 1] = string.char((high << 4) | low)
+    end
+    if config.label ~= "" then
+        local label = normalize_label(config.label)
+        if not label or label == "" then
+            return nil
+        end
+        parts[#parts + 1] = string.char(#label)
+        parts[#parts + 1] = label
+    end
+    if config.plate ~= "" then
+        local province, remainder = split_plate(config.plate)
+        if not province then
+            return nil
+        end
+        parts[#parts + 1] = string.char(PROVINCE_INDEX[province] - 1)
+        parts[#parts + 1] = string.char(#remainder)
+        parts[#parts + 1] = remainder
+    end
+    local url = PAGE_BASE .. "?d=" .. base64url_encode(table.concat(parts))
     if #url > QR_MAX_URL then
         return nil
     end
@@ -575,7 +676,8 @@ local function load_config()
         return
     end
     local decode_ok, decoded = pcall(json.decode, raw)
-    if not decode_ok or type(decoded) ~= "table" or decoded.version ~= 1 then
+    if not decode_ok or type(decoded) ~= "table"
+        or (decoded.version ~= 1 and decoded.version ~= 2) then
         return
     end
     local phone = normalize_phone(decoded.phone)
@@ -586,13 +688,20 @@ local function load_config()
     if label ~= nil then
         config.label = label
     end
+    if decoded.version == 2 then
+        local plate = normalize_plate(decoded.plate)
+        if plate ~= nil then
+            config.plate = plate
+        end
+    end
 end
 
 local function persist_config()
     local encode_ok, raw = pcall(json.encode, {
-        version = 1,
+        version = 2,
         phone = config.phone,
         label = config.label,
+        plate = config.plate,
     })
     if not encode_ok or type(raw) ~= "string" then
         return false
@@ -701,7 +810,15 @@ local function display_label()
     if config.label ~= "" then
         return config.label
     end
-    return "临时停靠车辆"
+    return "未填写"
+end
+
+local function display_plate()
+    local province, remainder = split_plate(config.plate)
+    if not province then
+        return "未填写"
+    end
+    return province .. remainder:sub(1, 1) .. "·" .. remainder:sub(2)
 end
 
 local function fit_size(value, max_width, start_size, minimum_size)
@@ -717,6 +834,13 @@ local function stop_controls_timer()
         pcall(sys.set_timer, 0)
     end
     controls_timer_running = false
+end
+
+local function stop_lock_timer()
+    if lock_timer_running and sys.set_timer then
+        pcall(sys.set_timer, 0)
+    end
+    lock_timer_running = false
 end
 
 local function hide_controls()
@@ -736,7 +860,7 @@ local function show_controls(duration)
 end
 
 local function request_wallpaper()
-    if pending_lock then
+    if pending_lock or lock_capture_ready then
         return
     end
     if not qr_matrix then
@@ -749,7 +873,18 @@ local function request_wallpaper()
     end
     hide_controls()
     pending_lock = true
-    present("page")
+    lock_capture_ready = false
+    present("full")
+    lock_timer_running = false
+    if sys.set_timer then
+        local called, result = pcall(sys.set_timer, CAPTURE_DELAY_MS)
+        lock_timer_running = called and result ~= false
+    end
+    if not lock_timer_running then
+        pending_lock = false
+        lock_capture_ready = true
+        present("page")
+    end
 end
 
 local update_keys
@@ -866,6 +1001,12 @@ update_keys = function()
     if screen == "card" then
         left_label = controls_open and "收起" or "退出"
         right_label = controls_open and "壁纸" or "控制"
+    elseif screen == "label" then
+        left_label = "返回"
+        right_label = "自定义"
+    elseif screen == "plate" then
+        left_label = "返回"
+        right_label = "输入号码"
     else
         left_label = has_valid_phone() and "返回" or "退出"
         right_label = has_valid_phone() and "生成" or "填号码"
@@ -943,22 +1084,94 @@ local function edit_phone()
     end
 end
 
-local function edit_label()
+local function open_custom_label()
     if not ui or not ui.input then
         toast("系统输入框不可用")
         return
     end
     input_field = "label"
     local ok = pcall(ui.input, {
-        title = "车牌或称呼（选填）",
+        title = "拼音姓氏 / 自定义称呼",
         value = config.label,
-        placeholder = "例如：张先生 / 沪A12345",
+        placeholder = "例如 zhang / Tony / A12345",
         max_len = 24,
     })
     if not ok then
         input_field = nil
         toast("无法打开输入框")
     end
+end
+
+local function cancel_label_picker()
+    screen = "edit"
+    update_keys()
+    present("page")
+end
+
+local function finish_label_choice(name)
+    config.label = name ~= "" and (name .. picker_title) or ""
+    rebuild_qr()
+    commit_config(true)
+    screen = "edit"
+    update_keys()
+    present("page")
+end
+
+local function edit_label()
+    hide_controls()
+    screen = "label"
+    picker_title = config.label:sub(-6) == "女士" and "女士" or "先生"
+    update_keys()
+    present("page")
+end
+
+local function open_plate_input()
+    if not ui or not ui.input then
+        toast("系统输入框不可用")
+        return
+    end
+    local _, existing_remainder = split_plate(config.plate)
+    input_field = "plate"
+    local ok = pcall(ui.input, {
+        title = "车牌号码（" .. plate_province .. "）",
+        value = existing_remainder or "",
+        placeholder = "例如 A12345 / AD12345",
+        max_len = 8,
+    })
+    if not ok then
+        input_field = nil
+        toast("无法打开输入框")
+    end
+end
+
+local function choose_plate_province(province)
+    plate_province = province
+    present("page")
+    open_plate_input()
+end
+
+local function cancel_plate_picker()
+    screen = "edit"
+    update_keys()
+    present("page")
+end
+
+local function clear_plate_choice()
+    config.plate = ""
+    rebuild_qr()
+    commit_config(true)
+    screen = "edit"
+    update_keys()
+    present("page")
+end
+
+local function edit_plate()
+    hide_controls()
+    screen = "plate"
+    local province = split_plate(config.plate)
+    plate_province = province or "京"
+    update_keys()
+    present("page")
 end
 
 local function draw_qr_frame(x, y)
@@ -1011,12 +1224,18 @@ local function draw_portrait_poster(width, height)
     cfill(0, ticket_y, width, 142, G.SURFACE)
     cfill(0, ticket_y, width, 3, G.INK)
     cfill(0, ticket_y + 139, width, 3, G.INK)
-    ctext(40, ticket_y + 18, "车主 / OWNER", 13, true, G.MUTED, 0, 280)
-    ctext(40, ticket_y + 44, display_label(), 34, true, G.INK, 0, 300)
-    ctext(width - 40, ticket_y + 18, "联系电话 / PHONE", 13, true, G.MUTED, 2, 280)
+    ctext(40, ticket_y + 16, "车牌 / PLATE", 12, true, G.MUTED, 0, 190)
+    local plate_text = display_plate()
+    local plate_size = fit_size(plate_text, 190, 28, 18)
+    ctext(40, ticket_y + 40, plate_text, plate_size, true, G.INK, 0, 190)
+    ctext(246, ticket_y + 16, "称呼 / NAME", 12, true, G.MUTED, 0, 170)
+    local label_text = display_label()
+    local label_size = fit_size(label_text, 170, 28, 18)
+    ctext(246, ticket_y + 40, label_text, label_size, true, G.INK, 0, 170)
+    ctext(width - 40, ticket_y + 16, "联系电话 / PHONE", 12, true, G.MUTED, 2, 210)
     local masked_phone = mask_phone(config.phone)
-    local phone_size = fit_size(masked_phone, 300, 29, 20)
-    ctext(width - 40, ticket_y + 44, masked_phone, phone_size, true, G.INK, 2, 300)
+    local phone_size = fit_size(masked_phone, 210, 24, 16)
+    ctext(width - 40, ticket_y + 40, masked_phone, phone_size, true, G.INK, 2, 210)
 
     ctext(
         40,
@@ -1053,18 +1272,22 @@ local function draw_landscape_poster(width, height)
 
     local info_x = aside_width + 590
     local info_width = width - info_x - 38
-    ctext(info_x, 78, "OWNER / 车主登记", 12, true, G.MUTED, 0, info_width)
-    local owner_size = fit_size(display_label(), info_width, 44, 30)
-    ctext(info_x, 100, display_label(), owner_size, true, G.INK, 0, info_width)
-    cfill(info_x, 166, 64, 4, G.INK)
-    ctext(info_x, 188, "联系电话", 13, true, G.MUTED, 0, info_width)
+    ctext(info_x, 78, "PLATE / 车牌", 12, true, G.MUTED, 0, info_width)
+    local plate_text = display_plate()
+    local plate_size = fit_size(plate_text, info_width, 36, 22)
+    ctext(info_x, 100, plate_text, plate_size, true, G.INK, 0, info_width)
+    cfill(info_x, 152, 64, 4, G.INK)
+    ctext(info_x, 172, "称呼", 13, true, G.MUTED, 0, info_width)
+    local owner_size = fit_size(display_label(), info_width, 28, 20)
+    ctext(info_x, 192, display_label(), owner_size, true, G.INK, 0, info_width)
+    ctext(info_x, 238, "联系电话", 13, true, G.MUTED, 0, info_width)
     local masked_phone = mask_phone(config.phone)
-    local phone_size = fit_size(masked_phone, info_width, 26, 18)
-    ctext(info_x, 208, masked_phone, phone_size, true, G.INK, 0, info_width)
-    ctext(info_x, 284, "看到来电后", 31, true, G.INK, 0, info_width)
-    ctext(info_x, 322, "我会尽快赶来。", 31, true, G.INK, 0, info_width)
-    ctext(info_x, 386, "请扫码打开联系页，", 18, false, G.MUTED, 0, info_width)
-    ctext(info_x, 412, "点击按钮即可拨号。", 18, false, G.MUTED, 0, info_width)
+    local phone_size = fit_size(masked_phone, info_width, 24, 16)
+    ctext(info_x, 258, masked_phone, phone_size, true, G.INK, 0, info_width)
+    ctext(info_x, 306, "看到来电后", 28, true, G.INK, 0, info_width)
+    ctext(info_x, 340, "我会尽快赶来。", 28, true, G.INK, 0, info_width)
+    ctext(info_x, 394, "请扫码打开联系页，", 17, false, G.MUTED, 0, info_width)
+    ctext(info_x, 418, "点击按钮即可拨号。", 17, false, G.MUTED, 0, info_width)
 
     local rule_y = height - 62
     cfill(qr_x, rule_y, width - qr_x - 38, 3, G.INK)
@@ -1102,22 +1325,22 @@ end
 
 local function draw_setup_info_portrait(x, y, width)
     cfill(x, y, width, 3, G.INK)
-    cfill(x, y + 3, width, 188, G.SURFACE)
-    cfill(x, y + 191, width, 3, G.INK)
-    ctext(x + 26, y + 22, "扫码后会发生什么", 23, true, G.INK, 0, width - 52)
-    ctext(x + 26, y + 66, "01  打开停车联系页", 18, false, G.INK, 0, width - 52)
-    ctext(x + 26, y + 100, "02  点击页面上的拨号按钮", 18, false, G.INK, 0, width - 52)
-    ctext(x + 26, y + 134, "03  显示你的称呼与完整号码", 18, false, G.INK, 0, width - 52)
+    cfill(x, y + 3, width, 144, G.SURFACE)
+    cfill(x, y + 147, width, 3, G.INK)
+    ctext(x + 26, y + 16, "扫码后会发生什么", 22, true, G.INK, 0, width - 52)
+    ctext(x + 26, y + 50, "01  打开停车联系页", 17, false, G.INK, 0, width - 52)
+    ctext(x + 26, y + 78, "02  点击页面上的拨号按钮", 17, false, G.INK, 0, width - 52)
+    ctext(x + 26, y + 106, "03  显示你的车牌、称呼与完整号码", 17, false, G.INK, 0, width - 52)
 end
 
 local function draw_edit(width, height)
     gfx.clear(G.PAPER)
     local phone_value = config.phone ~= "" and config.phone or "点击填写联系电话"
     local phone_color = config.phone ~= "" and G.INK or G.MUTED
-    local phone_size = config.phone ~= "" and 52 or 36
-    local label_value = config.label ~= "" and config.label or "点击填写车牌或称呼"
+    local plate_value = config.plate ~= "" and config.plate or "点击选择省份并输入号码"
+    local plate_color = config.plate ~= "" and G.INK or G.MUTED
+    local label_value = config.label ~= "" and config.label or "点击选择中文称呼"
     local label_color = config.label ~= "" and G.INK or G.MUTED
-    local label_size = config.label ~= "" and 50 or 32
     local primary_label = has_valid_phone() and "生成停车牌" or "填写联系电话"
     local primary_action = has_valid_phone() and finish_edit or edit_phone
 
@@ -1132,58 +1355,72 @@ local function draw_edit(width, height)
         ctext(34, 150, "扫码后会发生什么", 22, true, G.PAPER, 0, aside_width - 68)
         ctext(34, 196, "01  打开停车联系页", 17, false, G.SURFACE, 0, aside_width - 68)
         ctext(34, 230, "02  点击拨号按钮", 17, false, G.SURFACE, 0, aside_width - 68)
-        ctext(34, 264, "03  显示称呼与完整号码", 17, false, G.SURFACE, 0, aside_width - 68)
+        ctext(34, 264, "03  显示车牌、称呼与号码", 17, false, G.SURFACE, 0, aside_width - 68)
         cfill(34, height - 108, aside_width - 68, 2, G.LINE)
         ctext(34, height - 88, "号码只保存在本机", 16, false, G.RULE, 0, aside_width - 68)
         ctext(34, height - 62, "二维码保存的是网页地址", 16, false, G.RULE, 0, aside_width - 68)
 
         local content_x = aside_width + 48
         local content_width = width - content_x - 48
-        ctext(content_x, 48, "01", 16, true, G.INK, 0, 30)
-        ctext(content_x + 38, 48, "联系电话", 14, true, G.MUTED, 0, 300)
-        ctext(content_x, 74, phone_value, 50, true, phone_color, 0, content_width)
-        cfill(content_x, 148, content_width, 3, G.INK)
-        ctext(content_x, 162, "支持 7–15 位号码，可带国际区号。", 17, false, G.MUTED, 0, content_width)
-        add_hit(content_x, 66, content_width, 86, edit_phone)
+        ctext(content_x, 26, "01", 15, true, G.INK, 0, 30)
+        ctext(content_x + 36, 26, "联系电话", 13, true, G.MUTED, 0, 300)
+        ctext(content_x, 47, phone_value, config.phone ~= "" and 42 or 30, true, phone_color, 0, content_width)
+        cfill(content_x, 103, content_width, 3, G.INK)
+        ctext(content_x, 112, "支持 7–15 位号码，可带国际区号。", 15, false, G.MUTED, 0, content_width)
+        add_hit(content_x, 40, content_width, 72, edit_phone)
 
-        ctext(content_x, 224, "02", 16, true, G.INK, 0, 30)
-        ctext(content_x + 38, 224, "车牌 / 称呼（选填）", 14, true, G.MUTED, 0, 360)
-        ctext(content_x, 250, label_value, 48, true, label_color, 0, content_width)
-        cfill(content_x, 324, content_width, 3, G.INK)
-        ctext(content_x, 338, "最多 8 个字符，会显示在扫码后的页面里。", 17, false, G.MUTED, 0, content_width)
-        add_hit(content_x, 242, content_width, 86, edit_label)
+        ctext(content_x, 153, "02", 15, true, G.INK, 0, 30)
+        ctext(content_x + 36, 153, "车牌号（选填）", 13, true, G.MUTED, 0, 360)
+        ctext(content_x, 174, plate_value, config.plate ~= "" and 38 or 27, true, plate_color, 0, content_width)
+        cfill(content_x, 231, content_width, 3, G.INK)
+        ctext(content_x, 240, "点选省份简称，再输入后面的字母与数字。", 15, false, G.MUTED, 0, content_width)
+        add_hit(content_x, 166, content_width, 74, edit_plate)
+
+        ctext(content_x, 279, "03", 15, true, G.INK, 0, 30)
+        ctext(content_x + 36, 279, "称呼（选填）", 13, true, G.MUTED, 0, 360)
+        ctext(content_x, 300, label_value, config.label ~= "" and 38 or 27, true, label_color, 0, content_width)
+        cfill(content_x, 357, content_width, 3, G.INK)
+        ctext(content_x, 366, "点选中文称呼；也可输入拼音、英文或数字。", 15, false, G.MUTED, 0, content_width)
+        add_hit(content_x, 292, content_width, 74, edit_label)
 
         draw_primary_action(
             content_x,
-            height - 38 - 84,
+            height - 32 - 76,
             content_width,
-            84,
+            76,
             primary_label,
             primary_action
         )
     else
-        cfill(0, 0, width, 196, G.INK)
-        cring(40, 64, 56, 56, 0, 2, G.PAPER)
-        gfx.icon("back", 54, 78, 28, 2, G.PAPER)
-        add_hit(40, 64, 56, 56, cancel_edit)
-        ctext(116, 44, "SETUP / PARKING CARD", 12, true, G.SURFACE, 0, width - 160)
-        ctext(116, 64, "设置停车牌", 46, true, G.PAPER, 0, width - 160)
+        cfill(0, 0, width, 184, G.INK)
+        cring(40, 58, 56, 56, 0, 2, G.PAPER)
+        gfx.icon("back", 54, 72, 28, 2, G.PAPER)
+        add_hit(40, 58, 56, 56, cancel_edit)
+        ctext(116, 38, "SETUP / PARKING CARD", 12, true, G.SURFACE, 0, width - 160)
+        ctext(116, 58, "设置停车牌", 44, true, G.PAPER, 0, width - 160)
 
-        ctext(40, 226, "01", 16, true, G.INK, 0, 30)
-        ctext(78, 226, "联系电话", 14, true, G.MUTED, 0, 300)
-        ctext(40, 252, phone_value, phone_size, true, phone_color, 0, width - 80)
-        cfill(40, 322, width - 80, 3, G.INK)
-        ctext(40, 334, "支持 7–15 位号码，可带国际区号。", 17, false, G.MUTED, 0, width - 80)
-        add_hit(40, 244, width - 80, 88, edit_phone)
+        ctext(40, 204, "01", 15, true, G.INK, 0, 30)
+        ctext(76, 204, "联系电话", 13, true, G.MUTED, 0, 300)
+        ctext(40, 226, phone_value, config.phone ~= "" and 46 or 32, true, phone_color, 0, width - 80)
+        cfill(40, 288, width - 80, 3, G.INK)
+        ctext(40, 298, "支持 7–15 位号码，可带国际区号。", 16, false, G.MUTED, 0, width - 80)
+        add_hit(40, 218, width - 80, 80, edit_phone)
 
-        ctext(40, 399, "02", 16, true, G.INK, 0, 30)
-        ctext(78, 399, "车牌 / 称呼（选填）", 14, true, G.MUTED, 0, 360)
-        ctext(40, 425, label_value, label_size, true, label_color, 0, width - 80)
-        cfill(40, 495, width - 80, 3, G.INK)
-        ctext(40, 507, "最多 8 个字符，会显示在扫码后的页面里。", 17, false, G.MUTED, 0, width - 80)
-        add_hit(40, 417, width - 80, 88, edit_label)
+        ctext(40, 344, "02", 15, true, G.INK, 0, 30)
+        ctext(76, 344, "车牌号（选填）", 13, true, G.MUTED, 0, 360)
+        ctext(40, 366, plate_value, config.plate ~= "" and 44 or 30, true, plate_color, 0, width - 80)
+        cfill(40, 428, width - 80, 3, G.INK)
+        ctext(40, 438, "点选省份简称，再输入后面的字母与数字。", 16, false, G.MUTED, 0, width - 80)
+        add_hit(40, 358, width - 80, 80, edit_plate)
 
-        draw_setup_info_portrait(40, 568, width - 80)
+        ctext(40, 484, "03", 15, true, G.INK, 0, 30)
+        ctext(76, 484, "称呼（选填）", 13, true, G.MUTED, 0, 360)
+        ctext(40, 506, label_value, config.label ~= "" and 46 or 30, true, label_color, 0, width - 80)
+        cfill(40, 568, width - 80, 3, G.INK)
+        ctext(40, 578, "点选中文称呼；也可输入拼音、英文或数字。", 16, false, G.MUTED, 0, width - 80)
+        add_hit(40, 498, width - 80, 80, edit_label)
+
+        draw_setup_info_portrait(40, 616, width - 80)
 
         local cancel_y = height - 54 - 24
         local primary_y = cancel_y - 22 - 94
@@ -1191,6 +1428,215 @@ local function draw_edit(width, height)
         ctext(width * 0.5, cancel_y, "取消", 19, true, G.MUTED, 1, 160)
         add_hit(width * 0.5 - 80, cancel_y - 10, 160, 50, cancel_edit)
     end
+end
+
+local function draw_picker_button(x, y, width, height, label, selected, callback)
+    crrect(x, y, width, height, 16, selected and G.INK or G.SURFACE)
+    if not selected then
+        cring(x, y, width, height, 16, 2, G.LINE)
+    end
+    ctext(
+        x + width * 0.5,
+        y + (height - 21 * 1.15) * 0.5,
+        label,
+        21,
+        true,
+        selected and G.PAPER or G.INK,
+        1,
+        width - 12
+    )
+    add_hit(x, y, width, height, callback)
+end
+
+local function draw_label_picker(width, height)
+    gfx.clear(G.PAPER)
+    local landscape = width > height
+    local band_height = landscape and 150 or 190
+    local back_y = landscape and 34 or 44
+
+    cfill(0, 0, width, band_height, G.INK)
+    cring(40, back_y, 54, 54, 0, 2, G.PAPER)
+    gfx.icon("back", 53, back_y + 13, 28, 2, G.PAPER)
+    add_hit(40, back_y, 54, 54, cancel_label_picker)
+    ctext(114, back_y - 6, "CHINESE LABEL / PRESETS", 11, true, G.RULE, 0, width - 150)
+    ctext(114, back_y + (landscape and 12 or 16), "选择称呼", landscape and 34 or 40, true, G.PAPER, 0, width - 150)
+    ctext(
+        114,
+        back_y + (landscape and 54 or 68),
+        "系统输入框不支持中文，可直接点选姓氏与称谓。",
+        landscape and 16 or 18,
+        false,
+        G.SURFACE,
+        0,
+        width - 150
+    )
+
+    local row_y = landscape and 166 or 214
+    local row_height = landscape and 58 or 64
+    draw_picker_button(
+        40,
+        row_y,
+        116,
+        row_height,
+        "先生",
+        picker_title == "先生",
+        function()
+            picker_title = "先生"
+            present("page")
+        end
+    )
+    draw_picker_button(
+        166,
+        row_y,
+        116,
+        row_height,
+        "女士",
+        picker_title == "女士",
+        function()
+            picker_title = "女士"
+            present("page")
+        end
+    )
+    if landscape then
+        draw_picker_button(width - 380, row_y, 170, row_height, "不显示", config.label == "", function()
+            finish_label_choice("")
+        end)
+        draw_picker_button(width - 200, row_y, 160, row_height, "自定义", false, open_custom_label)
+    else
+        draw_picker_button(342, row_y, 138, row_height, "不显示", config.label == "", function()
+            finish_label_choice("")
+        end)
+        draw_picker_button(490, row_y, 154, row_height, "自定义", false, open_custom_label)
+    end
+
+    local columns = landscape and 7 or 6
+    local gap = landscape and 8 or 10
+    local grid_x = 40
+    local grid_y = landscape and 240 or 304
+    local cell_width = math.floor((width - 80 - gap * (columns - 1)) / columns)
+    local cell_height = landscape and 60 or 94
+
+    for index, surname in ipairs(SURNAMES) do
+        local column = (index - 1) % columns
+        local row = math.floor((index - 1) / columns)
+        local x = grid_x + column * (cell_width + gap)
+        local y = grid_y + row * (cell_height + gap)
+        local selected = config.label == (surname .. picker_title)
+        local size = landscape and 28 or 34
+        crrect(x, y, cell_width, cell_height, 15, selected and G.INK or G.SURFACE)
+        if not selected then
+            cring(x, y, cell_width, cell_height, 15, 2, G.LINE)
+        end
+        ctext(
+            x + cell_width * 0.5,
+            y + (cell_height - size * 1.15) * 0.5,
+            surname,
+            size,
+            true,
+            selected and G.PAPER or G.INK,
+            1,
+            cell_width - 8
+        )
+        add_hit(x, y, cell_width, cell_height, function()
+            finish_label_choice(surname)
+        end)
+    end
+
+    local current_label = config.label ~= "" and config.label or "未设置"
+    ctext(
+        width * 0.5,
+        height - (landscape and 34 or 62),
+        "当前：" .. current_label .. " · 点选后会立即保存",
+        16,
+        false,
+        G.MUTED,
+        1,
+        width - 80
+    )
+end
+
+local function draw_plate_picker(width, height)
+    gfx.clear(G.PAPER)
+    local landscape = width > height
+    local band_height = landscape and 150 or 190
+    local back_y = landscape and 34 or 44
+
+    cfill(0, 0, width, band_height, G.INK)
+    cring(40, back_y, 54, 54, 0, 2, G.PAPER)
+    gfx.icon("back", 53, back_y + 13, 28, 2, G.PAPER)
+    add_hit(40, back_y, 54, 54, cancel_plate_picker)
+    ctext(114, back_y - 6, "PLATE / PROVINCE PICKER", 11, true, G.RULE, 0, width - 150)
+    ctext(114, back_y + (landscape and 12 or 16), "选择车牌", landscape and 34 or 40, true, G.PAPER, 0, width - 150)
+    ctext(
+        114,
+        back_y + (landscape and 54 or 68),
+        "先点省份简称，再输入后面的字母与数字。",
+        landscape and 16 or 18,
+        false,
+        G.SURFACE,
+        0,
+        width - 150
+    )
+
+    local row_y = landscape and 166 or 214
+    local row_height = landscape and 58 or 64
+    local current_plate = config.plate ~= "" and config.plate or "未设置"
+    ctext(
+        40,
+        row_y + (row_height - 19 * 1.15) * 0.5,
+        "当前：" .. current_plate,
+        19,
+        true,
+        G.INK,
+        0,
+        landscape and 500 or 260
+    )
+    draw_picker_button(width - 370, row_y, 160, row_height, "输入号码", false, open_plate_input)
+    draw_picker_button(width - 200, row_y, 150, row_height, "清除车牌", false, clear_plate_choice)
+
+    local columns = landscape and 8 or 5
+    local gap = 10
+    local grid_x = 40
+    local grid_y = landscape and 244 or 302
+    local cell_width = math.floor((width - 80 - gap * (columns - 1)) / columns)
+    local cell_height = landscape and 64 or 74
+
+    for index, province in ipairs(PROVINCES) do
+        local column = (index - 1) % columns
+        local row = math.floor((index - 1) / columns)
+        local x = grid_x + column * (cell_width + gap)
+        local y = grid_y + row * (cell_height + gap)
+        local selected = plate_province == province
+        local size = landscape and 30 or 34
+        crrect(x, y, cell_width, cell_height, 15, selected and G.INK or G.SURFACE)
+        if not selected then
+            cring(x, y, cell_width, cell_height, 15, 2, G.LINE)
+        end
+        ctext(
+            x + cell_width * 0.5,
+            y + (cell_height - size * 1.15) * 0.5,
+            province,
+            size,
+            true,
+            selected and G.PAPER or G.INK,
+            1,
+            cell_width - 8
+        )
+        add_hit(x, y, cell_width, cell_height, function()
+            choose_plate_province(province)
+        end)
+    end
+
+    ctext(
+        width * 0.5,
+        height - (landscape and 34 or 62),
+        "点省份后输入 A12345 或 AD12345；取消输入不会修改原车牌。",
+        16,
+        false,
+        G.MUTED,
+        1,
+        width - 80
+    )
 end
 
 function on_init()
@@ -1223,6 +1669,9 @@ end
 
 function on_exit()
     hide_controls()
+    stop_lock_timer()
+    pending_lock = false
+    lock_capture_ready = false
     if save_dirty then
         persist_config()
     end
@@ -1245,8 +1694,9 @@ local function render_current()
     hits = {}
     update_keys()
 
-    if pending_lock then
+    if lock_capture_ready then
         pending_lock = false
+        lock_capture_ready = false
         local keys_on = sys.keys_visible and sys.keys_visible()
         local landscape = width > height
         local frame_width = (landscape and keys_on) and (width + 34) or width
@@ -1272,6 +1722,10 @@ local function render_current()
 
     if screen == "card" then
         draw_card(width, height, false)
+    elseif screen == "label" then
+        draw_label_picker(width, height)
+    elseif screen == "plate" then
+        draw_plate_picker(width, height)
     else
         draw_edit(width, height)
     end
@@ -1289,7 +1743,7 @@ function on_wake()
     if sys.doze then
         pcall(sys.doze, false)
     end
-    if screen == "card" then
+    if screen == "card" and not pending_lock and not lock_capture_ready then
         show_controls(FIRST_HINT_MS)
     end
     present("page")
@@ -1301,6 +1755,9 @@ end
 
 function on_touch(event, x, y)
     if event ~= "up" then
+        return
+    end
+    if pending_lock or lock_capture_ready then
         return
     end
     if screen == "card" then
@@ -1338,6 +1795,37 @@ function on_touch(event, x, y)
 end
 
 function on_key(key)
+    if pending_lock or lock_capture_ready then
+        return
+    end
+    if screen == "label" then
+        if is_physical_left(key) then
+            if sys.tick then
+                pcall(sys.tick)
+            end
+            cancel_label_picker()
+        elseif is_physical_right(key) then
+            if sys.tick then
+                pcall(sys.tick)
+            end
+            open_custom_label()
+        end
+        return
+    end
+    if screen == "plate" then
+        if is_physical_left(key) then
+            if sys.tick then
+                pcall(sys.tick)
+            end
+            cancel_plate_picker()
+        elseif is_physical_right(key) then
+            if sys.tick then
+                pcall(sys.tick)
+            end
+            open_plate_input()
+        end
+        return
+    end
     if screen == "card" then
         if is_physical_left(key) then
             if sys.tick then
@@ -1380,6 +1868,12 @@ function on_key(key)
 end
 
 function on_timer()
+    if pending_lock and not lock_capture_ready then
+        stop_lock_timer()
+        lock_capture_ready = true
+        present("page")
+        return
+    end
     if screen ~= "card" or not controls_open then
         return
     end
@@ -1407,6 +1901,14 @@ function on_input(ok, text)
             return
         end
         config.phone = normalized
+    elseif field == "plate" then
+        local remainder = normalize_plate_remainder(text)
+        if not remainder then
+            toast("车牌号码需为 5–7 位，且以字母开头")
+            present("page")
+            return
+        end
+        config.plate = plate_province .. remainder
     else
         local normalized = normalize_label(text)
         if normalized == nil then
@@ -1414,10 +1916,19 @@ function on_input(ok, text)
             present("page")
             return
         end
+        local pinyin_surname = normalized ~= ""
+            and PINYIN_SURNAMES[normalized:lower()]
+            or nil
+        if pinyin_surname and screen == "label" then
+            normalized = pinyin_surname .. picker_title
+        end
         config.label = normalized
     end
     rebuild_qr()
     commit_config(true)
+    if screen == "label" or screen == "plate" then
+        screen = "edit"
+    end
     update_keys()
     present("page")
 end

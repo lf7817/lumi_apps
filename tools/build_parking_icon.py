@@ -57,12 +57,6 @@ def line(canvas: bytearray, x1: float, y1: float, x2: float, y2: float, width: f
                 _put(canvas, px, py, color)
 
 
-def draw_finder(canvas: bytearray, x: float, y: float, cell: float):
-    rounded_rect(canvas, x, y, cell * 3, cell * 3, cell * 0.35, INK)
-    rounded_rect(canvas, x + cell * 0.55, y + cell * 0.55, cell * 1.9, cell * 1.9, cell * 0.18, PAPER)
-    rounded_rect(canvas, x + cell, y + cell, cell, cell, cell * 0.08, INK)
-
-
 def downsample(canvas: bytearray) -> bytes:
     output = bytearray(SIZE * SIZE * 4)
     total = SCALE * SCALE
@@ -117,41 +111,19 @@ def main():
     rounded_rect(canvas, 8, 8, 240, 240, 52, INK)
     rounded_rect(canvas, 18, 18, 220, 220, 42, PAPER)
 
-    cell = 18
-    qr_x, qr_y = 42, 40
-    draw_finder(canvas, qr_x, qr_y, cell)
-    draw_finder(canvas, qr_x + cell * 4, qr_y, cell)
-    draw_finder(canvas, qr_x, qr_y + cell * 4, cell)
+    # Bold parking "P" sign.
+    rounded_rect(canvas, 54, 34, 88, 62, 27, INK)
+    rounded_rect(canvas, 82, 57, 36, 16, 8, PAPER)
+    rounded_rect(canvas, 54, 34, 28, 100, 14, INK)
 
-    modules = (
-        (4, 3), (5, 3), (6, 3), (3, 4), (5, 4), (4, 5), (6, 5),
-        (3, 6), (4, 6), (5, 6), (6, 6), (4, 1), (6, 1), (1, 4),
-        (1, 6), (4, 0), (5, 0), (0, 4), (0, 5), (2, 2),
-    )
-    for column, row in modules:
-        if column <= 6 and row <= 6:
-            rounded_rect(
-                canvas,
-                qr_x + column * cell,
-                qr_y + row * cell,
-                cell - 2,
-                cell - 2,
-                2,
-                INK,
-            )
-
-    circle(canvas, 186, 178, 49, INK)
-    circle(canvas, 186, 178, 41, PAPER)
-    circle(canvas, 186, 178, 38, INK)
-
-    line(canvas, 171, 160, 166, 174, 11, PAPER)
-    line(canvas, 166, 174, 177, 188, 11, PAPER)
-    line(canvas, 177, 188, 191, 198, 11, PAPER)
-    line(canvas, 191, 198, 205, 190, 11, PAPER)
-    circle(canvas, 170, 159, 8, PAPER)
-    circle(canvas, 205, 190, 8, PAPER)
-    circle(canvas, 186, 178, 12, PAPER)
-    circle(canvas, 186, 178, 7, INK)
+    # Simple front-facing car, readable at 64×64.
+    rounded_rect(canvas, 80, 140, 96, 58, 28, INK)
+    rounded_rect(canvas, 91, 151, 32, 23, 8, PAPER)
+    rounded_rect(canvas, 133, 151, 32, 23, 8, PAPER)
+    rounded_rect(canvas, 40, 174, 176, 44, 22, INK)
+    for wheel_x in (83, 173):
+        circle(canvas, wheel_x, 216, 21, INK)
+        circle(canvas, wheel_x, 216, 9, PAPER)
 
     output = Path("apps/parking/payload/icons/read_0.png")
     output.parent.mkdir(parents=True, exist_ok=True)
