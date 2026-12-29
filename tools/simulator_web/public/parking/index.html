@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#184c3a" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="description" content="临时停车联系页：扫码后一键拨打车主电话。" />
+    <title>停车联系</title>
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-glow page-glow-one" aria-hidden="true"></div>
+    <div class="page-glow page-glow-two" aria-hidden="true"></div>
+
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">P</span>
+          <span class="brand-copy">
+            <strong>LUMI PARKING</strong>
+            <small>临时停车联系卡</small>
+          </span>
+        </div>
+        <div class="status-pill" id="statusPill">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusText">正在读取联系信息</span>
+        </div>
+      </header>
+
+      <article class="contact-card" id="contactCard">
+        <section class="hero">
+          <p class="eyebrow">
+            <span class="eyebrow-line" aria-hidden="true"></span>
+            临时停车 · 请多包涵
+          </p>
+          <h1>别着急，<br /><span>我来挪车。</span></h1>
+          <p class="lede">
+            抱歉给你添麻烦了。如果我的车挡住了你，点一下电话按钮，就能直接联系到我。
+          </p>
+
+          <div class="owner-chip">
+            <span class="owner-avatar" aria-hidden="true">车</span>
+            <span class="owner-copy">
+              <small>车主登记</small>
+              <strong id="ownerName">临时停靠车辆</strong>
+            </span>
+            <span class="owner-badge">已留电话</span>
+          </div>
+
+          <p class="privacy-note">
+            本页信息来自你扫描的停车码，仅用于挪车沟通。
+          </p>
+        </section>
+
+        <section class="action-column" aria-label="联系车主">
+          <div class="visual" aria-hidden="true">
+            <span class="visual-tag">PARK &amp; CALL</span>
+            <span class="visual-sticker">抱歉久等</span>
+            <svg class="car-illustration" viewBox="0 0 360 200" role="presentation">
+              <circle class="sun" cx="294" cy="42" r="31"></circle>
+              <path class="road-line" d="M18 174 H342"></path>
+              <path class="motion-line" d="M18 115 H66 M8 137 H49"></path>
+              <g class="car">
+                <path
+                  class="car-body"
+                  d="M48 132 C50 108 65 91 94 85 L116 55 C122 46 132 42 143 42 H232 C246 42 257 47 266 59 L288 86 C312 90 326 105 327 126 L327 144 C327 151 322 156 315 156 H289 C287 140 275 129 259 129 C243 129 231 140 229 156 H135 C133 140 121 129 105 129 C89 129 77 140 75 156 H56 C50 156 46 151 46 145 Z"
+                ></path>
+                <path class="car-window" d="M124 84 L141 57 C145 52 150 49 157 49 H191 V84 Z"></path>
+                <path class="car-window" d="M205 49 H230 C239 49 247 53 253 62 L266 84 H205 Z"></path>
+                <path class="car-seam" d="M197 84 H293"></path>
+                <circle class="wheel" cx="105" cy="153" r="24"></circle>
+                <circle class="wheel-hub" cx="105" cy="153" r="9"></circle>
+                <circle class="wheel" cx="259" cy="153" r="24"></circle>
+                <circle class="wheel-hub" cx="259" cy="153" r="9"></circle>
+                <rect class="headlight" x="56" y="108" width="26" height="12" rx="6"></rect>
+                <rect class="plate" x="166" y="119" width="52" height="22" rx="7"></rect>
+                <text class="plate-text" x="192" y="135" text-anchor="middle">P</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="call-panel">
+            <div class="phone-row">
+              <span>一键联系车主</span>
+              <strong id="phoneDisplay">--- ---- ----</strong>
+            </div>
+
+            <a
+              class="call-button is-disabled"
+              id="callLink"
+              href="#"
+              aria-disabled="true"
+            >
+              <span class="call-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M7.1 3.7 9.5 3c.6-.2 1.2.1 1.5.7l1.3 3.2c.2.5.1 1.1-.4 1.5L10.3 9.7a14.6 14.6 0 0 0 4 4l1.3-1.6c.4-.5 1-.6 1.5-.4l3.2 1.3c.6.3.9.9.7 1.5l-.7 2.4c-.2.7-.8 1.2-1.6 1.2C11.6 18.1 5.9 12.4 5.9 5.3c0-.8.5-1.4 1.2-1.6Z"
+                  ></path>
+                </svg>
+              </span>
+              <span class="call-copy">
+                <strong>立即拨打电话</strong>
+                <small id="callHint">点击后由系统拨号确认</small>
+              </span>
+              <span class="call-arrow" aria-hidden="true">→</span>
+            </a>
+
+            <button class="copy-button" id="copyButton" type="button" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 9h10v11H9z"></path>
+                <path d="M5 15H4V4h11v1"></path>
+              </svg>
+              <span id="copyLabel">复制号码备用</span>
+            </button>
+
+            <p class="wechat-hint" id="wechatHint" hidden>
+              微信内若不能直接拨号，请点右上角“…”选择“在浏览器打开”，或先复制号码。
+            </p>
+          </div>
+        </section>
+      </article>
+
+      <section class="invalid-card" id="invalidPanel" hidden>
+        <span class="invalid-mark" aria-hidden="true">!</span>
+        <p class="eyebrow">停车联系卡</p>
+        <h1>这个二维码缺少联系电话</h1>
+        <p>
+          请让车主重新打开「停车码」应用生成二维码。如果二维码来自纸质卡片，可能是链接被截断或输入有误。
+        </p>
+        <a class="plain-link" href="../">返回 Lumi Apps</a>
+      </section>
+
+      <section class="steps" aria-labelledby="stepsTitle">
+        <div class="steps-heading">
+          <p class="eyebrow">
+            <span class="eyebrow-line" aria-hidden="true"></span>
+            HOW IT WORKS
+          </p>
+          <h2 id="stepsTitle">电话接通后</h2>
+        </div>
+        <ol class="steps-grid">
+          <li>
+            <span class="step-number">01</span>
+            <strong>说清停车位置</strong>
+            <p>告诉我楼栋、车位，或者附近好认的店铺与标志物。</p>
+          </li>
+          <li>
+            <span class="step-number">02</span>
+            <strong>我尽快赶来</strong>
+            <p>通话后我会尽快前往挪车，请稍等片刻，谢谢理解。</p>
+          </li>
+          <li>
+            <span class="step-number">03</span>
+            <strong>需要再次联系</strong>
+            <p>重新打开这个页面即可再次拨号，也可以先复制号码备用。</p>
+          </li>
+        </ol>
+      </section>
+
+      <footer class="footer">
+        <span>停车联系页</span>
+        <span>由 Lumi 停车码生成</span>
+      </footer>
+    </main>
+
+    <noscript>
+      <div class="noscript">此页面需要启用 JavaScript 才能读取二维码中的联系电话。</div>
+    </noscript>
+  </body>
+</html>

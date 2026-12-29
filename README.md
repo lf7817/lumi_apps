@@ -2,7 +2,7 @@
 
 面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。
 
-`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引和辅助工具。当前应用集合包含 **2048**、**推箱子**、**魔塔·经典** 和 **天气简报**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
+`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引、辅助工具和配套静态网页。当前应用集合包含 **2048**、**推箱子**、**魔塔·经典**、**天气简报** 和 **停车码**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
 
 > **固件兼容范围：** 本仓库的 `.dap` 应用与开发指引适配固件 1.0.4 及以上版本。1.0.5 未改动 Lua 运行时、Lua API、DAP 格式和内置 8 个应用，按 1.0.4 规范打包的 `.dap` 可直接在 1.0.5 上使用；不兼容 1.0.2 及更早版本。
 
@@ -23,13 +23,14 @@
 | [`2048`](apps/2048/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.2048.dap) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
 | [`boxoban`](apps/boxoban/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.boxoban.dap) | 推箱子：Boxoban 数据 12 卷 360 关；“货运档案”界面、纯手势移动、星级评价、残局续玩与卷册进度 |
 | [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.magic-tower-classic.dap) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
+| [`parking`](apps/parking/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.parking.dap) | 停车码：二维码指向配套拨号网页，常亮值守、一键设为锁屏壁纸 |
 | [`weather`](apps/weather/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.weather.dap) | Open-Meteo 经纬度天气（默认北京）：当前实况、24 小时逐时、7 日预报与整点值守模式 |
 
 每个 `apps/<目录名>/` 目录都是开发源目录；新增应用时沿用相同结构即可。安装前用 `tools/build_dap.py` 生成 `.dap`，再直接放到 `/sdcard/apps/`。
 
 按仓库规则，应用包标识（manifest 中的 `appId`）必须包含命名空间，与官方 `mindreset.*` 命名方式保持一致。仓库自有应用默认使用 `lf7817.<应用名>`（例如 `lf7817.2048`）；外部 PR 提交的新应用保留其 `manifest.json` 中已有的合法命名空间和 `appId`，不要改写为 `lf7817.*`。源码目录名仍使用简洁的应用名。
 
-四款应用使用统一的系统软键语义：物理左侧按键为返回 / 关闭 / 取消，根页面（无上一级时）为退出应用；物理右侧按键为开始 / 继续 / 确认 / 刷新等主要操作，不承担退出；横屏时自动交换 `0` / `2` 的物理位置。
+五款应用使用统一的系统软键语义：物理左侧按键为返回 / 关闭 / 取消，根页面（无上一级时）为退出应用；物理右侧按键为开始 / 继续 / 确认 / 刷新等主要操作，不承担退出；横屏时自动交换 `0` / `2` 的物理位置。
 
 静态站点会生成 `downloads/<appId>.dap`；本地可从源码重新构建：
 
@@ -64,6 +65,12 @@ lumi_apps/
         main.lua
         i18n.json
         icons/read_0.png
+    parking/              # 停车码与配套拨号网页
+      manifest.json
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
     weather/              # Open-Meteo 天气简报
       manifest.json
       payload/
@@ -81,8 +88,12 @@ lumi_apps/
     simulator_web/        # Bun + TypeScript 静态网页模拟器
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
+    check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
+    check_parking_page.mjs               # 停车联系页拨号链接、文案与异常参数回归
+    check_parking_runtime.lua            # 停车码四视口、锁屏捕获与写入失败回归
     check_weather_runtime.lua            # 天气 App 四视口、联网、存档与值守回归
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 payload/main.lua
+    build_parking_icon.py                # 生成停车码 App 的 256×256 图标
     build_weather_icon.py                # 生成天气 App 的 256×256 图标
     magic-tower-classic/                 # 经典魔塔可读源文件（main.source.lua）
     lua_minify.py         # Lua 压缩与局部变量短名化的公共实现
@@ -96,6 +107,8 @@ lumi_apps/
 | [`tools/simulator_web/`](tools/simulator_web/) | 可在浏览器和静态托管平台运行的 TypeScript 模拟器；Lua 5.4 WASM 运行在 Web Worker 中，每个标签页使用独立会话 |
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
 | [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/payload/main.lua` |
+| [`tools/check_parking.py`](tools/check_parking.py) | 校验停车码 manifest、i18n、图标、二维码独立解码、保存回环、静态页面和 DAP 内容 |
+| [`tools/check_parking_runtime.lua`](tools/check_parking_runtime.lua) | 停车码的四视口整数布局、常亮、锁屏捕获、软键映射和写入失败重试回归 |
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与值守调度回归 |
 | [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<目录名>/` 生成 1.0.4+ 使用的 `.dap` ZIP 包 |
@@ -346,6 +359,53 @@ python3 tools/build_dap.py apps/weather -o dist/lf7817.weather.dap
 - 逐时页每 6 小时（横屏 8 小时）一页，点时段切换下方详情；7 日页点任一天，在详情卡查看体感、降水、日出日落、最大风、UV 与主导风向
 - 值守页进入后短暂显示控制栏，随后进入全屏看板；空闲时需长按屏幕约 0.8 秒重新显示控制，轻点或滑动不会唤出；控制条里的“退出值守 / 立即刷新 / 清除残影”保持原有单击功能，左键在控制条隐藏时先展开控制条
 
+## 应用说明：停车码
+
+<img src="apps/parking/payload/icons/read_0.png" width="144" alt="停车码应用图标">
+
+`apps/parking/` 生成放在车窗上的停车联系牌。二维码里保存的**不是** `tel:` 链接，而是本项目的 GitHub Pages 网页地址，例如：
+
+```text
+https://lf7817.github.io/lumi_apps/parking/?v=1&p=13800000001&n=5byg5YWI55Sf
+```
+
+- `v=1` 是页面参数版本；`p` 是规范化电话号码（国际区号的 `+` 编码为 `%2B`）；`n` 是可选“车牌 / 称呼”的 UTF-8 Base64URL 编码。
+- 这样 Apple 相机、微信和其他扫码器都只负责打开同一个 HTTPS 页面，不依赖各扫码器对 `tel:` 二维码的兼容性。
+- 网页用原生 `<a href="tel:…">` 发起系统拨号，并显示完整号码、车主登记、到车说明与复制号码按钮；微信内置浏览器若拦截拨号，会提示改用系统浏览器或复制号码。
+
+配套页面源码位于 [`tools/simulator_web/public/parking/`](tools/simulator_web/public/parking/)，由现有 Vite / GitHub Pages 构建自动复制到 `dist/parking/`，随模拟器一起发布。页面无外部字体、脚本或 CDN 依赖，并设置了内容安全策略。
+
+### 特性
+
+- 首次启动用系统输入框填写 7–15 位联系电话与可选“车牌 / 称呼”；称呼最多 8 个字符、24 个 UTF-8 字节，最终二维码 URL 最长 103 字节
+- 纯 Lua 生成固定 Version 6、M 级纠错的二维码，不依赖真机 `gfx.qr` 的参数差异；绘制采用 10px 整数模块与 4 模块静区，模拟器、壁纸和海报共用同一矩阵
+- 停车牌采用黑白停车告示牌视觉：竖屏为黑底标题栏、超大二维码与底部车主票据，横屏为左侧黑底“扫码 / 联系 / 挪车”海报栏、右侧二维码与车主信息；手机号在车外展示时脱敏，扫码后的网页显示完整号码
+- 待机状态只保留海报本身，不显示“修改信息 / 设为壁纸”，也隐藏系统软键栏；轻触屏幕或按物理右键才显示悬浮控制层（退出 / 修改信息 / 设为壁纸 / 清除残影），15 秒无操作自动收起。首次进入或从设置返回时短暂显示 5 秒，之后恢复纯净待机
+- 值守时调用 `sys.keep_awake(true)` 与 `sys.doze(false)`，对齐内置翻页桌钟的常亮、不自动锁屏行为；退出与唤醒路径恢复系统状态
+- “设为壁纸”复用内置像素画板的 `lock.capture({ activate = true, clear_overlay = true })` 流程：先把无按钮的整张海报画进帧缓冲，再捕获锁屏；软键可见时按方向补回 34px 系统栏再绘制，避免壁纸边缘出现白条
+- 四个页面均直接使用 `gfx.size()` 和真实像素，适配 `684×1182 / 1182×684`（软键可见）与 `684×1216 / 1216×684`（软键隐藏）；所有 `gfx` 参数统一取整
+- `config.json` 使用版本 1，只保存 `phone` 和 `label`；字段修改作为显式检查点立即写入一次，写入失败保留脏状态并在退出时重试，干净退出不重复写盘；损坏 JSON、未知版本和非法号码回退到首次设置页
+- 物理按键语义：待机时左键退出、右键显示控制层；控制层打开时左键收起、右键设为壁纸；设置页左键返回、右键保存生成；退出时恢复进入应用前的系统软键可见状态
+
+### 安装
+
+```bash
+python3 tools/build_dap.py apps/parking -o dist/lf7817.parking.dap
+```
+
+把 `dist/lf7817.parking.dap` 复制到 `/sdcard/apps/lf7817.parking.dap`，在「设置 → 未知来源应用」中开启后打开「停车码」。应用数据写入：
+
+```text
+/sdcard/apps/data/lf7817.parking/config.json
+```
+
+### 操作方式
+
+- 首次打开先填写电话，再补填“车牌 / 称呼”，点“生成停车牌”或按物理右键进入停车牌
+- 停车牌待机时没有常驻按钮：轻触屏幕或按物理右键显示控制层，再选择退出、修改信息、设为壁纸或清除残影；15 秒不操作自动隐藏。设置为壁纸成功后提示“已设为锁屏壁纸”
+- 首次生成或重新打开已保存的停车牌时，控制层会先展示 5 秒，让操作入口容易被发现；之后保持纯净待机
+- 页面地址默认写死为 `https://lf7817.github.io/lumi_apps/parking/`；如果 fork 后部署到自己的站点，需要同步修改 `apps/parking/payload/main.lua` 中的 `PAGE_BASE`
+
 ## 开发 Lumi Lua 应用
 
 外部应用使用明文 Lua 5.4 源码，最终打包为 `.dap`。在 `apps/` 下为每个新应用建立独立目录：
@@ -402,10 +462,11 @@ bun run dev
 - 存档写入当前标签页自己的 IndexedDB 命名空间，刷新后保留；普通新标签页从空存档开始，“清空数据”只清当前标签页
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开
 - 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<appId>.dap`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
+- 停车码的拨号页会复制到静态站点的 `/parking/`；它读取二维码 URL 中的电话与称呼，用原生 `<a href="tel:…">` 打开系统拨号器，并随同一个 GitHub Pages 构建一起发布
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
-- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4+ `sys.app_info` 字段、`quotes` 空实现和应用退出
+- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4+ `sys.app_info` 字段、`quotes` 空实现、`lock.capture` 模拟成功（不写真实锁屏缓存）和应用退出
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 和 `on_wifi` 同步连接状态；可随时切到离线（请求立即返回 `nil, "no_wifi"`）。浏览器请求受目标站点 CORS 限制，独立 `tools/simulator_runtime.lua` 仍为离线模拟；没有本地文件监听和自动重载
 
@@ -434,6 +495,7 @@ bun test
 - Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。
 - 本地与浏览器模拟器已对齐 684×1216 / 1216×684 屏幕与逻辑坐标系、34px 系统栏对应用视口的扣减、灰阶色值和字宽/字高规则；浏览器模拟器联网经 `fetch` 实现，受 CORS、混合内容和浏览器网络策略限制，中文字体、图标细节、刷新耗时、残影及真机 Wi‑Fi 行为仍有差异，发布前仍需实机验证。
 - 天气简报的值守模式已在 mock 与真实模拟器运行时中验证 `keep_awake(true)` / `doze(false)`、按分钟定时与整点请求逻辑；从系统 tickless 浅睡中联网、不同 Wi-Fi 功耗档位和一夜值守续航仍需目标真机确认。
+- 停车码二维码已做独立 Version 6 / M 级矩阵解析与 Reed–Solomon 校验；网页拨号依赖手机浏览器对 `tel:` 的限制，微信内置浏览器可能要求转到系统浏览器或先复制号码。`lock.capture` 的壁纸效果与值守续航仍需目标真机复核。
 - 系统手势在实机上的触发与方向受固件和方向影响；2048、推箱子与魔塔·经典都采用系统手势加触摸回退双路径，并保留关键屏幕按钮，发布前需要在真机复核滑动体验。
 - 升级固件后，接口地址或行为可能变化，请重新验证。
 

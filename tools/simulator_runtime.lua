@@ -1910,8 +1910,14 @@ local lock = {
     set_image = function()
         return nil, "unsupported"
     end,
-    capture = function()
-        return nil, "unsupported"
+    capture = function(options)
+        local activate = type(options) == "table" and options.activate == true
+        emit_log(
+            "info",
+            "lock.capture simulated; no lock-screen cache is written in the simulator"
+                .. (activate and " (activate=true)" or "")
+        )
+        return true
     end,
     set_overlay = function()
         return nil, "unsupported"

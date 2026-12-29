@@ -69,6 +69,12 @@ lumi_apps/
         icons/read_0.png
         boxoban-LICENSE.txt
         boxoban-NOTICE.txt
+    parking/                 # 停车码（二维码指向配套拨号网页）
+      manifest.json
+      payload/
+        main.lua
+        i18n.json
+        icons/read_0.png
   docs/
     lumi-lua-apps.md
   tools/
@@ -159,11 +165,12 @@ bun run dev
 - `on_init` / `on_draw` / `on_touch` / `on_swipe` / `on_vswipe` / `on_key` / `on_timer` / `on_wake` / `on_input` / `on_exit`
 - 684×1216 与 1216×684 旋转；34px 系统软键栏；软键可见时 `gfx.size()` 为竖屏 `684×1182` / 横屏 `1182×684`，隐藏后恢复 `684×1216` / `1216×684`
 - `gfx` 基础绘图、0–255 灰阶与真实 `G` 色值、1.15 倍行高文字排版、`flush("fast"/"page"/"full", ...)`、`du` / `du_end`
-- `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit`、1.0.4 `app_info` 字段；`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`；`quotes` 提供空列表/打开失败桩
+- `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit`、1.0.4 `app_info` 字段；`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`；`quotes` 提供空列表/打开失败桩；`lock.capture` 返回成功并记录日志，但不生成真实设备锁屏缓存
 - 触摸回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`），均在新标签页打开
 - 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<appId>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
+- `tools/simulator_web/public/parking/` 会原样复制到静态站点的 `/parking/`，供停车码二维码打开；页面不使用外部资源，拨号入口是读取查询参数后设置 `href` 的原生 `<a href="tel:…">`
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 与 `on_wifi` 回调同步反映连接状态；切到离线后请求立即返回 `nil, "no_wifi"`。联网模拟保留 4 并发上限、取消、超时、256 KiB 响应上限与 `on_net(req_id, ok, status, payload)` 回调，但受浏览器 CORS 与网络策略限制；独立 `simulator_runtime.lua` 仍为离线模拟。中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
@@ -1313,6 +1320,30 @@ apps/2048/payload/icons/read_0.png
 - `684×1182` / `1182×684`（软键可见）与 `684×1216` / `1216×684`（软键隐藏）下的真机像素布局绘制边界、刷新区域和点击区
 - 横竖屏 `on_key(0/2)` 与 `sys.keys()` 文案映射：物理左侧始终为返回，游戏/二级页/弹窗分支一致
 - `texluac -p` 语法检查、`manifest.json`/`i18n.json` 校验，以及 `tools/build_dap.py` 的 DAP 结构检查
+
+### 停车码
+
+`apps/parking/` 把“扫码联系车主”拆成设备端二维码与静态拨号页两部分：
+
+```text
+https://lf7817.github.io/lumi_apps/parking/?v=1&p=13800000001&n=5byg5YWI55Sf
+```
+
+1. **二维码内容**：二维码保存 HTTPS 网页地址，不保存 `tel:`。`v=1` 是参数版本；`p` 是 7–15 位电话号码（可选前导 `+`，在 URL 中编码为 `%2B`）；`n` 是可选“车牌 / 称呼”的 UTF-8 Base64URL 编码。称呼限制为 8 个 Unicode 字符、最多 24 字节，使包含国际区号与称呼的最长 URL 为 103 字节。
+2. **设备端二维码**：应用内置固定 Version 6、M 级纠错的字节模式生成器（4 个数据块，每块 27 数据码字 + 16 纠错码字），不调用真机 `gfx.qr`，所以浏览器模拟器里也能显示。二维码以 10px 模块、4 模块静区绘制，并自动在 8 个掩码中按惩罚分选优；`tools/check_parking.py` 会从模拟器最终画面的 `fill` 指令重建 41×41 矩阵，独立校验定位图形、格式信息、RS 校验子并反解出 URL。
+3. **停车牌与设置页**：停车牌采用黑白停车告示牌视觉。竖屏为黑底 `P / 临时停靠` 标题栏、两行大标题、500px 二维码框、灰色车主票据和底部说明；横屏为左侧黑底“扫码 / 联系 / 挪车”海报栏、右侧二维码与车主信息。电话在车外画面中脱敏，扫码后的网页显示完整号码。设置页改为黑底标题栏、大字号下划线输入项、编号说明与通栏“生成停车牌”按钮；设置页和停车牌都调用 `sys.keys_visible(false)` 使用完整面板，退出时只恢复应用进入前原本可见的系统软键状态。
+4. **常亮、控制层与壁纸**：`on_init()` / `on_wake()` 调用 `sys.keep_awake(true)` 与 `sys.doze(false)`，`on_exit()` 恢复；与内置翻页桌钟一样不主动把屏幕送入会关闭触摸的休眠。待机只显示海报，不画“修改信息 / 设为壁纸”等常驻按钮；轻触屏幕或待机时按物理右键显示悬浮控制层（退出 / 修改信息 / 设为壁纸 / 清除残影），`sys.set_timer(1000)` 配合 `sys.millis()` 在 15 秒后自动收起；首次进入或从设置返回时展示 5 秒。控制层打开后物理左键收起、右键设为壁纸。设为壁纸前先关闭控制层并沿用像素画板流程：置 `pending_lock` 后整页刷新，`on_draw()` 先画无控制项的海报，再调用 `lock.capture({ activate = true, clear_overlay = true })`，最后重画纯待机海报；若软键仍可见则补回 34px 系统栏。
+5. **网页拨号**：配套页面由 `tools/simulator_web/public/parking/` 随 Vite 构建复制到 `dist/parking/`。页面用 `URLSearchParams` 读取 `p` / `n` / `v`，对号码和 Base64URL 做防御式校验，再设置唯一主按钮的 `href = "tel:" + phone`；拨号动作完全由原生 `<a>` 标签触发，不使用自定义协议或 iframe。页面还提供完整号码、复制备用按钮、到车步骤和参数错误页；在微信内置浏览器中提示用户改用系统浏览器或复制号码，避免把 `tel:` 当成所有扫码器都原生支持。
+6. **布局与存档**：海报与控制层都从 `gfx.size()` 取尺寸并直接写 `684×1216 / 1216×684` 真机像素；竖屏按当前高度在 1182 / 1216 两档调整标题栏、二维码和票据的纵向位置，横屏按当前宽度收紧左侧黑栏和信息栏。所有 `gfx` 参数经统一取整层，测试同时覆盖 `684×1182 / 1182×684` 与软键隐藏的 `684×1216 / 1216×684`。`config.json` 只用版本 1 保存 `{ version, phone, label }`；字段输入按显式检查点立即写入，写入失败保留脏标记并在 `on_exit()` 重试一次，干净退出不重复写盘，损坏 JSON、未知版本与非法号码都回退首次设置页。
+
+发布和本地验证命令：
+
+```bash
+python3 tools/check_parking.py
+cd tools/simulator_web && bun run build
+```
+
+`/parking/` 默认与网页模拟器、`downloads/<appId>.dap` 同属一个 GitHub Pages 站点；fork 到其他域名或路径时，要同步修改 `apps/parking/payload/main.lua` 的 `PAGE_BASE` 并重新生成 DAP。
 
 ### 推箱子（Boxoban 12 卷 360 关）
 
