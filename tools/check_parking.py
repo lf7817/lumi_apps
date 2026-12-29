@@ -142,8 +142,8 @@ def check_page():
         fail("page must not render URL parameters as HTML")
     if "Content-Security-Policy" not in index:
         fail("page is missing a Content-Security-Policy")
-    if 'class="back-link" href="../"' not in index or "返回 Lumi Apps" not in index:
-        fail("contact page is missing the return-to-apps link")
+    if "返回 Lumi Apps" in index or 'href="../"' in index:
+        fail("contact page must not link back to Lumi Apps")
     if "@media (max-width: 840px)" not in styles:
         fail("page is missing mobile layout rules")
     if shutil.which("bun"):

@@ -91,39 +91,6 @@ body::before {
   margin-bottom: 24px;
 }
 
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.back-link {
-  display: inline-flex;
-  min-height: 34px;
-  align-items: center;
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 800;
-  text-decoration: none;
-  background: rgba(255, 253, 247, 0.72);
-  backdrop-filter: blur(10px);
-  transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
-}
-
-.back-link:hover {
-  border-color: rgba(31, 90, 69, 0.28);
-  color: var(--green);
-  background: var(--paper-strong);
-}
-
-.back-link:focus-visible {
-  outline: 3px solid rgba(31, 90, 69, 0.38);
-  outline-offset: 3px;
-}
-
 .brand {
   display: flex;
   align-items: center;
@@ -523,8 +490,7 @@ body::before {
 }
 
 .call-button:focus-visible,
-.copy-button:focus-visible,
-.plain-link:focus-visible {
+.copy-button:focus-visible {
   outline: 3px solid rgba(31, 90, 69, 0.38);
   outline-offset: 3px;
 }
@@ -737,14 +703,6 @@ body::before {
   line-height: 1.8;
 }
 
-.plain-link {
-  display: inline-flex;
-  margin-top: 26px;
-  color: var(--green);
-  font-weight: 800;
-  text-underline-offset: 4px;
-}
-
 .footer {
   display: flex;
   justify-content: space-between;
@@ -788,11 +746,6 @@ body::before {
   .topbar {
     flex-wrap: wrap;
     margin: 0 4px 16px;
-  }
-
-  .topbar-actions {
-    width: 100%;
-    justify-content: space-between;
   }
 
   .contact-card {
