@@ -1,0 +1,66 @@
+import type { BundledApp, SimUiState } from '../runtime/protocol'
+
+export type ConnectionStatus =
+  | 'online'
+  | 'connecting'
+  | 'retrying'
+  | 'offline'
+
+export interface SimulatorLogEntry {
+  id: number
+  level: string
+  text: string
+  time: string
+}
+
+export interface SimulatorInputPrompt {
+  id: number
+  title: string
+  value: string
+  placeholder: string
+  maxLength: number
+  password: boolean
+}
+
+export interface SimulatorScreen {
+  width: number
+  height: number
+  panelWidth: number
+  panelHeight: number
+  landscape: boolean
+  barSide: 'bottom' | 'right' | 'none'
+  barSize: number
+}
+
+export interface SimulatorToast {
+  id: number
+  text: string
+}
+
+export interface SimulatorState {
+  apps: BundledApp[]
+  currentApp: BundledApp | null
+  connection: ConnectionStatus
+  luaState: SimUiState
+  errorMessage: string | null
+  exited: boolean
+  logs: SimulatorLogEntry[]
+  activeInput: SimulatorInputPrompt | null
+  toast: SimulatorToast | null
+  soundEnabled: boolean
+  showRefresh: boolean
+  wifiEnabled: boolean
+  draggingFile: boolean
+  screen: SimulatorScreen
+}
+
+export interface SimulatorTelemetry {
+  pointer: { x: number; y: number } | null
+  refresh: {
+    mode: string
+    width: number
+    height: number
+    x: number
+    y: number
+  } | null
+}

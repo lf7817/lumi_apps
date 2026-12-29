@@ -77,9 +77,12 @@ lumi_apps/
         icons/read_0.png
   docs/
     lumi-lua-apps.md
+  web/                       # React SPA：根路由重定向、模拟器、停车联系页
+    src/routes/              # TanStack Router 文件路由
+    src/features/            # 页面与模拟器运行时
+    tests/                   # Vitest 回归
   tools/
     simulator_runtime.lua
-    simulator_web/           # Bun + TypeScript 静态网页模拟器
     build_dap.py             # 生成 Lumi 1.0.4+ DAP 应用包
 ```
 
@@ -148,15 +151,17 @@ python3 tools/build_dap.py apps/hello -o dist/lf7817.hello.dap
 
 打包器会按该目录生成 DAP，并保持 `manifest.json` 与 `payload/` 结构不变。
 
-### 模拟器（Bun + TypeScript）
+### Web 站点与模拟器（Bun + React + TanStack Router）
 
-改完应用不必每次都拷到 TF 卡。`tools/simulator_web/` 是静态网页模拟器，不需要 Python 服务或本机 Lua；它把同一个 `tools/simulator_runtime.lua` 和 `apps/` 打包为静态资源，Lua 5.4 由 wasmoon 提供的 WebAssembly 版本在 Web Worker 中执行：
+改完应用不必每次都拷到 TF 卡。`web/` 是统一 React SPA，不需要 Python 服务或本机 Lua；它把同一个 `tools/simulator_runtime.lua` 和 `apps/` 打包为静态资源，Lua 5.4 由 wasmoon 提供的 WebAssembly 版本在 Web Worker 中执行：
 
 ```bash
-cd tools/simulator_web
+cd web
 bun install
 bun run dev
 ```
+
+`/` 暂时由客户端重定向到 `/simulator/`，另两个客户端路由是 `/simulator/` 和 `/parking/`。TanStack Router 负责文件路由与懒加载，React 负责页面和控件，模拟器的 worker、Lua、虚拟文件系统与 Canvas 渲染保留在独立的非 React 运行时中。根路由不提供视觉布局，两个子页面各自组织页面结构：模拟器恢复侧栏加设备区的原布局，停车页使用自己的聚焦布局。
 
 模拟器覆盖的主要行为：
 
@@ -168,14 +173,14 @@ bun run dev
 - `sys` 软键、`drag_mode`、`set_timer`、`beep`、`chime`、`toast`、`exit`、1.0.4 `app_info` 字段；`fs`/`kv`/`json`/`crypto`/`alarm`/`ui.input`；`quotes` 提供空列表/打开失败桩；`lock.capture` 返回成功并记录日志，但不生成真实设备锁屏缓存
 - 触摸回退与真机反向的 `on_swipe` / `on_vswipe`，可用日志确认 120ms 去重
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
-- 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`），均在新标签页打开
-- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<appId>.dap`，可直接在 GitHub Pages、Vercel 等静态托管平台下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
-- `tools/simulator_web/public/parking/` 会原样复制到静态站点的 `/parking/`，供停车码二维码打开；页面不使用外部资源，拨号入口是读取查询参数后设置 `href` 的原生 `<a href="tel:…">`
+- 模拟器侧栏顶部提供自己的品牌区，以及 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口（`lf7817/lumi_apps`）；这些入口属于模拟器自身布局，不使用公共页头
+- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<appId>.dap`，可直接在 GitHub Pages 下载；复制到 TF 卡 `/sdcard/apps/` 即可使用
+- `/parking` 是同一 SPA 的懒加载路由，供停车码二维码打开；页面用 React 文本节点展示经 codec 校验的联系方式，拨号入口仍是原生 `<a href="tel:…">`
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 与 `on_wifi` 回调同步反映连接状态；切到离线后请求立即返回 `nil, "no_wifi"`。联网模拟保留 4 并发上限、取消、超时、256 KiB 响应上限与 `on_net(req_id, ok, status, payload)` 回调，但受浏览器 CORS 与网络策略限制；独立 `simulator_runtime.lua` 仍为离线模拟。中文字体用系统中文字体近似真机的寒蝉端黑体，图标细节、刷新时延与残影被简化，`gfx.image`、`gfx.qr`、`gfx.text_lines`、`gfx.measure_lines` 尚未模拟
 
-可用 `bun run build` 生成 `dist/`，`bun run preview` 本地预览，`bun test` 运行 Lua 会话测试。项目内已包含 Vercel 配置和 GitHub Pages 工作流；部署时静态托管服务只分发不可变文件，不会在服务器上执行 Lua 或保存用户状态。
+可用 `bun run lint` 检查 TypeScript/React，`bun run test` 运行 Vitest 的 Lua 会话、DAP、网络、参数解包和页面测试，`bun run build` 生成 `dist/`，`bun run check:build` 检查按路由拆包边界，`bun run preview` 按 `/lumi_apps/` 基路径本地预览。GitHub Pages 工作流会运行同一组检查并只分发静态文件，不会在服务器上执行 Lua 或保存用户状态。
 
 模拟器 Lua 为 5.4 系列 WebAssembly 构建；少量 Lua 版本细节和真机行为仍需在 Lua 5.4.7 设备上最终确认。已提交的界面预览图、系统软键栏样式与文字基线导出约定见 [`docs/design/`](design/README.md)。
 
@@ -1335,17 +1340,17 @@ https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMz
 2. **设备端二维码**：应用内置固定 Version 6、M 级纠错的字节模式生成器（4 个数据块，每块 27 数据码字 + 16 纠错码字），不调用真机 `gfx.qr`，所以浏览器模拟器里也能显示。二维码以 10px 模块、4 模块静区绘制，并自动在 8 个掩码中按惩罚分选优；`tools/check_parking.py` 会从模拟器最终画面的 `fill` 指令重建 41×41 矩阵，独立校验定位图形、格式信息、RS 校验子并反解出 URL。
 3. **停车牌、图标与设置字段**：图标改为大字 `P` 与正面车形，强调“停车”而非二维码。停车牌采用黑白停车告示牌视觉：竖屏为黑底 `P / 临时停靠` 标题栏、两行大标题、500px 二维码框、底部三栏票据（车牌 / 称呼 / 电话）和说明；横屏为左侧黑底“扫码 / 联系 / 挪车”海报栏、右侧二维码与车牌、称呼、电话。电话在车外画面中脱敏，扫码后的网页显示完整号码。设置页拆成三个字段：电话必填，车牌号与称呼都选填。车牌选择页提供 31 个省级简称（京、沪、粤等），点省份后再用系统 ASCII 输入框输入 5–7 位、以字母开头的字母数字后缀，并支持清除车牌；称呼选择页提供 42 个常见姓氏、先生 / 女士切换、不显示与拼音 / 英文 / 数字自定义入口（如 `zhang` 转为“张先生”）。设置页、车牌页、称呼页和停车牌都调用 `sys.keys_visible(false)` 使用完整面板，退出时只恢复应用进入前原本可见的系统软键状态。
 4. **常亮、控制层与壁纸**：`on_init()` / `on_wake()` 调用 `sys.keep_awake(true)` 与 `sys.doze(false)`，`on_exit()` 恢复；与内置翻页桌钟一样不主动把屏幕送入会关闭触摸的休眠。待机只显示海报，不画“修改信息 / 设为壁纸”等常驻按钮；轻触屏幕或待机时按物理右键显示悬浮控制层（退出 / 修改信息 / 设为壁纸 / 清除残影），`sys.set_timer(1000)` 配合 `sys.millis()` 在 15 秒后自动收起；首次进入或从设置返回时展示 5 秒。控制层打开后物理左键收起、右键设为壁纸。壁纸采用两阶段捕获：选择“设为壁纸”后先关闭控制层并 `gfx.flush("full")` 刷掉工具栏，用 1.2 秒定时器等待屏幕稳定；捕获前不弹 Toast，避免系统提示叠层被一起写入锁屏。定时器触发后再画无控制项的完整海报并调用 `lock.capture({ activate = true, clear_overlay = true })`，成功后才提示“已设为锁屏壁纸”并恢复纯待机海报。等待期间忽略触摸与按键，避免工具条重新出现被捕获；若软键仍可见则补回 34px 系统栏。
-5. **网页拨号**：配套页面由 `tools/simulator_web/public/parking/` 随 Vite 构建复制到 `dist/parking/`。页面优先解析 `d` 紧凑载荷，也兼容旧的 `p` / `n` / `v` 参数；校验电话、UTF-8 称呼、省份索引与车牌后缀后，设置唯一主按钮的 `href = "tel:" + phone`。拨号动作完全由原生 `<a>` 标签触发，不使用自定义协议或 iframe。页面在车主信息中显示完整号码、格式化车牌（如“沪A·12345”）与称呼，并提供复制备用按钮、到车步骤和参数错误页；在微信内置浏览器中提示用户改用系统浏览器或复制号码。
+5. **网页拨号**：配套页面位于 `web/src/features/parking/`，是统一 React SPA 的 `/parking` 路由。`codec/parking-contact.ts` 优先解析 `d` 紧凑载荷，也兼容旧的 `p` / `n` / `v` 参数；校验电话、UTF-8 称呼、省份索引与车牌后缀后返回类型化的 `ParkingContact`，React 页面据此设置唯一主按钮的 `href="tel:" + phone`。拨号动作完全由原生 `<a>` 标签触发，不使用自定义协议或 iframe。页面显示格式化号码、车牌（如“沪A·12345”）与称呼，并提供复制备用、微信内置浏览器提示和参数错误页；所有输入都经 React 文本节点渲染，不使用 HTML 注入。
 6. **布局与存档**：海报与控制层都从 `gfx.size()` 取尺寸并直接写 `684×1216 / 1216×684` 真机像素；竖屏按当前高度在 1182 / 1216 两档调整标题栏、二维码和票据的纵向位置，横屏按当前宽度收紧左侧黑栏和信息栏。所有 `gfx` 参数经统一取整层，测试同时覆盖 `684×1182 / 1182×684` 与软键隐藏的 `684×1216 / 1216×684`。`config.json` 使用版本 2 保存 `{ version, phone, label, plate }`，版本 1 存档会迁移为无车牌；字段输入按显式检查点立即写入，写入失败保留脏标记并在 `on_exit()` 重试一次，干净退出不重复写盘，损坏 JSON、未知版本与非法号码都回退首次设置页，非法车牌只丢弃车牌字段。
 
 发布和本地验证命令：
 
 ```bash
 python3 tools/check_parking.py
-cd tools/simulator_web && bun run build
+cd web && bun run test tests/parking && bun run build
 ```
 
-`/parking/` 默认与网页模拟器、`downloads/<appId>.dap` 同属一个 GitHub Pages 站点；fork 到其他域名或路径时，要同步修改 `apps/parking/payload/main.lua` 的 `PAGE_BASE` 并重新生成 DAP。
+`/parking/` 与根入口、`/simulator/`、`downloads/<appId>.dap` 同属一个 GitHub Pages SPA 构建。站点为已知路径生成静态文档壳，`/parking/` 直接访问返回同一应用入口；路由级懒加载保证停车页不请求模拟器的 worker、WASM 或 Lua 应用数据。fork 到其他域名或路径时，要同步修改 `apps/parking/payload/main.lua` 的 `PAGE_BASE`、重新生成 DAP，并调整 `web/vite.config.ts` 的构建基路径。
 
 ### 推箱子（Boxoban 12 卷 360 关）
 

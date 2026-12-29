@@ -1,0 +1,38 @@
+# Lumi Apps Web
+
+Lumi Apps 的统一浏览器应用，使用 Bun、Vite、React、TypeScript、TanStack Router、Tailwind CSS 和 Shadcn 构建。站点完全在浏览器运行，并作为静态 SPA 发布到 GitHub Pages。
+
+## Routes
+
+| 路径 | 模块 | 责任 |
+| --- | --- | --- |
+| `/` | `src/routes/index.tsx` | 暂时重定向到 `/simulator/` |
+| `/simulator/` | `src/features/simulator` | Lua 5.4 WASM 模拟器、DAP 预览 |
+| `/parking/` | `src/features/parking` | 停车码参数解析与拨号联系页 |
+
+TanStack Router 使用 `src/routes` 下的文件路由。根路由没有视觉外壳，每个顶层页面由一个独立 feature 模块组成并负责自己的布局；模拟器保留原侧栏加设备区结构，停车页使用独立聚焦布局。`src/shared` 只保留剪贴板等少量无布局依赖的能力，基础控件位于 `src/components/ui`。
+
+## Boundaries
+
+- 只有模拟器 feature 可以导入 `virtual:lumi-*`、worker、wasmoon、Canvas 渲染器和 Lua 运行时。
+- `SimulatorController` 管理 worker、Canvas 与命令生命周期，React 通过外部 store 读取状态和发送命令。
+- 模拟器保留旧版 DOM 语义和 `340px / 980px` 响应式布局，原样式全部收束在 `.lumi-simulator` 作用域内，避免影响其他页面；站点其余界面继续使用 Tailwind CSS 与 Shadcn。
+- 停车参数由 `features/parking/codec` 纯函数解析，页面不把 URL 数据当 HTML 渲染。
+- `build/lumi-assets.ts` 负责扫描仓库根目录的 `apps/`、生成下载资源和静态路由壳，不进入浏览器业务层。
+- `scripts/check-build.mjs` 检查生产 manifest 的静态依赖闭包，防止模拟器资源泄漏到停车页或根入口。
+
+## Commands
+
+```bash
+bun install
+bun run dev
+bun run lint
+bun run test
+bun run build
+bun run check:build
+bun run preview
+```
+
+生产构建的基路径是 `/lumi_apps/`。`bun run preview` 使用相同的基路径；`bun run build` 会生成 `simulator/`、`parking/` 和 `404.html` 文档壳。
+
+从仓库根目录更新应用后，开发服务器会热重载注入的应用目录与 `tools/simulator_runtime.lua`；生产环境需要重新构建站点。

@@ -4,6 +4,8 @@
 
 `lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引、辅助工具和配套静态网页。当前应用集合包含 **2048**、**推箱子**、**魔塔·经典**、**天气简报** 和 **停车码**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
 
+配套站点使用 Bun、Vite、React、TypeScript、TanStack Router 和 Tailwind CSS，以纯客户端 SPA 发布在 GitHub Pages。`/` 暂时重定向到 `/simulator/`，`/parking/` 是停车码扫码后的联系页；页面共享路由和构建发布流程，但各自拥有独立布局，不使用公共页头或外层页面模板。
+
 > **固件兼容范围：** 本仓库的 `.dap` 应用与开发指引适配固件 1.0.4 及以上版本。1.0.5 未改动 Lua 运行时、Lua API、DAP 格式和内置 8 个应用，按 1.0.4 规范打包的 `.dap` 可直接在 1.0.5 上使用；不兼容 1.0.2 及更早版本。
 
 > **免责声明**
@@ -44,6 +46,14 @@ python3 tools/build_dap.py --all apps -o dist
 
 ```text
 lumi_apps/
+  web/
+    build/              # DAP 扫描、下载资源和 GitHub Pages 路由壳生成
+    src/
+      routes/           # TanStack Router 文件路由
+      features/         # home、simulator、parking 业务模块
+      shared/           # 剪贴板等少量无布局依赖的共享能力
+      components/ui/    # Shadcn 基础组件
+    tests/              # 运行时、参数解包与 React 页面回归
   apps/
     2048/                 # 数字合成游戏
       manifest.json
@@ -85,11 +95,9 @@ lumi_apps/
     lumi-lua-apps.md      # Lumi 1.0.4+ Lua 应用开发指引
   tools/
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
-    simulator_web/        # Bun + TypeScript 静态网页模拟器
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
     check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
-    check_parking_page.mjs               # 停车联系页拨号链接、文案与异常参数回归
     check_parking_runtime.lua            # 停车码四视口、锁屏捕获与写入失败回归
     check_weather_runtime.lua            # 天气 App 四视口、联网、存档与值守回归
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 payload/main.lua
@@ -103,8 +111,8 @@ lumi_apps/
 | 路径 | 内容 |
 | --- | --- |
 | [`apps/`](apps/) | 应用集合；每个子目录是一个 Lua 应用，目录名即应用 ID |
+| [`web/`](web/) | 统一 React SPA：根路由重定向、Lua 模拟器、停车联系页，以及 DAP 下载和 GitHub Pages 构建 |
 | [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：1.0.4+ DAP、接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网等 |
-| [`tools/simulator_web/`](tools/simulator_web/) | 可在浏览器和静态托管平台运行的 TypeScript 模拟器；Lua 5.4 WASM 运行在 Web Worker 中，每个标签页使用独立会话 |
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
 | [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/payload/main.lua` |
 | [`tools/check_parking.py`](tools/check_parking.py) | 校验停车码 manifest、i18n、图标、二维码独立解码、保存回环、静态页面和 DAP 内容 |
@@ -374,7 +382,9 @@ https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMz
 - 这样 Apple 相机、微信和其他扫码器都只负责打开同一个 HTTPS 页面，不依赖各扫码器对 `tel:` 二维码的兼容性。
 - 网页用原生 `<a href="tel:…">` 发起系统拨号，并显示完整号码、车牌、称呼、到车说明与复制号码按钮；微信内置浏览器若拦截拨号，会提示改用系统浏览器或复制号码。
 
-配套页面源码位于 [`tools/simulator_web/public/parking/`](tools/simulator_web/public/parking/)，由现有 Vite / GitHub Pages 构建自动复制到 `dist/parking/`，随模拟器一起发布。页面无外部字体、脚本或 CDN 依赖，并设置了内容安全策略。
+配套页面是统一 React SPA 的 `/parking` 路由，源码位于 [`web/src/features/parking/`](web/src/features/parking/)。二维码解包逻辑独立在 `codec/parking-contact.ts`，页面组件只消费经过校验的 `ParkingContact`；参数和模板都由 React 文本节点渲染，不把 URL 内容写入 HTML。构建会为 `/parking/` 生成共享同一应用入口的 SPA 文档壳，保证二维码深链直接访问成功。
+
+站点只加载同源脚本、样式和字体，不引入外部脚本或 CDN。全站共用一份 CSP：脚本只允许同源代码；WASM 编译仅对模拟器运行时开放 `'wasm-unsafe-eval'`，不开放 JavaScript `eval`。停车页使用自己的聚焦布局，不套模拟器侧栏或公共页头，也不会因为路由拆包加载模拟器的 worker、WASM 或 Lua 应用数据。
 
 ### 特性
 
@@ -450,21 +460,23 @@ python3 tools/build_dap.py apps/myapp -o dist/myapp.dap
 - 系统软键栏已经由 `gfx.size()` 扣除，不要重复预留 34px；但固定位置的内容必须同时落在四种视口内。
 - 棋盘、分栏、底部操作区等动态区域按当前 `W, H` 计算；提交前覆盖 `684×1182`、`1182×684`、`684×1216`、`1216×684` 四种视口的绘制边界与点击区检查。
 
-### 模拟器（Bun + TypeScript）
+### Web 站点与模拟器（Bun + React + TanStack Router）
 
-`tools/simulator_web/` 是静态网页模拟器，不需要 Python 服务或本机 Lua。它把同一份 `simulator_runtime.lua` 和 `apps/*` 打包为浏览器资源，Lua 5.4 通过 WebAssembly 运行在 Web Worker 中：
+`web/` 是统一静态 SPA，不需要 Python 服务或本机 Lua。它把同一份 `simulator_runtime.lua` 和 `apps/*` 打包为浏览器资源，Lua 5.4 通过 WebAssembly 运行在 Web Worker 中。TanStack Router 使用文件路由，React 负责页面界面，模拟器的 worker、Lua、文件系统和 Canvas 保持为独立 TypeScript 运行时：
 
 ```bash
-cd tools/simulator_web
+cd web
 bun install
 bun run dev
 ```
 
-- 每个页面实例都有独立的 Lua 虚拟机、画布和虚拟文件系统；一个访问者的操作不会同步到其他访问者
+生产路径为 `/lumi_apps/`；本地开发由 Vite 提供根路径和 SPA 深链回退。根路由只执行到 `/simulator/` 的客户端重定向。`bun run build` 会生成根入口、`/simulator/`、`/parking/` 的静态文档壳、`404.html`、`.nojekyll`、各应用的 `downloads/<appId>.dap` 和按路由拆分的脚本资源。
+
+- 每个页面标签页都有独立的 Lua 虚拟机、画布和虚拟文件系统；一个访问者的操作不会同步到其他访问者
 - 存档写入当前标签页自己的 IndexedDB 命名空间，刷新后保留；普通新标签页从空存档开始，“清空数据”只清当前标签页
-- 侧栏品牌区提供 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开
-- 应用面板提供“下载应用”按钮；构建时会把每个应用生成为静态 `downloads/<appId>.dap`，GitHub Pages 和 Vercel 都无需服务端即可直接下载
-- 停车码的拨号页会复制到静态站点的 `/parking/`；它读取二维码 URL 中的电话与称呼，用原生 `<a href="tel:…">` 打开系统拨号器，并随同一个 GitHub Pages 构建一起发布
+- 模拟器在自有侧栏顶部提供品牌和 Lumi 网站（`https://sb.hi.cn/`）、小纸 Pico 文档（`https://dot.mindreset.tech/docs/read_0`）与 GitHub 仓库入口，点击会在新标签页打开；它不套站点公共页头
+- 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<appId>.dap`，GitHub Pages 无需服务端即可直接下载
+- `/parking` 是同一 React SPA 的懒加载路由；参数解析由纯 TypeScript codec 完成，页面用原生 `<a href="tel:…">` 打开系统拨号器
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
 - 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
@@ -475,15 +487,20 @@ bun run dev
 常用命令：
 
 ```bash
+cd web
+bun run lint
+bun run test
 bun run build
+bun run check:build
 bun run preview
-bun test
 ```
 
-部署静态产物（`tools/simulator_web/dist/`）：
+`bun run check:build` 会读取 Vite manifest，确认应用入口和停车页的静态依赖闭包中不包含模拟器页面、worker 或 WASM，同时检查路由文档壳、CSP、DAP 下载和 Pages 所需文件。
 
-- **Vercel**：导入仓库后将 Root Directory 设为 `tools/simulator_web`，并启用 *Include source files outside of the Root Directory in the Build Step*（构建需要读取仓库根目录的 `apps/` 与 `tools/simulator_runtime.lua`）；[`vercel.json`](tools/simulator_web/vercel.json) 已指定 Bun 安装、Vite 构建和 `dist` 输出目录
-- **GitHub Pages**：在仓库 Settings → Pages 将 Source 设为 GitHub Actions；[`.github/workflows/simulator-pages.yml`](.github/workflows/simulator-pages.yml) 会运行测试、构建并发布
+部署静态产物 `web/dist/`：
+
+- **GitHub Pages**：在仓库 Settings → Pages 将 Source 设为 GitHub Actions；[`.github/workflows/web-pages.yml`](.github/workflows/web-pages.yml) 会依次运行 lint、Vitest、生产构建和构建边界检查，再发布 `web/dist/`
+- 新增顶层页面时，在 `web/src/routes/` 增加 TanStack 文件路由，并把路径加入 `web/vite.config.ts` 的静态路由壳列表；页面内容放在独立 feature 目录，由路由懒加载
 
 浏览器版使用 wasmoon 提供的 Lua 5.4 WebAssembly 运行时；最终兼容性仍以设备的 Lua 5.4.7 和真机测试为准。已提交的界面预览图、系统软键栏样式与文字基线导出约定见 [`docs/design/`](docs/design/README.md)。
 

@@ -21,7 +21,19 @@ MANIFEST = APP / "manifest.json"
 I18N = APP / "payload" / "i18n.json"
 ICON = APP / "payload" / "icons" / "read_0.png"
 MAIN = APP / "payload" / "main.lua"
-PAGE_DIR = ROOT / "tools" / "simulator_web" / "public" / "parking"
+WEB_ROOT = ROOT / "web"
+PARKING_PAGE = (
+    WEB_ROOT / "src" / "features" / "parking" / "components" / "parking-page.tsx"
+)
+PARKING_CODEC = (
+    WEB_ROOT
+    / "src"
+    / "features"
+    / "parking"
+    / "codec"
+    / "parking-contact.ts"
+)
+WEB_ASSETS = WEB_ROOT / "build" / "lumi-assets.ts"
 SURNAMES = [
     "王", "李", "张", "刘", "陈", "杨", "黄", "赵", "吴", "周",
     "徐", "孙", "马", "朱", "胡", "郭", "何", "高", "林", "罗",
@@ -131,23 +143,34 @@ def check_static_source():
 
 
 def check_page():
-    index = (PAGE_DIR / "index.html").read_text(encoding="utf-8")
-    styles = (PAGE_DIR / "styles.css").read_text(encoding="utf-8")
-    script = (PAGE_DIR / "app.js").read_text(encoding="utf-8")
-    if not re.search(r'<a\b[^>]*id="callLink"', index, re.DOTALL):
-        fail("page must contain the call anchor")
-    if "tel:${phone}" not in script:
+    page = PARKING_PAGE.read_text(encoding="utf-8")
+    codec = PARKING_CODEC.read_text(encoding="utf-8")
+    assets = WEB_ASSETS.read_text(encoding="utf-8")
+    if "href={`tel:${contact.phone}`}" not in page:
         fail("call anchor must receive a tel: URL")
-    if "innerHTML" in script or "insertAdjacentHTML" in script:
+    if "dangerouslySetInnerHTML" in page:
         fail("page must not render URL parameters as HTML")
-    if "Content-Security-Policy" not in index:
-        fail("page is missing a Content-Security-Policy")
-    if "返回 Lumi Apps" in index or 'href="../"' in index:
-        fail("contact page must not link back to Lumi Apps")
-    if "@media (max-width: 840px)" not in styles:
-        fail("page is missing mobile layout rules")
+    if "decodeParkingContact" not in page or "decodeCompactPayload" not in codec:
+        fail("parking page must decode its URL through the typed codec")
+    for required in (
+        "Content-Security-Policy",
+        "wasm-unsafe-eval",
+        "object-src 'none'",
+        "base-uri 'self'",
+    ):
+        if required not in assets:
+            fail(f"site security policy is missing {required}")
     if shutil.which("bun"):
-        run_tool(["bun", "tools/check_parking_page.mjs"])
+        run_tool(
+            [
+                "bun",
+                "run",
+                "--cwd",
+                "web",
+                "test",
+                "tests/parking",
+            ]
+        )
 
 
 def make_commands(
