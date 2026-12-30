@@ -36,3 +36,7 @@ bun run preview
 生产构建的基路径是 `/lumi_apps/`。`bun run preview` 使用相同的基路径；`bun run build` 会生成 `simulator/`、`parking/` 和 `404.html` 文档壳。
 
 从仓库根目录更新应用后，开发服务器会热重载注入的应用目录与 `tools/simulator_runtime.lua`；生产环境需要重新构建站点。
+
+## Agent Skills
+
+`@tanstack/intent` 固定安装在开发依赖中，`package.json` 的 `intent.skills` 只放行 TanStack Router 相关包。修改路由、类型导航、search 参数、路由错误处理或自动拆包之前，按 `web/AGENTS.md` 的约束从本目录发现并加载版本匹配的本地 skill；模拟器运行时、停车 codec 和 DAP 构建不需要使用这些 skill。
