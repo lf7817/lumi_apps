@@ -2,15 +2,21 @@
   "formatVersion": 1,
   "appId": "lf7817.boxoban",
   "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "推箱子",
+    "zh-Hant-TW": "推箱子",
+    "en-US": "Sokoban"
+  },
   "device": [
     {
       "series": "read",
       "model": "read_0",
       "edition": 1,
-      "icon": "payload/icons/read_0.png"
+      "icon": "src/icons/read_0.png"
     }
   ],
   "capabilities": [
-    "STORAGE.FILES"
+    "STORAGE.FILES",
+    "AUDIO.BUZZER"
   ]
 }

@@ -2,12 +2,17 @@
   "formatVersion": 1,
   "appId": "lf7817.magic-tower-classic",
   "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "魔塔·经典",
+    "zh-Hant-TW": "魔塔·經典",
+    "en-US": "Magic Tower Classic"
+  },
   "device": [
     {
       "series": "read",
       "model": "read_0",
       "edition": 1,
-      "icon": "payload/icons/read_0.png"
+      "icon": "src/icons/read_0.png"
     }
   ],
   "capabilities": [

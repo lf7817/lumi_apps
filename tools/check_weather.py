@@ -17,9 +17,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "apps" / "weather"
 MANIFEST = APP / "manifest.json"
-I18N = APP / "payload" / "i18n.json"
-ICON = APP / "payload" / "icons" / "read_0.png"
-MAIN = APP / "payload" / "main.lua"
+ICON = APP / "src" / "icons" / "read_0.png"
+MAIN = APP / "src" / "main.lua"
 
 
 def fail(message: str):
@@ -54,7 +53,7 @@ def check_manifest():
         and item.get("series") == "read"
         and item.get("model") == "read_0"
         and item.get("edition") == 1
-        and item.get("icon") == "payload/icons/read_0.png"
+        and item.get("icon") == "src/icons/read_0.png"
         for item in device
     ):
         fail("missing matching read_0 device entry")
@@ -69,12 +68,15 @@ def check_manifest():
 
 
 def check_i18n():
-    _, names = load_json(I18N)
+    _, manifest = load_json(MANIFEST)
+    names = manifest.get("name")
     if not isinstance(names, dict) or not {"zh-Hans-CN", "zh-Hant-TW", "en-US"} <= names.keys():
-        fail("i18n must include zh-Hans-CN, zh-Hant-TW and en-US")
+        fail("manifest.name must include zh-Hans-CN, zh-Hant-TW and en-US")
     for key, value in names.items():
-        if not isinstance(value, str) or not 1 <= len(value.encode("utf-8")) <= 63:
+        if not isinstance(value, str) or not 1 <= len(value.encode("utf-8")) <= 48:
             fail(f"invalid localized name for {key}")
+    if len(json.dumps(names, ensure_ascii=False, separators=(",", ":")).encode()) > 256:
+        fail("generated payload/i18n.json exceeds 256 bytes")
 
 
 def check_icon():
@@ -110,8 +112,8 @@ def check_code():
 
 def check_package():
     with tempfile.TemporaryDirectory(prefix="weather-check-") as directory:
-        output = Path(directory) / "weather.dap"
-        run_tool(["python3", "tools/build_dap.py", "apps/weather", "-o", str(output)])
+        output = Path(directory) / "lf7817.weather.dap"
+        run_tool(["python3", "tools/pack_dap.py", "apps/weather", "-o", directory])
         with zipfile.ZipFile(output) as archive:
             names = set(archive.namelist())
             required = {

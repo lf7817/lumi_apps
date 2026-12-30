@@ -18,9 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "apps" / "parking"
 MANIFEST = APP / "manifest.json"
-I18N = APP / "payload" / "i18n.json"
-ICON = APP / "payload" / "icons" / "read_0.png"
-MAIN = APP / "payload" / "main.lua"
+ICON = APP / "src" / "icons" / "read_0.png"
+MAIN = APP / "src" / "main.lua"
 WEB_ROOT = ROOT / "web"
 PARKING_PAGE = (
     WEB_ROOT / "src" / "features" / "parking" / "components" / "parking-page.tsx"
@@ -95,7 +94,7 @@ def check_manifest():
         and item.get("series") == "read"
         and item.get("model") == "read_0"
         and item.get("edition") == 1
-        and item.get("icon") == "payload/icons/read_0.png"
+        and item.get("icon") == "src/icons/read_0.png"
         for item in device
     ):
         fail("missing matching read_0 device entry")
@@ -104,18 +103,26 @@ def check_manifest():
         fail("invalid capabilities")
     if any(len(str(item).encode()) > 31 for item in capabilities):
         fail("capability exceeds 31 bytes")
-    for required in ("POWER.KEEP_AWAKE", "STORAGE.FILES"):
+    for required in (
+        "AUDIO.BUZZER",
+        "LOCKSCREEN.CUSTOM",
+        "POWER.KEEP_AWAKE",
+        "STORAGE.FILES",
+    ):
         if required not in capabilities:
             fail(f"missing capability {required}")
 
 
 def check_i18n():
-    _, names = load_json(I18N)
+    _, manifest = load_json(MANIFEST)
+    names = manifest.get("name")
     if not isinstance(names, dict) or not {"zh-Hans-CN", "zh-Hant-TW", "en-US"} <= names.keys():
-        fail("i18n must include zh-Hans-CN, zh-Hant-TW and en-US")
+        fail("manifest.name must include zh-Hans-CN, zh-Hant-TW and en-US")
     for key, value in names.items():
-        if not isinstance(value, str) or not 1 <= len(value.encode("utf-8")) <= 63:
+        if not isinstance(value, str) or not 1 <= len(value.encode("utf-8")) <= 48:
             fail(f"invalid localized name for {key}")
+    if len(json.dumps(names, ensure_ascii=False, separators=(",", ":")).encode()) > 256:
+        fail("generated payload/i18n.json exceeds 256 bytes")
 
 
 def check_icon():
@@ -654,8 +661,8 @@ def check_simulator():
 
 def check_package():
     with tempfile.TemporaryDirectory(prefix="parking-package-") as directory:
-        output = Path(directory) / "parking.dap"
-        run_tool(["python3", "tools/build_dap.py", "apps/parking", "-o", str(output)])
+        output = Path(directory) / "lf7817.parking.dap"
+        run_tool(["python3", "tools/pack_dap.py", "apps/parking", "-o", directory])
         with zipfile.ZipFile(output) as archive:
             names = set(archive.namelist())
             required = {

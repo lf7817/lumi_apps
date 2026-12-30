@@ -169,7 +169,7 @@ export function SimulatorSidebar({
             {app
               ? app.description ||
                 (app.author ? `作者：${app.author}` : '暂无描述')
-              : '在 apps/<app-id>/payload/main.lua 添加应用后重新构建站点。'}
+              : '在 apps/<app-id>/src/main.lua 添加应用后重新构建站点。'}
           </div>
         </div>
 

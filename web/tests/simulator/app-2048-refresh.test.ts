@@ -20,7 +20,7 @@ const wasmPath = path.join(
   "glue.wasm",
 );
 const main = readFileSync(
-  path.join(repoRoot, "apps", "2048", "payload", "main.lua"),
+  path.join(repoRoot, "apps", "2048", "src", "main.lua"),
   "utf8",
 );
 

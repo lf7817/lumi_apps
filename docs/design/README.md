@@ -6,7 +6,7 @@
 
 - [`2048/`](2048/README.md)：2048 首页、游戏页、设置页与竖屏游戏页
 - [`magic-tower-classic/`](magic-tower-classic/README.md)：魔塔·经典布局与视觉实现基线、标题页、设置页、对话与战斗方案
-- [`boxoban/`](boxoban/README.md)：推箱子“货运档案 / Cargo Ledger”当前界面预览与设计基线（已同步至 `apps/boxoban/payload/main.lua`）
+- [`boxoban/`](boxoban/README.md)：推箱子“货运档案 / Cargo Ledger”当前界面预览与设计基线（已同步至 `apps/boxoban/src/main.lua`）
 
 ## 尺寸与视口
 

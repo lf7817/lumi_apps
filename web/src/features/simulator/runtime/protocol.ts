@@ -27,7 +27,7 @@ export interface SimUiState {
   height: number;
   panel_width: number;
   panel_height: number;
-  bar: "bottom" | "right" | "none";
+  bar: "bottom" | "left" | "right" | "none";
   bar_size: number;
 }
 
@@ -66,6 +66,7 @@ export interface LocalDapSource {
   main: string;
   version?: string;
   capabilities?: string[];
+  files?: Record<string, string>;
 }
 
 export interface CommandRequest {

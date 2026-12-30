@@ -33,34 +33,61 @@ let currentSessionId = "";
 let wifiEnabled = true;
 let currentNetwork: BrowserFetchNetwork | null = null;
 let generation = 0;
-let timerMs = 0;
-let timerHandle: ReturnType<typeof setTimeout> | null = null;
 let sessionStartedAt = 0;
 
-function clearTimer(): void {
-  if (timerHandle !== null) {
-    clearTimeout(timerHandle);
-    timerHandle = null;
-  }
+interface ScheduledTimer {
+  ms: number;
+  repeat: boolean;
+  handle: ReturnType<typeof setTimeout> | null;
 }
 
-function armTimer(): void {
-  clearTimer();
-  if (!session || session.hasExited || timerMs <= 0) {
+const timers = new Map<number, ScheduledTimer>();
+
+function clearTimer(id: number): void {
+  const timer = timers.get(id);
+  if (timer?.handle != null) {
+    clearTimeout(timer.handle);
+  }
+  timers.delete(id);
+}
+
+function clearAllTimers(): void {
+  for (const timer of timers.values()) {
+    if (timer.handle != null) {
+      clearTimeout(timer.handle);
+    }
+  }
+  timers.clear();
+}
+
+function armTimer(id: number): void {
+  const timer = timers.get(id);
+  if (!timer || !session || session.hasExited || timer.ms <= 0) {
     return;
   }
-  const delay = Math.max(timerMs, MIN_TIMER_MS);
-  timerHandle = setTimeout(() => {
-    timerHandle = null;
+  if (timer.handle != null) {
+    clearTimeout(timer.handle);
+  }
+  const activeSession = session;
+  const delay = Math.max(timer.ms, MIN_TIMER_MS);
+  timer.handle = setTimeout(() => {
+    timer.handle = null;
     enqueue(async () => {
-      if (!session || session.hasExited) {
+      if (session !== activeSession || session.hasExited) {
         return;
       }
+      if (!timer.repeat) {
+        timers.delete(id);
+      }
       try {
-        const result = dispatchLua({ cmd: "timer" });
-        const timerUpdated = updateTimerFromItems(result.items);
-        if (!timerUpdated && timerMs > 0 && !session.hasExited) {
-          armTimer();
+        const result = dispatchLua({ cmd: "timer", timer_id: id });
+        updateTimerFromItems(result.items);
+        if (
+          timer.repeat &&
+          timers.get(id) === timer &&
+          !session.hasExited
+        ) {
+          armTimer(id);
         }
         workerScope.postMessage({
           type: "event",
@@ -86,24 +113,30 @@ function armTimer(): void {
   }, delay);
 }
 
-function setTimer(milliseconds: number): void {
-  clearTimer();
-  timerMs = Math.max(0, Math.floor(Number(milliseconds) || 0));
-  if (timerMs > 0 && session && !session.hasExited) {
-    armTimer();
-  }
-}
-
 function updateTimerFromItems(items: LuaItem[]): boolean {
   let updated = false;
   for (const item of items) {
     if (item.type === "timer") {
       updated = true;
-      setTimer(Number(item.ms) || 0);
+      const action = String(item.action ?? "set");
+      if (action === "clear") {
+        clearAllTimers();
+        continue;
+      }
+      const id = Number(item.id) || 0;
+      clearTimer(id);
+      const milliseconds = Math.max(0, Math.floor(Number(item.ms) || 0));
+      if (action === "set" && milliseconds > 0) {
+        timers.set(id, {
+          ms: milliseconds,
+          repeat: item.repeat_flag === true,
+          handle: null,
+        });
+        armTimer(id);
+      }
     } else if (item.type === "exit") {
       updated = true;
-      clearTimer();
-      timerMs = 0;
+      clearAllTimers();
     }
   }
   return updated;
@@ -143,7 +176,7 @@ function makeSnapshot(
 }
 
 function closeSession(): void {
-  clearTimer();
+  clearAllTimers();
   currentNetwork?.cancelAll();
   currentNetwork = null;
   if (session) {
@@ -168,6 +201,7 @@ function resolveLaunchApp(request: LaunchRequest): LuaApp {
       main: local.main,
       version: local.version,
       capabilities: local.capabilities,
+      files: local.files,
     };
   }
   const source = appSources[request.appId];
@@ -185,8 +219,19 @@ async function createSession(
   if (!files) {
     throw new Error("Virtual filesystem is not ready");
   }
-  const appPath = `/apps/${app.id}/payload/main.lua`;
+  const appRoot = `/apps/${app.id}/payload`;
+  const appPath = `${appRoot}/main.lua`;
   files.write(appPath, app.main);
+  for (const [relativePath, data] of Object.entries(app.files ?? {})) {
+    if (
+      relativePath.startsWith("/") ||
+      relativePath.includes("\\") ||
+      relativePath.split("/").some((part) => !part || part === "." || part === "..")
+    ) {
+      continue;
+    }
+    files.write(`${appRoot}/${relativePath}`, data);
+  }
   const sessionGeneration = generation;
   let sessionReady = false;
   const pendingResults: Array<{
@@ -307,7 +352,7 @@ async function handleLaunch(request: LaunchRequest): Promise<SimSnapshot> {
   closeSession();
   generation += 1;
   wifiEnabled = request.wifiEnabled !== false;
-  timerMs = 0;
+  clearAllTimers();
   currentSourceKey = request.appId;
   currentApp = app;
   currentSessionId = request.sessionId;
@@ -329,7 +374,7 @@ async function handleReload(): Promise<SimSnapshot> {
   const height = session.currentState.panel_height;
   closeSession();
   generation += 1;
-  timerMs = 0;
+  clearAllTimers();
   return createSession(currentApp, width, height);
 }
 
@@ -341,7 +386,7 @@ async function handleClear(): Promise<SimSnapshot> {
   const height = session.currentState.panel_height;
   closeSession();
   generation += 1;
-  timerMs = 0;
+  clearAllTimers();
   files.clearDirectory(`/data/${currentApp.id}`);
   if (store) {
     await store.clear();

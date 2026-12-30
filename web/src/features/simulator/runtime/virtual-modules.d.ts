@@ -13,6 +13,7 @@ declare module 'virtual:lumi-app-sources' {
       main: string
       version: string
       capabilities: string[]
+      files: Record<string, string>
     }
   >
 }

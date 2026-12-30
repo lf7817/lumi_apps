@@ -2,15 +2,21 @@
   "formatVersion": 1,
   "appId": "lf7817.2048",
   "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "2048",
+    "zh-Hant-TW": "2048",
+    "en-US": "2048"
+  },
   "device": [
     {
       "series": "read",
       "model": "read_0",
       "edition": 1,
-      "icon": "payload/icons/read_0.png"
+      "icon": "src/icons/read_0.png"
     }
   ],
   "capabilities": [
-    "STORAGE.FILES"
+    "STORAGE.FILES",
+    "AUDIO.BUZZER"
   ]
 }

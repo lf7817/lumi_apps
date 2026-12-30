@@ -28,7 +28,7 @@ export interface SimulatorScreen {
   panelWidth: number
   panelHeight: number
   landscape: boolean
-  barSide: 'bottom' | 'right' | 'none'
+  barSide: 'bottom' | 'left' | 'right' | 'none'
   barSize: number
 }
 

@@ -32,7 +32,7 @@ async function bootApp(
   initialFiles: Record<string, string> = {},
 ) {
   const main = readFileSync(
-    path.join(repoRoot, "apps", appId, "payload", "main.lua"),
+    path.join(repoRoot, "apps", appId, "src", "main.lua"),
     "utf8",
   );
   const writes: string[] = [];

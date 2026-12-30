@@ -105,7 +105,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
   const centralOffset = offset;
   for (const entry of prepared) {
     writeU32(0x02014b50);
-    writeU16(20);
+    writeU16(0x0314);
     writeU16(20);
     writeU16(entry.flags);
     writeU16(0);
@@ -119,7 +119,7 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
     writeU16(0);
     writeU16(0);
     writeU16(0);
-    writeU32(0);
+    writeU32(0o100644 << 16);
     writeU32(entry.localOffset);
     writeBytes(entry.name);
   }

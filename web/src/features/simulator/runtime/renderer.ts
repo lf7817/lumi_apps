@@ -429,7 +429,7 @@ export class CanvasRenderer {
   private viewportHeight = 1216;
   private panelWidthValue = 684;
   private panelHeightValue = 1216;
-  private barSideValue: "bottom" | "right" | "none" = "bottom";
+  private barSideValue: "bottom" | "left" | "right" | "none" = "bottom";
   private barSizeValue = 34;
   private scaleValue = 0.75;
   private showRefresh = true;
@@ -476,7 +476,7 @@ export class CanvasRenderer {
     return this.panelHeightValue;
   }
 
-  get barSide(): "bottom" | "right" | "none" {
+  get barSide(): "bottom" | "left" | "right" | "none" {
     return this.barSideValue;
   }
 
@@ -514,7 +514,10 @@ export class CanvasRenderer {
     this.panelWidthValue = pw;
     this.panelHeightValue = ph;
     this.barSideValue =
-      nextBarSide === "right" || nextBarSide === "bottom" || nextBarSide === "none"
+      nextBarSide === "right" ||
+      nextBarSide === "left" ||
+      nextBarSide === "bottom" ||
+      nextBarSide === "none"
         ? nextBarSide
         : pw > ph
           ? "right"

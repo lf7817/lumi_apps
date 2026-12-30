@@ -1,4 +1,4 @@
-local APP_SOURCE = assert(io.open("apps/parking/payload/main.lua", "r")):read("a")
+local APP_SOURCE = assert(io.open("apps/parking/src/main.lua", "r")):read("a")
 
 local passed = 0
 
@@ -294,7 +294,7 @@ local function make_app(options)
         lock = lock,
     }
     env._G = env
-    local chunk, load_error = load(APP_SOURCE, "@apps/parking/payload/main.lua", "t", env)
+    local chunk, load_error = load(APP_SOURCE, "@apps/parking/src/main.lua", "t", env)
     check(chunk, load_error)
     chunk()
 

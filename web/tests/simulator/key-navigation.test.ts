@@ -48,7 +48,7 @@ const APPS: AppCase[] = [
 
 async function bootApp(app: AppCase, landscape: boolean) {
   const main = readFileSync(
-    path.join(repoRoot, "apps", app.id, "payload", "main.lua"),
+    path.join(repoRoot, "apps", app.id, "src", "main.lua"),
     "utf8",
   );
   const files = new VirtualFileSystem({

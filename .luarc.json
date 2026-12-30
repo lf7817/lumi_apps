@@ -1,0 +1,23 @@
+{
+  "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+  "runtime.version": "Lua 5.4",
+  "workspace.library": [
+    "types"
+  ],
+  "workspace.checkThirdParty": false,
+  "diagnostics.globals": [
+    "on_init",
+    "on_draw",
+    "on_touch",
+    "on_swipe",
+    "on_vswipe",
+    "on_key",
+    "on_ble",
+    "on_timer",
+    "on_net",
+    "on_wifi",
+    "on_input",
+    "on_wake",
+    "on_exit"
+  ]
+}

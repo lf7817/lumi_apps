@@ -1,4 +1,4 @@
-local APP_PATH = "apps/weather/payload/main.lua"
+local APP_PATH = "apps/weather/src/main.lua"
 
 local passed = 0
 

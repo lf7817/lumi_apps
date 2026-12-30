@@ -2,12 +2,17 @@
   "formatVersion": 1,
   "appId": "lf7817.weather",
   "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "天气简报",
+    "zh-Hant-TW": "天氣簡報",
+    "en-US": "Weather Brief"
+  },
   "device": [
     {
       "series": "read",
       "model": "read_0",
       "edition": 1,
-      "icon": "payload/icons/read_0.png"
+      "icon": "src/icons/read_0.png"
     }
   ],
   "capabilities": [

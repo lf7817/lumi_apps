@@ -17,6 +17,23 @@ local __lumi_output = {}
 local __lumi_host_io = io
 local __lumi_host_os = os
 
+local function __lumi_read_bytes(path)
+  local encoded = __lumi_host_read_bytes(path)
+  if encoded == "-" then
+    return nil
+  end
+  return (encoded:gsub("..", function(value)
+    return string.char(tonumber(value, 16))
+  end))
+end
+
+local function __lumi_write_bytes(path, data)
+  local encoded = data:gsub(".", function(value)
+    return string.format("%02x", string.byte(value))
+  end)
+  return __lumi_host_write_bytes(path, encoded)
+end
+
 __lumi_host_io.stdout = {
   write = function(self, ...)
     for index = 1, select("#", ...) do
@@ -38,7 +55,7 @@ __lumi_host_io.open = function(path, mode)
       for index = 1, select("#", ...) do
         chunks[#chunks + 1] = tostring(select(index, ...))
       end
-      local ok = __lumi_host_write(path, table.concat(chunks))
+      local ok = __lumi_write_bytes(path, table.concat(chunks))
       if not ok then
         return nil, "write failed"
       end
@@ -50,7 +67,7 @@ __lumi_host_io.open = function(path, mode)
     return file
   end
 
-  local data = __lumi_host_read(path)
+  local data = __lumi_read_bytes(path)
   if data == nil then
     return nil, "No such file or directory"
   end

@@ -1,6 +1,7 @@
 local host_io = io
 local host_os = os
 local host_debug = debug
+local host_load = load
 local host_math = math
 local host_string = string
 local host_table = table
@@ -8,6 +9,7 @@ local host_utf8 = utf8
 
 local APP_DIR = assert(arg[1], "missing app directory")
 local DATA_DIR = assert(arg[2], "missing data directory")
+local APP_ASSET_DIR = nil
 local PANEL_W = tonumber(arg[3]) or 684
 local PANEL_H = tonumber(arg[4]) or 1216
 local SYSTEM_BAR_SIZE = 34
@@ -441,6 +443,9 @@ local app_state = {
     timer_ms = 0,
     keep_awake = false,
     dark = false,
+    doze = false,
+    ble_capture = false,
+    flip = false,
     orientation = PANEL_W > PANEL_H and "landscape" or "portrait",
 }
 
@@ -472,7 +477,7 @@ local function system_bar_side()
         return "none"
     end
     if PANEL_W > PANEL_H then
-        return "right"
+        return app_state.flip and "left" or "right"
     end
     return "bottom"
 end
@@ -607,6 +612,91 @@ local function text_width(text, size, bold)
     return total * font_size
 end
 
+local function utf8_character(text, position)
+    local byte = text:byte(position)
+    if not byte then
+        return nil, position
+    end
+    local width = 1
+    if byte >= 0xF0 then
+        width = 4
+    elseif byte >= 0xE0 then
+        width = 3
+    elseif byte >= 0xC0 then
+        width = 2
+    end
+    width = host_math.min(width, #text - position + 1)
+    return text:sub(position, position + width - 1), position + width
+end
+
+local function wrap_text_lines(max_width, text, size, bold, max_lines, byte_off)
+    local width_limit = tonumber(max_width) or W
+    if width_limit <= 0 then
+        width_limit = W
+    end
+    local limit = host_math.max(1, host_math.floor(tonumber(max_lines) or 100000))
+    local position = host_math.max(1, host_math.floor(tonumber(byte_off) or 1))
+    if position > #text then
+        return {}, #text + 1
+    end
+    local lines = {}
+    local current = ""
+    local current_width = 0
+    while position <= #text do
+        local character, next_position = utf8_character(text, position)
+        if not character then
+            break
+        end
+        if character == "\n" then
+            lines[#lines + 1] = current
+            current = ""
+            current_width = 0
+            position = next_position
+            if #lines >= limit then
+                return lines, position
+            end
+        else
+            local character_width = text_width(character, size, bold)
+            if current ~= "" and current_width + character_width > width_limit then
+                lines[#lines + 1] = current
+                current = ""
+                current_width = 0
+                if #lines >= limit then
+                    return lines, position
+                end
+            else
+                current = current .. character
+                current_width = current_width + character_width
+                position = next_position
+            end
+        end
+    end
+    if current ~= "" and #lines < limit then
+        lines[#lines + 1] = current
+    end
+    return lines, position
+end
+
+local function emit_text(x, y, text, size, bold, color, align, max_width)
+    local value = tostring(text or "")
+    local font_size = normalize_font_size(size)
+    local is_bold = bold == true
+    local item = {
+        x = tonumber(x) or 0,
+        y = tonumber(y) or 0,
+        text = value,
+        size = font_size,
+        bold = is_bold,
+        color = normalize_color(color, G.INK),
+        align = tonumber(align) or 0,
+        measured_width = text_width(value, font_size, is_bold),
+    }
+    if max_width ~= nil then
+        item.max_width = tonumber(max_width)
+    end
+    emit_draw("text", item)
+end
+
 local gfx = {
     G = G,
     size = function()
@@ -673,26 +763,62 @@ local gfx = {
             color = normalize_color(color, G.INK),
         })
     end,
-    text = function(x, y, text, size, bold, color, align, max_width)
+    text = emit_text,
+    text_w = text_width,
+    measure_lines = function(max_width, text, size, bold, max_lines, byte_off)
         local value = tostring(text or "")
         local font_size = normalize_font_size(size)
-        local is_bold = bold == true
-        local item = {
-            x = tonumber(x) or 0,
-            y = tonumber(y) or 0,
-            text = value,
-            size = font_size,
-            bold = is_bold,
-            color = normalize_color(color, G.INK),
-            align = tonumber(align) or 0,
-            measured_width = text_width(value, font_size, is_bold),
-        }
-        if max_width ~= nil then
-            item.max_width = tonumber(max_width)
-        end
-        emit_draw("text", item)
+        local lines, next_offset = wrap_text_lines(
+            max_width,
+            value,
+            font_size,
+            bold == true,
+            max_lines,
+            byte_off
+        )
+        return #lines, next_offset
     end,
-    text_w = text_width,
+    text_lines = function(
+        x,
+        y,
+        max_width,
+        text,
+        size,
+        bold,
+        color,
+        max_lines,
+        align,
+        byte_off,
+        line_h
+    )
+        local value = tostring(text or "")
+        local font_size = normalize_font_size(size)
+        local lines, next_offset = wrap_text_lines(
+            max_width,
+            value,
+            font_size,
+            bold == true,
+            max_lines,
+            byte_off
+        )
+        local line_height = tonumber(line_h) or (font_size * 1.35)
+        if line_height <= 0 then
+            line_height = font_size * 1.35
+        end
+        for index, line in ipairs(lines) do
+            emit_text(
+                x,
+                (tonumber(y) or 0) + (index - 1) * line_height,
+                line,
+                font_size,
+                bold == true,
+                color,
+                align,
+                max_width
+            )
+        end
+        return #lines, next_offset
+    end,
     flush = gfx_flush,
     du = function(x, y, width, height, invert)
         emit_draw("du", {
@@ -775,6 +901,7 @@ sys.time = function()
         min = now.min,
         sec = now.sec,
         wday = (now.wday - 1) % 7,
+        unix = host_os.time(now),
     }
 end
 
@@ -804,6 +931,9 @@ sys.tr = function(text)
 end
 
 sys.keys = function(left, right)
+    if type(left) == "boolean" and right == nil then
+        return sys.keys_visible(left)
+    end
     app_state.keys_left = left
     app_state.keys_right = right
     emit_state()
@@ -836,6 +966,14 @@ sys.drag_mode = function(enabled)
     return app_state.drag_mode
 end
 
+sys.ble_capture = function(enabled)
+    if enabled == nil then
+        return app_state.ble_capture
+    end
+    app_state.ble_capture = enabled == true
+    return app_state.ble_capture
+end
+
 sys.keep_awake = function(enabled)
     if enabled == nil then
         return app_state.keep_awake
@@ -845,8 +983,12 @@ sys.keep_awake = function(enabled)
     return app_state.keep_awake
 end
 
-sys.doze = function()
-    return true
+sys.doze = function(enabled)
+    if enabled == nil then
+        return app_state.doze
+    end
+    app_state.doze = enabled == true
+    return app_state.doze
 end
 
 sys.tick = function()
@@ -864,16 +1006,23 @@ sys.toast = function(text)
     }))
 end
 
+local sys_log_parts = {}
+
 sys.log = function(...)
     local parts = {}
     for index = 1, select("#", ...) do
         parts[#parts + 1] = tostring(select(index, ...))
     end
-    emit_log("sys", host_table.concat(parts, " "))
+    local text = host_table.concat(parts, " ")
+    sys_log_parts[#sys_log_parts + 1] = text
+    while #host_table.concat(sys_log_parts, "\n") > 4096 and #sys_log_parts > 1 do
+        host_table.remove(sys_log_parts, 1)
+    end
+    emit_log("sys", text)
 end
 
 sys.logs = function()
-    return array()
+    return host_table.concat(sys_log_parts, "\n")
 end
 
 sys.exit = function()
@@ -882,29 +1031,83 @@ sys.exit = function()
     end
 end
 
-sys.set_timer = function(milliseconds)
-    local value = host_math.floor(tonumber(milliseconds) or 0)
-    if value < 0 then
-        value = 0
+local timer_slots = {}
+
+local function refresh_timer_state()
+    local nearest = nil
+    for _, timer in pairs(timer_slots) do
+        if nearest == nil or timer.ms < nearest then
+            nearest = timer.ms
+        end
     end
-    app_state.timer_ms = value
+    app_state.timer_ms = nearest or 0
+end
+
+local function emit_timer(action, id, milliseconds, repeats)
+    refresh_timer_state()
     emit_state()
     emit(object({
         type = "timer",
-        ms = value,
+        action = action,
+        id = id,
+        ms = milliseconds or 0,
+        repeat_flag = repeats == true,
     }))
 end
 
-sys.timer_start = function(milliseconds)
-    sys.set_timer(milliseconds)
+sys.set_timer = function(milliseconds)
+    local value = host_math.floor(tonumber(milliseconds) or 0)
+    if value <= 0 then
+        timer_slots[0] = nil
+        emit_timer("cancel", 0, 0, false)
+        return
+    end
+    value = host_math.max(1, value)
+    timer_slots[0] = { ms = value, repeat_flag = true }
+    emit_timer("set", 0, value, true)
 end
 
-sys.timer_cancel = function()
-    sys.set_timer(0)
+sys.timer_start = function(milliseconds, repeat_flag)
+    local value = host_math.floor(tonumber(milliseconds) or 0)
+    if value < 100 then
+        value = 100
+    end
+    local id = nil
+    for candidate = 1, 7 do
+        if timer_slots[candidate] == nil then
+            id = candidate
+            break
+        end
+    end
+    if id == nil then
+        return nil, "timer_limit"
+    end
+    local repeats = repeat_flag ~= false
+    timer_slots[id] = { ms = value, repeat_flag = repeats }
+    emit_timer("set", id, value, repeats)
+    return id
+end
+
+sys.timer_cancel = function(id)
+    id = host_math.floor(tonumber(id) or -1)
+    if timer_slots[id] == nil then
+        return false
+    end
+    timer_slots[id] = nil
+    emit_timer("cancel", id, 0, false)
+    return true
 end
 
 sys.timer_clear = function()
-    sys.set_timer(0)
+    for id in pairs(timer_slots) do
+        timer_slots[id] = nil
+    end
+    refresh_timer_state()
+    emit_state()
+    emit(object({
+        type = "timer",
+        action = "clear",
+    }))
 end
 
 sys.beep_stop = function()
@@ -937,14 +1140,25 @@ sys.chime = function()
 end
 
 sys.orientation = function()
-    return app_state.orientation
+    return {
+        land = app_state.orientation == "landscape",
+        flip = app_state.flip == true,
+        w = PANEL_W,
+        h = PANEL_H,
+    }
 end
 
-sys.set_orientation = function(value)
-    local orientation = normalize_orientation(value)
-    if orientation then
-        pending_orientation = orientation
+sys.set_orientation = function(land, flip)
+    if land == nil then
+        return sys.orientation()
     end
+    local orientation = normalize_orientation(land)
+    if not orientation then
+        return false
+    end
+    pending_orientation = orientation
+    app_state.flip = flip == true
+    return true
 end
 
 sys.api_version = function()
@@ -957,11 +1171,26 @@ end
 
 sys.caps = function()
     return {
-        touch = true,
-        sound = true,
+        api_version = 1,
         net_request = true,
         net_headers = true,
         net_concurrent = 4,
+        fs_stream = true,
+        fs_asset_ro = true,
+        kv = true,
+        crypto = true,
+        library = true,
+        reader_progress = true,
+        koreader_hash = false,
+        ui_input = true,
+        multi_timer = true,
+        orientation = true,
+        vswipe = true,
+        ble = true,
+        require = true,
+        zip = true,
+        follow_redirects = true,
+        qr = false,
     }
 end
 
@@ -985,9 +1214,10 @@ end
 
 sys.mem = function()
     return {
-        free = 180000,
-        total = 320000,
         used = 140000,
+        peak = 180000,
+        limit = 393216,
+        free = 253216,
     }
 end
 
@@ -1019,7 +1249,23 @@ sys.open_wifi = function()
 end
 
 sys.read_stats = function()
-    return nil
+    return {
+        book_count = 0,
+        has_book = false,
+        title = "",
+        author = "",
+        chapter = "",
+        chapter_idx = 0,
+        chapters = 0,
+        pct = 0,
+        today_min = 0,
+        goal_min = 0,
+        goal_pct = 0,
+        session_min = 0,
+        streak = 0,
+        month_min = 0,
+        month_days = 0,
+    }
 end
 
 local function normalize_data_path(path)
@@ -1065,6 +1311,23 @@ local function write_host_file(path, content)
     return true
 end
 
+local function normalize_asset_path(path)
+    if type(path) ~= "string" or path == "" then
+        return nil
+    end
+    path = path:gsub("^payload/", ""):gsub("^src/", "")
+    if path == "" or path:sub(1, 1) == "/" or path:find("\\", 1, true)
+        or path:find("%z", 1, true) then
+        return nil
+    end
+    for segment in path:gmatch("[^/]+") do
+        if segment == "." or segment == ".." then
+            return nil
+        end
+    end
+    return APP_ASSET_DIR .. "/" .. path
+end
+
 local fs = {}
 
 fs.read = function(path)
@@ -1072,7 +1335,13 @@ fs.read = function(path)
     if not full_path then
         return nil, "invalid_path"
     end
-    local content = read_host_file(full_path)
+    local content, err = read_host_file(full_path)
+    if content == nil then
+        return nil, err or "not_found"
+    end
+    if #content > 262144 then
+        return nil, "too_large"
+    end
     return content
 end
 
@@ -1083,6 +1352,9 @@ fs.write = function(path, data)
     end
     if type(data) ~= "string" then
         data = tostring(data or "")
+    end
+    if #data > 262144 then
+        return nil, "too_large"
     end
     return write_host_file(full_path, data)
 end
@@ -1097,7 +1369,7 @@ fs.exists = function(path)
         file:close()
         return true
     end
-    return false
+    return #fs.list(path) > 0
 end
 
 fs.remove = function(path)
@@ -1134,6 +1406,138 @@ fs.list = function(path)
         end
     end
     return result
+end
+
+fs.stat = function(path)
+    local full_path = normalize_data_path(path)
+    if not full_path then
+        return nil
+    end
+    local content = read_host_file(full_path)
+    if content ~= nil then
+        return {
+            size = #content,
+            is_dir = false,
+            mtime = current_millis,
+        }
+    end
+    if #fs.list(path) > 0 then
+        return {
+            size = 0,
+            is_dir = true,
+            mtime = current_millis,
+        }
+    end
+    return nil
+end
+
+fs.mkdir = function()
+    return true
+end
+
+fs.rename = function(old_path, new_path)
+    local source = normalize_data_path(old_path)
+    local target = normalize_data_path(new_path)
+    if not source or not target then
+        return nil, "invalid_path"
+    end
+    local content = read_host_file(source)
+    if content == nil then
+        return nil, "not_found"
+    end
+    local ok, err = write_host_file(target, content)
+    if not ok then
+        return nil, err
+    end
+    pcall(host_os.remove, source)
+    return true
+end
+
+fs.read_chunk = function(path, offset, length)
+    local content, err = fs.read(path)
+    if content == nil then
+        return nil, err
+    end
+    offset = host_math.max(0, host_math.floor(tonumber(offset) or 0))
+    length = host_math.max(
+        0,
+        host_math.min(65536, host_math.floor(tonumber(length) or 65536))
+    )
+    if offset >= #content then
+        return ""
+    end
+    return content:sub(offset + 1, offset + length)
+end
+
+fs.write_chunk = function(path, offset, data, truncate)
+    if type(data) ~= "string" then
+        data = tostring(data or "")
+    end
+    if #data > 65536 then
+        return nil, "too_large"
+    end
+    local existing = nil
+    if truncate ~= true then
+        existing = fs.read(path)
+        if type(existing) ~= "string" then
+            existing = ""
+        end
+    else
+        existing = ""
+    end
+    offset = host_math.floor(tonumber(offset) or 0)
+    if offset < 0 then
+        offset = #existing
+    end
+    local prefix = existing:sub(1, offset)
+    if #prefix < offset then
+        prefix = prefix .. host_string.rep("\0", offset - #prefix)
+    end
+    local suffix = existing:sub(offset + #data + 1)
+    local ok, err = fs.write(path, prefix .. data .. suffix)
+    if not ok then
+        return nil, err
+    end
+    return #data
+end
+
+fs.readdir = function(path, cursor, limit)
+    local names = fs.list(path)
+    cursor = host_math.max(0, host_math.floor(tonumber(cursor) or 0))
+    limit = host_math.max(
+        1,
+        host_math.min(128, host_math.floor(tonumber(limit) or 64))
+    )
+    local result = array()
+    local index = cursor + 1
+    local stop = host_math.min(#names, cursor + limit)
+    while index <= stop do
+        local name = names[index]
+        local child_path = path and (path .. "/" .. name) or name
+        local stat = fs.stat(child_path)
+        result[#result + 1] = {
+            name = name,
+            size = stat and stat.size or 0,
+            is_dir = stat and stat.is_dir or false,
+        }
+        index = index + 1
+    end
+    return result, stop < #names and stop or nil
+end
+
+fs.read_asset = function(path)
+    local full_path = normalize_asset_path(path)
+    if not full_path then
+        return nil, "invalid_path"
+    end
+    local content, err = read_host_file(full_path)
+    if content == nil then
+        return nil, err or "not_found"
+    end
+    if #content > 131072 then
+        return nil, "too_large"
+    end
+    return content
 end
 
 local kv_store = {}
@@ -1494,7 +1898,9 @@ local ui = {}
 
 ui.input = function(options)
     local input_options = {}
-    if type(options) == "table" then
+    if type(options) == "string" then
+        input_options.title = options
+    elseif type(options) == "table" then
         for _, key in ipairs({ "title", "value", "placeholder", "max_len", "password" }) do
             input_options[key] = options[key]
         end
@@ -1503,6 +1909,7 @@ ui.input = function(options)
         type = "ui_input",
         options = object(input_options),
     }))
+    return true
 end
 
 local host_net_connected = rawget(_G, "__lumi_host_net_connected")
@@ -1575,7 +1982,10 @@ local function net_request(options)
         headers = type(options.headers) == "table" and options.headers or nil,
         body = body,
         timeout_ms = tonumber(options.timeout_ms) or 15000,
-        max_bytes = tonumber(options.max_bytes) or 262144,
+        max_bytes = host_math.min(
+            262144,
+            host_math.max(1, host_math.floor(tonumber(options.max_bytes) or 131072))
+        ),
         ua = options.ua,
     }
     if options.follow_redirects ~= nil then
@@ -1686,7 +2096,7 @@ local net = {
                 connected = false,
                 ssid = "",
                 level = 0,
-                active = 0,
+                active = net_active_count,
                 max_slots = 4,
             }
         end
@@ -1816,7 +2226,6 @@ alarm.remove = function(id)
 end
 
 alarm.next = function()
-    local now = sys.time()
     local now_table = host_os.date("*t")
     local now_seconds = now_table.hour * 3600 + now_table.min * 60 + now_table.sec
     local best = nil
@@ -1843,7 +2252,13 @@ alarm.next = function()
     if best == nil then
         return nil
     end
-    return best
+    local next_time = host_os.date("*t", host_os.time(now_table) + best)
+    for _, item in ipairs(alarm_items) do
+        if item.enabled and item.hour == next_time.hour and item.min == next_time.min then
+            return best, item.hour, item.min, item.label or ""
+        end
+    end
+    return best, next_time.hour, next_time.min, ""
 end
 
 alarm.ring = function()
@@ -1903,27 +2318,100 @@ local reader = {
     end,
 }
 
+local lock_state = {
+    active = false,
+    style = 0,
+    exists = false,
+    has_image = false,
+    has_canvas = false,
+    has_overlay = false,
+    owner = "",
+    source = "none",
+    rev = 0,
+}
+
+local function activate_lock_state()
+    lock_state.active = true
+    lock_state.style = 4
+    lock_state.exists = true
+    lock_state.owner = APP_ID
+    lock_state.rev = lock_state.rev + 1
+end
+
 local lock = {
     status = function()
-        return nil
+        return shallow_copy(lock_state)
     end,
-    set_image = function()
-        return nil, "unsupported"
+    set_image = function(path, options)
+        if type(path) ~= "string" or path == "" then
+            return nil, "bad_path"
+        end
+        lock_state.has_image = true
+        lock_state.source = "image"
+        if type(options) ~= "table" or options.activate ~= false then
+            activate_lock_state()
+        end
+        if type(options) == "table" and options.clear_overlay == true then
+            lock_state.has_overlay = false
+        end
+        return true
     end,
     capture = function(options)
-        local activate = type(options) == "table" and options.activate == true
+        local activate = type(options) ~= "table" or options.activate ~= false
+        lock_state.has_canvas = true
+        lock_state.source = "canvas"
+        if activate then
+            activate_lock_state()
+        end
+        if type(options) == "table" and options.clear_overlay == true then
+            lock_state.has_overlay = false
+        end
         emit_log(
             "info",
-            "lock.capture simulated; no lock-screen cache is written in the simulator"
-                .. (activate and " (activate=true)" or "")
+            "lock.capture simulated; lock-screen state is in memory only"
         )
         return true
     end,
-    set_overlay = function()
-        return nil, "unsupported"
+    set_overlay = function(spec, options)
+        local encoded = spec
+        if type(spec) == "table" then
+            local ok, value = pcall(encode_json, spec, nil, true)
+            if not ok then
+                return nil, "invalid_overlay"
+            end
+            encoded = value
+        end
+        if type(encoded) ~= "string" or #encoded > 16384 then
+            return nil, "invalid_overlay"
+        end
+        lock_state.has_overlay = true
+        if type(options) ~= "table" or options.activate ~= false then
+            activate_lock_state()
+        end
+        return true
     end,
-    clear = function()
-        return false
+    clear = function(what)
+        what = what or "all"
+        if what == "overlay" then
+            lock_state.has_overlay = false
+        elseif what == "image" then
+            lock_state.has_image = false
+        else
+            lock_state.has_image = false
+            lock_state.has_canvas = false
+            lock_state.has_overlay = false
+        end
+        if not lock_state.has_image
+            and not lock_state.has_canvas
+            and not lock_state.has_overlay then
+            lock_state.active = false
+            lock_state.style = 0
+            lock_state.exists = false
+            lock_state.owner = ""
+            lock_state.source = "none"
+        end
+        lock_state.rev = lock_state.rev + 1
+        return true
     end,
 }
 
@@ -1942,7 +2430,181 @@ local quotes = {
     end,
 }
 
+local function append_u16_le(parts, value)
+    parts[#parts + 1] = host_string.char(value & 0xff, (value >> 8) & 0xff)
+end
+
+local crc32_table = nil
+
+local function crc32(data)
+    if not crc32_table then
+        crc32_table = {}
+        for index = 0, 255 do
+            local value = index
+            for _ = 1, 8 do
+                if (value & 1) ~= 0 then
+                    value = (value >> 1) ~ 0xedb88320
+                else
+                    value = value >> 1
+                end
+            end
+            crc32_table[index] = u32(value)
+        end
+    end
+    local result = 0xffffffff
+    for index = 1, #data do
+        local byte = data:byte(index)
+        result = crc32_table[(result ~ byte) & 0xff] ~ (result >> 8)
+    end
+    return u32(result ~ 0xffffffff)
+end
+
+local zip = {}
+
+zip.pack = function(out_rel, items)
+    if type(out_rel) ~= "string" or type(items) ~= "table" then
+        return nil, "invalid_arguments"
+    end
+    if #items > 256 then
+        return nil, "too_many_entries"
+    end
+    local prepared = {}
+    local total_size = 0
+    local seen = {}
+    for _, item in ipairs(items) do
+        if type(item) ~= "table" or type(item.name) ~= "string"
+            or item.name == "" or #item.name >= 127
+            or item.name:sub(1, 1) == "/" or item.name:find("\\", 1, true)
+            or item.name:find("..", 1, true) or seen[item.name] then
+            return nil, "bad_entry"
+        end
+        local data = item.data
+        if data == nil and type(item.file) == "string" then
+            data = fs.read(item.file)
+        end
+        if type(data) ~= "string" then
+            return nil, "bad_entry"
+        end
+        total_size = total_size + #data
+        if total_size > 16 * 1024 * 1024 then
+            return nil, "too_large"
+        end
+        seen[item.name] = true
+        prepared[#prepared + 1] = {
+            name = item.name,
+            data = data,
+            crc = crc32(data),
+        }
+    end
+
+    local output = {}
+    local central = {}
+    local offset = 0
+    for _, item in ipairs(prepared) do
+        local name_len = #item.name
+        append_u32_le(output, 0x04034b50)
+        append_u16_le(output, 20)
+        append_u16_le(output, 0)
+        append_u16_le(output, 0)
+        append_u16_le(output, 0)
+        append_u16_le(output, 0x0021)
+        append_u32_le(output, item.crc)
+        append_u32_le(output, #item.data)
+        append_u32_le(output, #item.data)
+        append_u16_le(output, name_len)
+        append_u16_le(output, 0)
+        output[#output + 1] = item.name
+        output[#output + 1] = item.data
+
+        append_u32_le(central, 0x02014b50)
+        append_u16_le(central, 20)
+        append_u16_le(central, 20)
+        append_u16_le(central, 0)
+        append_u16_le(central, 0)
+        append_u16_le(central, 0)
+        append_u16_le(central, 0x0021)
+        append_u32_le(central, item.crc)
+        append_u32_le(central, #item.data)
+        append_u32_le(central, #item.data)
+        append_u16_le(central, name_len)
+        append_u16_le(central, 0)
+        append_u16_le(central, 0)
+        append_u16_le(central, 0)
+        append_u16_le(central, 0)
+        append_u32_le(central, 0)
+        append_u32_le(central, offset)
+        central[#central + 1] = item.name
+        offset = offset + 30 + name_len + #item.data
+    end
+    local central_offset = offset
+    local central_data = host_table.concat(central)
+    output[#output + 1] = central_data
+    append_u32_le(output, 0x06054b50)
+    append_u16_le(output, 0)
+    append_u16_le(output, 0)
+    append_u16_le(output, #prepared)
+    append_u16_le(output, #prepared)
+    append_u32_le(output, #central_data)
+    append_u32_le(output, central_offset)
+    append_u16_le(output, 0)
+    local archive = host_table.concat(output)
+    local ok, err = fs.write(out_rel, archive)
+    if not ok then
+        return nil, err or "write_failed"
+    end
+    return true, #archive
+end
+
 local function install_environment()
+    local loaded_modules = {}
+    local loading_modules = {}
+
+    local function sandbox_require(modname)
+        if type(modname) ~= "string"
+            or #modname > 96
+            or not modname:match("^[A-Za-z0-9_.-]+$") then
+            error("invalid module name: " .. tostring(modname), 2)
+        end
+        if loaded_modules[modname] ~= nil then
+            return loaded_modules[modname]
+        end
+        if loading_modules[modname] then
+            error("circular require: " .. modname, 2)
+        end
+        local relative = modname:gsub("%.", "/") .. ".lua"
+        local full_path = normalize_asset_path(relative)
+        local source = full_path and read_host_file(full_path) or nil
+        if not source then
+            error("module not found: " .. modname, 2)
+        end
+        if #source > 131072 then
+            error("module exceeds 128 KiB: " .. modname, 2)
+        end
+        loading_modules[modname] = true
+        local chunk, compile_error = host_load(
+            source,
+            "@" .. (full_path or relative),
+            "t",
+            env
+        )
+        if not chunk then
+            loading_modules[modname] = nil
+            error(compile_error, 2)
+        end
+        local ok, value = xpcall(chunk, function(message)
+            return host_debug.traceback(tostring(message), 2)
+        end)
+        loading_modules[modname] = nil
+        if not ok then
+            error(value, 2)
+        end
+        if value == nil then
+            value = true
+        end
+        loaded_modules[modname] = value
+        return value
+    end
+
     env = {
         _VERSION = _VERSION,
         assert = assert,
@@ -1962,7 +2624,7 @@ local function install_environment()
         tostring = tostring,
         type = type,
         xpcall = xpcall,
-        coroutine = shallow_copy(coroutine),
+        collectgarbage = collectgarbage,
         math = shallow_copy(host_math),
         string = shallow_copy(host_string),
         table = shallow_copy(host_table),
@@ -1980,8 +2642,16 @@ local function install_environment()
         reader = reader,
         lock = lock,
         quotes = quotes,
+        zip = zip,
+        require = sandbox_require,
     }
     env._G = env
+    env.load = function(chunk, chunkname, mode, chunk_env)
+        if type(mode) == "string" and mode:find("b", 1, true) then
+            return nil, "binary Lua chunks are disabled"
+        end
+        return host_load(chunk, chunkname or "=(load)", "t", chunk_env or env)
+    end
     env.print = function(...)
         local parts = {}
         for index = 1, select("#", ...) do
@@ -2081,12 +2751,17 @@ end
 
 local function load_app()
     install_environment()
-    local entry = APP_DIR .. "/payload/main.lua"
+    local entry = APP_DIR .. "/src/main.lua"
     local source = read_host_file(entry)
     if not source then
-        emit_error("load", "cannot read " .. entry)
-        return false
+        entry = APP_DIR .. "/payload/main.lua"
+        source = read_host_file(entry)
+        if not source then
+            emit_error("load", "cannot read " .. entry)
+            return false
+        end
     end
+    APP_ASSET_DIR = entry:match("^(.*)/main%.lua$") or (APP_DIR .. "/payload")
     local chunk, compile_error = load(source, "@" .. entry, "t", env)
     if not chunk then
         emit_error("load", compile_error)
@@ -2117,6 +2792,7 @@ local function resize_screen(width, height)
     PANEL_W, PANEL_H = next_w, next_h
     W, H = viewport_size(PANEL_W, PANEL_H, app_state.keys_visible)
     app_state.orientation = PANEL_W > PANEL_H and "landscape" or "portrait"
+    app_state.flip = false
     pending_orientation = nil
     emit_screen()
     emit_state()
@@ -2150,7 +2826,13 @@ local function dispatch_command(command)
     elseif name == "key" then
         call_callback("on_key", tonumber(command.key) or 0)
     elseif name == "timer" then
-        call_callback("on_timer")
+        local timer_id = host_math.floor(tonumber(command.timer_id) or 0)
+        local slot = timer_slots[timer_id]
+        if slot and slot.repeat_flag ~= true then
+            timer_slots[timer_id] = nil
+            refresh_timer_state()
+        end
+        call_callback("on_timer", current_millis, timer_id)
     elseif name == "wake" then
         if not call_callback("on_wake") then
             draw_and_present()

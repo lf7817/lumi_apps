@@ -8,6 +8,8 @@ on:
       - "web/**"
       - "apps/**"
       - "tools/simulator_runtime.lua"
+      - "tools/pack_dap.py"
+      - "tests/test_pack_dap.py"
       - ".github/workflows/web-pages.yml"
   workflow_dispatch:
 
@@ -29,6 +31,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Test DAP v1 packer
+        working-directory: .
+        run: python3 -m unittest tests.test_pack_dap
 
       - name: Set up Node
         uses: actions/setup-node@v5

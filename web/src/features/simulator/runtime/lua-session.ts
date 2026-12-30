@@ -13,6 +13,7 @@ export interface LuaApp {
   main: string;
   version?: string;
   capabilities?: string[];
+  files?: Record<string, string>;
 }
 
 export interface LuaNetworkBridge {
@@ -89,7 +90,10 @@ function applyStateSnapshot(
         panel_width: Number(item.panel_width) || state.panel_width,
         panel_height: Number(item.panel_height) || state.panel_height,
         bar:
-          item.bar === "none" || item.bar === "right" || item.bar === "bottom"
+          item.bar === "none" ||
+          item.bar === "left" ||
+          item.bar === "right" ||
+          item.bar === "bottom"
             ? item.bar
             : state.bar,
         bar_size: Math.max(0, Number(item.bar_size) || 0),
@@ -99,7 +103,12 @@ function applyStateSnapshot(
       state.height = Number(item.height) || state.height;
       state.panel_width = Number(item.panel_width) || state.panel_width;
       state.panel_height = Number(item.panel_height) || state.panel_height;
-      if (item.bar === "none" || item.bar === "right" || item.bar === "bottom") {
+      if (
+        item.bar === "none" ||
+        item.bar === "left" ||
+        item.bar === "right" ||
+        item.bar === "bottom"
+      ) {
         state.bar = item.bar;
       }
       if (typeof item.orientation === "string") {
@@ -154,6 +163,39 @@ export class LuaSession {
     );
     engine.global.set("__lumi_host_write", (path: unknown, data: unknown) =>
       options.files.write(String(path), String(data)),
+    );
+    engine.global.set("__lumi_host_read_bytes", (path: unknown) => {
+      const data = options.files.readBytes(String(path));
+      if (!data) {
+        return "-";
+      }
+      let encoded = "";
+      for (const byte of data) {
+        encoded += byte.toString(16).padStart(2, "0");
+      }
+      return encoded;
+    });
+    engine.global.set(
+      "__lumi_host_write_bytes",
+      (path: unknown, encoded: unknown) => {
+        if (typeof encoded !== "string") {
+          return false;
+        }
+        if (encoded.length % 2 !== 0 || /[^0-9a-f]/i.test(encoded)) {
+          return false;
+        }
+        const bytes = new Uint8Array(encoded.length / 2);
+        for (let index = 0; index < bytes.length; index += 1) {
+          bytes[index] = Number.parseInt(
+            encoded.slice(index * 2, index * 2 + 2),
+            16,
+          );
+        }
+        return options.files.writeBytes(
+          String(path),
+          bytes,
+        );
+      },
     );
     engine.global.set("__lumi_host_remove", (path: unknown) =>
       options.files.remove(String(path)),

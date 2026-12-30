@@ -12,10 +12,9 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "apps" / "magic-tower-classic"
 SOURCE_FILE = ROOT / "tools" / "magic-tower-classic" / "main.source.lua"
-BUILT_FILE = APP_DIR / "payload" / "main.lua"
-ICON_FILE = APP_DIR / "payload" / "icons" / "read_0.png"
+BUILT_FILE = APP_DIR / "src" / "main.lua"
+ICON_FILE = APP_DIR / "src" / "icons" / "read_0.png"
 MANIFEST_FILE = APP_DIR / "manifest.json"
-I18N_FILE = APP_DIR / "payload" / "i18n.json"
 RUNTIME_CHECK = ROOT / "tools" / "check_classic_magic_tower_runtime.lua"
 
 EXPECTED_MAP_SHA256 = (
@@ -164,7 +163,7 @@ def check_manifest():
         device.get("series") == "read"
         and device.get("model") == "read_0"
         and device.get("edition") == 1
-        and device.get("icon") == "payload/icons/read_0.png"
+        and device.get("icon") == "src/icons/read_0.png"
         for device in devices
         if isinstance(device, dict)
     )
@@ -176,16 +175,15 @@ def check_manifest():
         and 0 < len(capability.encode("utf-8")) <= 31
         for capability in capabilities
     )
-    i18n_raw = I18N_FILE.read_bytes()
-    assert len(i18n_raw) <= 1024, "i18n.json 超过 1024 字节"
-    i18n = json.loads(i18n_raw.decode("utf-8"))
+    i18n = manifest.get("name")
     locales = ("zh-Hans-CN", "zh-Hant-TW", "en-US")
-    assert set(i18n) == set(locales)
+    assert isinstance(i18n, dict) and set(i18n) == set(locales)
     assert all(
         isinstance(i18n[locale], str)
-        and 0 < len(i18n[locale].encode("utf-8")) <= 63
+        and 0 < len(i18n[locale].encode("utf-8")) <= 48
         for locale in locales
     )
+    assert len(json.dumps(i18n, ensure_ascii=False, separators=(",", ":")).encode()) <= 256
     assert ICON_FILE.exists() and ICON_FILE.stat().st_size > 0
 
 

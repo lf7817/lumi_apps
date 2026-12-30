@@ -137,7 +137,10 @@ function normalizedState(raw: unknown, fallback: SimUiState): SimUiState {
     Number(next.panel_height) || fallback.panel_height,
   )
   next.bar =
-    next.bar === 'right' || next.bar === 'bottom' || next.bar === 'none'
+    next.bar === 'right' ||
+    next.bar === 'left' ||
+    next.bar === 'bottom' ||
+    next.bar === 'none'
       ? next.bar
       : fallback.bar
   next.bar_size = Math.max(0, Number(next.bar_size) || 0)
@@ -667,6 +670,7 @@ export class SimulatorController {
       main: pkg.main,
       version: pkg.version,
       capabilities: pkg.capabilities,
+      files: pkg.files,
     })
     const app: BundledApp = {
       id: pkg.appId,

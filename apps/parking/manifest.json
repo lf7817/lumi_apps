@@ -2,16 +2,23 @@
   "formatVersion": 1,
   "appId": "lf7817.parking",
   "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "停车码",
+    "zh-Hant-TW": "停車碼",
+    "en-US": "Parking Code"
+  },
   "device": [
     {
       "series": "read",
       "model": "read_0",
       "edition": 1,
-      "icon": "payload/icons/read_0.png"
+      "icon": "src/icons/read_0.png"
     }
   ],
   "capabilities": [
     "STORAGE.FILES",
+    "AUDIO.BUZZER",
+    "LOCKSCREEN.CUSTOM",
     "POWER.KEEP_AWAKE"
   ]
 }

@@ -87,11 +87,10 @@
 
 **Files:**
 - Modify: `README.md`
-- Modify: `docs/lumi-lua-apps.md`
 - Verify with: mock `gfx/sys/fs/json` harness and simulator runtime
 
 - [ ] Extend the mock harness for conveyor rules, series switching, v3 save, migration, corrupt data, and all 12 factory solutions.
 - [ ] Run four-viewport and zh/en bounds checks for series, select, and game screens.
 - [ ] Run actual simulator runtime through all 12 warehouse and all 12 factory levels and inspect saved data.
-- [ ] Update README and Lua app guide with factory series, conveyor rules, series switching, v3 save, and controls.
+- [ ] Update README with factory series, conveyor rules, series switching, v3 save, and controls.
 - [ ] Run `texluac -p`, manifest/icon checks, truncation scan, and `git diff --check`.

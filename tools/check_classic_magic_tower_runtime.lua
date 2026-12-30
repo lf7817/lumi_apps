@@ -205,7 +205,7 @@ json = {
     end,
 }
 
-local app = assert(loadfile("apps/magic-tower-classic/payload/main.lua"))()
+local app = assert(loadfile("apps/magic-tower-classic/src/main.lua"))()
 
 local function no_gameplay_timer()
     local owner = app.debug_audio().timer

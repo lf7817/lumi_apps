@@ -125,7 +125,7 @@ def main():
         circle(canvas, wheel_x, 216, 21, INK)
         circle(canvas, wheel_x, 216, 9, PAPER)
 
-    output = Path("apps/parking/payload/icons/read_0.png")
+    output = Path("apps/parking/src/icons/read_0.png")
     output.parent.mkdir(parents=True, exist_ok=True)
     write_png(output, downsample(canvas))
 

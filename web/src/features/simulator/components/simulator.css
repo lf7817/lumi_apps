@@ -880,6 +880,17 @@
   width: var(--bar-px);
 }
 
+.lumi-simulator .system-bar.left {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  align-items: flex-start;
+  justify-content: center;
+  flex-direction: column;
+  gap: calc(95px * var(--scale));
+  width: var(--bar-px);
+}
+
 .lumi-simulator .softkey {
   display: flex;
   flex: 0 0 auto;
@@ -922,6 +933,19 @@
   writing-mode: vertical-rl;
 }
 
+.lumi-simulator .system-bar.left .softkey {
+  display: block;
+  width: calc(34px * var(--scale));
+  height: calc(120px * var(--scale));
+  padding: 0 calc(8px * var(--scale)) 0 0;
+  border-left: 0;
+  border-radius: 0 calc(16px * var(--scale)) calc(16px * var(--scale))
+    0;
+  text-align: center;
+  letter-spacing: calc(2px * var(--scale));
+  text-orientation: upright;
+  writing-mode: vertical-rl;
+}
 .lumi-simulator .softkey:hover {
   background: rgb(28 28 25 / 0.075);
 }

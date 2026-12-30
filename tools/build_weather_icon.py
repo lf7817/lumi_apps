@@ -132,7 +132,7 @@ def main():
     line(canvas, 158, 213, 148, 231, 8, INK)
     line(canvas, 200, 213, 190, 231, 8, INK)
 
-    output = Path("apps/weather/payload/icons/read_0.png")
+    output = Path("apps/weather/src/icons/read_0.png")
     output.parent.mkdir(parents=True, exist_ok=True)
     write_png(output, downsample(canvas))
 

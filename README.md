@@ -2,7 +2,7 @@
 
 面向小纸 Pico（Lumi）墨水屏设备的第三方 Lua 应用集合。
 
-`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理固件分析结果、开发指引、辅助工具和配套静态网页。当前应用集合包含 **2048**、**推箱子**、**魔塔·经典**、**天气简报** 和 **停车码**，后续新增应用会继续放在 `apps/` 下。项目适配固件 1.0.4 及以上版本（已在 1.0.4 / 1.0.5 验证），应用以 `.dap` 包安装。
+`lumi_apps` 用来集中维护可在 Lumi 上运行的 Lua 应用，同时整理开发指引、辅助工具和配套静态网页。当前应用集合包含 **2048**、**推箱子**、**魔塔·经典**、**天气简报** 和 **停车码**，后续新增应用会继续放在 `apps/` 下。应用源码和打包流程遵循官方 Lumi DAP v1 SDK，以 `.dap` 包安装。
 
 配套站点使用 Bun、Vite、React、TypeScript、TanStack Router 和 Tailwind CSS，以纯客户端 SPA 发布在 GitHub Pages。`/` 暂时重定向到 `/simulator/`，`/parking/` 是停车码扫码后的联系页；页面共享路由和构建发布流程，但各自拥有独立布局，不使用公共页头或外层页面模板。
 
@@ -10,7 +10,7 @@
 
 > **免责声明**
 >
-> 本项目是非官方社区项目，仅用于学习、研究、互操作和开发交流，与 Lumi / 小纸 Pico 的设备厂商及固件权利人不存在隶属、授权、合作或认可关系。仓库中的接口说明、分析结论和示例来自个人对自备固件的分析、互操作研究及实机测试，不代表官方文档，也不保证完整、准确或持续有效。
+> 本项目是非官方社区项目，仅用于学习、研究、互操作和开发交流，与 Lumi / 小纸 Pico 的设备厂商及固件权利人不存在隶属、授权、合作或认可关系。DAP 打包和 Lua API 以官方 Lumi Read Pico DAP v1 开发手册为目标，并由本仓库的构建脚本、模拟器和真机测试补充项目约定；本仓库不是官方 SDK 的发布渠道。
 >
 > 本仓库不包含官方固件镜像、从固件解密得到的完整内置应用源码或其他受版权保护的原始固件资源。相关名称、商标、固件及内置应用的权利归其各自权利人所有，本项目不对其主张任何权利。
 >
@@ -28,16 +28,16 @@
 | [`parking`](apps/parking/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.parking.dap) | 停车码：二维码指向配套拨号网页，常亮值守、一键设为锁屏壁纸 |
 | [`weather`](apps/weather/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.weather.dap) | Open-Meteo 经纬度天气（默认北京）：当前实况、24 小时逐时、7 日预报与整点值守模式 |
 
-每个 `apps/<目录名>/` 目录都是开发源目录；新增应用时沿用相同结构即可。安装前用 `tools/build_dap.py` 生成 `.dap`，再直接放到 `/sdcard/apps/`。
+每个 `apps/<目录名>/` 目录都是官方 SDK 源布局；新增应用时沿用 `manifest.json + src/` 结构即可。安装前直接用官方 `tools/pack_dap.py` 生成 `.dap`，再放到 `/sdcard/apps/`。
 
 按仓库规则，应用包标识（manifest 中的 `appId`）必须包含命名空间，与官方 `mindreset.*` 命名方式保持一致。仓库自有应用默认使用 `lf7817.<应用名>`（例如 `lf7817.2048`）；外部 PR 提交的新应用保留其 `manifest.json` 中已有的合法命名空间和 `appId`，不要改写为 `lf7817.*`。源码目录名仍使用简洁的应用名。
 
 五款应用使用统一的系统软键语义：物理左侧按键为返回 / 关闭 / 取消，根页面（无上一级时）为退出应用；物理右侧按键为开始 / 继续 / 确认 / 刷新等主要操作，不承担退出；横屏时自动交换 `0` / `2` 的物理位置。
 
-静态站点会生成 `downloads/<appId>.dap`；本地可从源码重新构建：
+静态站点会生成 `downloads/<appId>.dap`；本地需要单独打包某个应用时直接运行官方打包器：
 
 ```bash
-python3 tools/build_dap.py --all apps -o dist
+python3 tools/pack_dap.py apps/2048 -o dist
 ```
 
 生成的 `dist/<appId>.dap` 直接复制到 TF 卡 `/sdcard/apps/`，不要解压；外部包首次启动前需在「设置 → 未知来源应用」中开启。
@@ -57,42 +57,40 @@ lumi_apps/
   apps/
     2048/                 # 数字合成游戏
       manifest.json
-      payload/
+      src/
         main.lua
-        i18n.json
         icons/read_0.png
     boxoban/              # 推箱子（Boxoban 数据 360 关）
       manifest.json
-      payload/
+      src/
         main.lua
-        i18n.json
         icons/read_0.png
         boxoban-LICENSE.txt
         boxoban-NOTICE.txt
     magic-tower-classic/  # 胖老鼠魔塔 V1.12 经典复刻
       manifest.json
-      payload/
+      src/
         main.lua
-        i18n.json
         icons/read_0.png
     parking/              # 停车码与配套拨号网页
       manifest.json
-      payload/
+      src/
         main.lua
-        i18n.json
         icons/read_0.png
     weather/              # Open-Meteo 天气简报
       manifest.json
-      payload/
+      src/
         main.lua
-        i18n.json
         icons/read_0.png
   docs/
+    dap_developer_guide.md # 官方 Lumi Read Pico DAP v1 开发手册（原样收录）
     design/
       README.md           # 预览图与导出约定
       2048/               # 2048 界面预览图
       boxoban/            # 推箱子“货运档案”界面设计画板
-    lumi-lua-apps.md      # Lumi 1.0.4+ Lua 应用开发指引
+  types/
+    lumi_sdk.lua          # 官方 LuaLS API 类型声明
+  .luarc.json             # Lua 5.4 与 SDK types 的编辑器配置
   tools/
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
@@ -100,30 +98,32 @@ lumi_apps/
     check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
     check_parking_runtime.lua            # 停车码四视口、锁屏捕获与写入失败回归
     check_weather_runtime.lua            # 天气 App 四视口、联网、存档与值守回归
-    build_classic_magic_tower.py         # 生成压缩后的经典魔塔 payload/main.lua
+    build_classic_magic_tower.py         # 生成压缩后的经典魔塔 src/main.lua
     build_parking_icon.py                # 生成停车码 App 的 256×256 图标
     build_weather_icon.py                # 生成天气 App 的 256×256 图标
     magic-tower-classic/                 # 经典魔塔可读源文件（main.source.lua）
     lua_minify.py         # Lua 压缩与局部变量短名化的公共实现
-    build_dap.py          # 生成 Lumi 1.0.4+ DAP 应用包
+    pack_dap.py           # 官方 SDK v1 布局的 DAP 打包器
 ```
 
 | 路径 | 内容 |
 | --- | --- |
-| [`apps/`](apps/) | 应用集合；每个子目录是一个 Lua 应用，目录名即应用 ID |
+| [`apps/`](apps/) | 应用集合；每个子目录是一个 SDK 源应用，包标识以 `manifest.json` 的 `appId` 为准 |
 | [`web/`](web/) | 统一 React SPA：根路由重定向、Lua 模拟器、停车联系页，以及 DAP 下载和 GitHub Pages 构建 |
-| [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md) | 开发指引：1.0.4+ DAP、接口、生命周期、布局、手势、刷新、声音、Wi-Fi 联网等 |
+| [`docs/dap_developer_guide.md`](docs/dap_developer_guide.md) | 官方 Lumi Read Pico DAP v1 开发手册，原样收录，不加入仓库补充内容 |
+| [`types/lumi_sdk.lua`](types/lumi_sdk.lua) | 官方 SDK 的 LuaLS 类型声明与中文 API 注释 |
+| [`.luarc.json`](.luarc.json) | 配置 Lua 5.4、`types/` 工作区库和 13 个应用回调全局名 |
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
-| [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/payload/main.lua` |
+| [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/src/main.lua` |
 | [`tools/check_parking.py`](tools/check_parking.py) | 校验停车码 manifest、i18n、图标、二维码独立解码、保存回环、静态页面和 DAP 内容 |
 | [`tools/check_parking_runtime.lua`](tools/check_parking_runtime.lua) | 停车码的四视口整数布局、常亮、锁屏捕获、软键映射和写入失败重试回归 |
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与值守调度回归 |
-| [`tools/build_dap.py`](tools/build_dap.py) | 从 `apps/<目录名>/` 生成 1.0.4+ 使用的 `.dap` ZIP 包 |
+| [`tools/pack_dap.py`](tools/pack_dap.py) | 按官方 SDK v1 的 `manifest.json + src/` 布局生成运行时 `.dap` |
 
 ## 应用说明：2048
 
-<img src="apps/2048/payload/icons/read_0.png" width="144" alt="2048 应用图标">
+<img src="apps/2048/src/icons/read_0.png" width="144" alt="2048 应用图标">
 
 界面预览：[2048 首页、游戏页、设置页与竖屏布局](docs/design/2048/README.md)。
 
@@ -150,7 +150,7 @@ lumi_apps/
 2. 生成 DAP（适配 1.0.4+）：
 
 ```bash
-python3 tools/build_dap.py apps/2048 -o dist/lf7817.2048.dap
+python3 tools/pack_dap.py apps/2048 -o dist
 ```
 
 3. 把 `dist/lf7817.2048.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
@@ -182,7 +182,7 @@ python3 tools/build_dap.py apps/2048 -o dist/lf7817.2048.dap
 
 ## 应用说明：推箱子
 
-<img src="apps/boxoban/payload/icons/read_0.png" width="144" alt="推箱子应用图标">
+<img src="apps/boxoban/src/icons/read_0.png" width="144" alt="推箱子应用图标">
 
 `apps/boxoban/` 是基于 Google DeepMind Boxoban 关卡数据设计的推箱子应用。应用内与启动器显示名称为「推箱子 / Sokoban」，应用 ID、DAP 文件名与存档目录仍为 `boxoban`，以保持已有存档与下载链接不变。
 
@@ -204,7 +204,7 @@ python3 tools/build_dap.py apps/2048 -o dist/lf7817.2048.dap
 - `save.json` 使用版本 2：完成记录压缩为按关整数数组，未完成残局与剩余撤销次数单独存入 `states`；兼容读取版本 1 旧存档并自动迁移。损坏残局会回退为新局但保留有效最佳记录，损坏或未知版本存档回退默认进度
 - 自动保存采用低写入节流：普通移动与撤销累计 20 次改动或距首次未保存超过 30 秒后落盘；过关、选关、重开和关闭帮助立即写入，退出前只补写尚未落盘的状态；`fs.write` 返回 `false`、`nil + 错误` 或抛错时保留待保存标记并在下次操作或退出重试
 - 过关调用 `sys.beep(1800, 120)` 播放短提示音；撤销、切关、重开和退出时停止；普通移动不发声，最终是否出声仍受固件全局静音控制
-- 随包附 `payload/boxoban-LICENSE.txt`（Apache-2.0 全文）与 `payload/boxoban-NOTICE.txt`（数据来源、引用与修改说明），帮助页也显示来源署名
+- 随包附 `src/boxoban-LICENSE.txt`（Apache-2.0 全文）与 `src/boxoban-NOTICE.txt`（数据来源、引用与修改说明），打包后位于 `payload/`，帮助页也显示来源署名
 
 ### 数据来源与许可
 
@@ -217,7 +217,7 @@ python3 tools/build_dap.py apps/2048 -o dist/lf7817.2048.dap
 2. 生成 DAP（适配 1.0.4+）：
 
 ```bash
-python3 tools/build_dap.py apps/boxoban -o dist/lf7817.boxoban.dap
+python3 tools/pack_dap.py apps/boxoban -o dist
 ```
 
 3. 把 `dist/lf7817.boxoban.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
@@ -247,7 +247,7 @@ python3 tools/build_dap.py apps/boxoban -o dist/lf7817.boxoban.dap
 
 ## 应用说明：魔塔·经典
 
-<img src="apps/magic-tower-classic/payload/icons/read_0.png" width="144" alt="魔塔·经典应用图标">
+<img src="apps/magic-tower-classic/src/icons/read_0.png" width="144" alt="魔塔·经典应用图标">
 
 `apps/magic-tower-classic/` 专门复刻胖老鼠《魔塔》V1.12 的关卡、数值、剧情和隐藏篇章。
 
@@ -273,7 +273,7 @@ python3 tools/build_dap.py apps/boxoban -o dist/lf7817.boxoban.dap
 - 纯 `gfx` 基础图元重绘单色像素角色、怪物、道具、门和 3×3 血影/魔龙首领；不引入全局缩放，全部使用真机像素并直接适配 `684×1182 / 1182×684 / 684×1216 / 1216×684` 四种视口
 - 普通移动只重画旧/新角色格和本步变化格，并用一次小块 `"fast"` 刷新；自动寻路点击后立即启动，每拍最多前进 2 格、只做一次局部 `"fast"` 刷新，再以约 900ms 重新调度，不整屏重绘；开始行走时在常驻提示区显示即时的“自动寻路中，请稍候…”（`"fast"` 刷新动态提示内容区），寻路期间点击另一块可达空地或楼梯会取消旧路径并立即重新寻路，滑动单步会被忽略并把提示改为“自动寻路中，请稍后再试。”一次，结束或取消后恢复原消息。HUD 按变化项分块刷新：属性变化只刷顶部统计卡区域（高 114px）、钥匙变化只刷钥匙条（高 42px）、整秒只刷用时小块；常驻提示只刷实际文字内容区（高度按当前标题/正文行数动态收缩，钥匙提示通常约 95px；图鉴/楼层按钮解锁时另刷按钮小区域）。从多行怪物属性切到短的墙/地面提示时，按旧/新内容的较大高度刷新，确保清掉下方残留而不整屏重绘。连续滑动不再受动作输入锁阻塞，每次按事件时间逐次结算，仅对 120ms 内同一手势的触摸回退/系统回调做混合路径去重；撞墙时文案不变则不重复刷新提示区。横屏左侧提示区原本重复的“最近消息”卡片已移除，只保留顶部常驻提示。只要这趟寻路还没结束，再次点击同一目标会取消行走并直接闪现，只刷旧/新两个格子并保留当前选择信息，不再额外刷新整个提示区。物品“获得”弹窗收窄为横屏 540px / 竖屏减 90px；战斗进行中横屏面板收窄到 860px，胜利、战利品、战败弹窗收窄为横屏 620×400 / 竖屏高 430，战斗结果卡收窄为 620px；战斗状态切到胜利/战败时只做一次旧战斗区清理，之后战利品切换和关闭都只刷小弹窗区域。所有弹窗关闭仍只恢复旧弹窗矩形，再按最小变化块补刷底层格子、HUD 与提示区；已被旧弹窗刷新区域完全覆盖的底层小块不再重复 flush，不触发整屏刷新；战斗非终局进度步进单独使用限定矩形的 `"fast"`，避免 `"page"` 长时间阻塞导致真机“跳过战斗”触摸失效。应用按“清残影间隔”设置累计有效快速操作后主动调用 `"full"`（默认 30 步，可选 30 / 60 / 90 / 120 步，普通移动与战斗步进共用），不是固件行为；换层、标题页、设置页与结局仍使用整屏 `"page"`
 - 寻路输入规则：单击目标后立即开始自动寻路，不再设置双击确认等待；只要这趟寻路还没结束，再次点击同一目标都会取消行走并直接闪现。寻路中点击另一块可达空地或楼梯会取消旧路径并立即重新寻路；寻路期间所有滑动单步（触摸回退与系统手势回调）都被忽略，已开始于寻路中的触摸序列会持续忽略到抬起。寻路结束后不设置额外输入锁，下一次新操作立即生效。每拍先停表，刷新后约 900ms 重新调度，给墨水屏刷新和输入回调留出窗口。
-- 源代码在 `tools/magic-tower-classic/main.source.lua`，由 `python3 tools/build_classic_magic_tower.py` 生成约 142 KB 的 `apps/magic-tower-classic/payload/main.lua`，适配固件 384 KiB Lua 堆限制
+- 源代码在 `tools/magic-tower-classic/main.source.lua`，由 `python3 tools/build_classic_magic_tower.py` 生成约 142 KB 的 `apps/magic-tower-classic/src/main.lua`，适配固件 384 KiB Lua 堆限制
 - 原版地图数据、怪物数值与剧情文本按 V1.12 校验；图形为单色像素重绘，背景音乐为原创 8-bit 编曲，不复用原 Flash 位图或音频资源
 
 ### 安装
@@ -281,7 +281,7 @@ python3 tools/build_dap.py apps/boxoban -o dist/lf7817.boxoban.dap
 1. 生成 DAP（适配 1.0.4+）：
 
 ```bash
-python3 tools/build_dap.py apps/magic-tower-classic -o dist/lf7817.magic-tower-classic.dap
+python3 tools/pack_dap.py apps/magic-tower-classic -o dist
 ```
 
 2. 把 `dist/lf7817.magic-tower-classic.dap` 直接复制到 TF 卡根目录的 `apps/` 下：
@@ -320,7 +320,7 @@ python3 tools/build_dap.py apps/magic-tower-classic -o dist/lf7817.magic-tower-c
 
 ## 应用说明：天气简报
 
-<img src="apps/weather/payload/icons/read_0.png" width="144" alt="天气简报应用图标">
+<img src="apps/weather/src/icons/read_0.png" width="144" alt="天气简报应用图标">
 
 `apps/weather/` 是使用 Open-Meteo 的天气应用。未保存自定义地点时默认使用北京市中心坐标 `39.9042°N, 116.4074°E`；首次启动和“设置地点”页按“IP 自动定位 → 手动搜索城市 → 输入经纬度”的顺序选择地点：IP 定位依次尝试 ip-api.com（HTTP）、ip.sb（HTTPS）与 FreeIPAPI（HTTPS），返回城市与经纬度，全部失败才回退北京。城市名搜索使用 Open-Meteo Geocoding；只有前两者不可用时才需要展开备用的 WGS84 经纬度输入。使用坐标时额外查询一次 OpenStreetMap Nominatim 补城市名，结果缓存为“城市 · 经纬度”。
 
@@ -351,7 +351,7 @@ python3 tools/build_dap.py apps/magic-tower-classic -o dist/lf7817.magic-tower-c
 ### 安装
 
 ```bash
-python3 tools/build_dap.py apps/weather -o dist/lf7817.weather.dap
+python3 tools/pack_dap.py apps/weather -o dist
 ```
 
 把 `dist/lf7817.weather.dap` 复制到 `/sdcard/apps/lf7817.weather.dap`，在「设置 → 未知来源应用」中开启后打开「天气简报」。应用数据写入：
@@ -369,7 +369,7 @@ python3 tools/build_dap.py apps/weather -o dist/lf7817.weather.dap
 
 ## 应用说明：停车码
 
-<img src="apps/parking/payload/icons/read_0.png" width="144" alt="停车码应用图标">
+<img src="apps/parking/src/icons/read_0.png" width="144" alt="停车码应用图标">
 
 `apps/parking/` 生成放在车窗上的停车联系牌。二维码里保存的**不是** `tel:` 链接，而是本项目的 GitHub Pages 网页地址，例如：
 
@@ -402,7 +402,7 @@ https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMz
 ### 安装
 
 ```bash
-python3 tools/build_dap.py apps/parking -o dist/lf7817.parking.dap
+python3 tools/pack_dap.py apps/parking -o dist
 ```
 
 把 `dist/lf7817.parking.dap` 复制到 `/sdcard/apps/lf7817.parking.dap`，在「设置 → 未知来源应用」中开启后打开「停车码」。应用数据写入：
@@ -416,7 +416,7 @@ python3 tools/build_dap.py apps/parking -o dist/lf7817.parking.dap
 - 首次打开先填写电话；“车牌号”进入省份选择页，点省份后输入 `A12345` 或 `AD12345`，也可清除车牌；“称呼”进入中文选择页，先选先生 / 女士，再点姓氏生成“张先生”，或输入拼音姓氏 / 英文 / 数字；点“生成停车牌”或按物理右键进入停车牌
 - 停车牌待机时没有常驻按钮：轻触屏幕或按物理右键显示控制层，再选择退出、修改信息、设为壁纸或清除残影；15 秒不操作自动隐藏。设置为壁纸成功后提示“已设为锁屏壁纸”
 - 首次生成或重新打开已保存的停车牌时，控制层会先展示 5 秒，让操作入口容易被发现；之后保持纯净待机
-- 页面地址默认写死为 `https://lf7817.github.io/lumi_apps/parking/`；如果 fork 后部署到自己的站点，需要同步修改 `apps/parking/payload/main.lua` 中的 `PAGE_BASE`
+- 页面地址默认写死为 `https://lf7817.github.io/lumi_apps/parking/`；如果 fork 后部署到自己的站点，需要同步修改 `apps/parking/src/main.lua` 中的 `PAGE_BASE`
 
 ## 开发 Lumi Lua 应用
 
@@ -425,30 +425,31 @@ python3 tools/build_dap.py apps/parking -o dist/lf7817.parking.dap
 ```text
 apps/
   myapp/
-    manifest.json   # DAP schema
-    payload/
+    manifest.json   # formatVersion / appId / version / name / device / capabilities
+    src/
       main.lua
-      i18n.json     # 三种语言的显示名
       icons/read_0.png
 ```
+
+源 manifest 的 `name` 同时提供 `zh-Hans-CN`、`zh-Hant-TW` 和 `en-US`；打包器会生成运行时 `payload/i18n.json`、`payload/main.lua` 和 `payload/icons/read_0.png`。
 
 入口文件在顶层定义 `on_init()`、`on_draw()`、`on_touch()` 等回调。安装前执行：
 
 ```bash
-python3 tools/build_dap.py apps/myapp -o dist/myapp.dap
+python3 tools/pack_dap.py apps/myapp -o dist
 ```
 
-然后把 `.dap` 直接复制到 `/sdcard/apps/`，并在「设置 → 未知来源应用」中开启外部应用。完整开发指引见 [`docs/lumi-lua-apps.md`](docs/lumi-lua-apps.md)，内容涵盖：
+然后把 `.dap` 直接复制到 `/sdcard/apps/`，并在「设置 → 未知来源应用」中开启外部应用。DAP 规范、生命周期、14 个原生模块、墨水屏刷新和布局约定以原样收录的官方手册 [`docs/dap_developer_guide.md`](docs/dap_developer_guide.md) 为准，内容包括：
 
-- 1.0.4+ DAP 扫描规则、manifest/i18n、签名状态、数据目录与图标规格
+- 官方 SDK v1 的 `manifest + src/` 源布局、运行时 DAP 布局、签名状态、数据目录与图标规格
 - 生命周期回调和软键
 - 684×1216 / 1216×684 真机像素布局规范、逻辑坐标系、旋转、34px 系统软键栏与视口扣减规则
 - 点击、`drag_mode`、系统手势方向与去重
 - 绘图 API 和电子墨水局部刷新策略
 - 声音接口及固件全局静音限制
 - 文件存储、Wi-Fi 联网与异步网络请求、常用模块、`quotes` 新增接口、应用骨架与排错清单
-- 固件 8 个内置 DAP 应用的实现参考
-- DAP 包布局与固件接口附录
+- 打包、侧载、签名和发布前检查
+- 网络、书库、阅读进度、锁屏、闹钟、输入框与 ZIP 等 SDK 模块
 
 ### 界面布局规范
 
@@ -478,9 +479,11 @@ bun run dev
 - 应用面板的“下载应用”按钮指向构建生成的静态 `downloads/<appId>.dap`，GitHub Pages 无需服务端即可直接下载
 - `/parking` 是同一 React SPA 的懒加载路由；参数解析由纯 TypeScript codec 完成，页面用原生 `<a href="tel:…">` 打开系统拨号器
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
-- 内置应用与本地开发预览直接读取 `apps/<id>/payload/main.lua`；下载用的 `.dap` 由同一份源目录打包生成
+- 内置应用与本地开发预览读取官方 SDK 源布局 `apps/<id>/manifest.json + src/`；下载用的 `.dap` 由同一份源目录按官方打包规则生成
+- Web 构建和 `tools/pack_dap.py` 共用同一套源到运行时转换；当前五个应用的站内下载包与 Python 打包器输出逐字节一致
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
-- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图、局部刷新、声音、`ui.input`、1.0.4+ `sys.app_info` 字段、`quotes` 空实现、`lock.capture` 模拟成功（不写真实锁屏缓存）和应用退出
+- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图与文本换行、局部刷新、声音、`ui.input`、`sys.app_info`、`sys.caps`、多定时器、`require`、`fs.read_asset` / 流式文件接口、`zip.pack`、声明式锁屏状态和应用退出
+- 浏览器虚拟文件系统新增二进制字节通道，`zip.pack` 等二进制输出会按字节保存到 IndexedDB；书库、原生阅读器、系统闹钟和真实锁屏缓存仍只提供可验证的模拟状态，不伪造真机硬件效果
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 和 `on_wifi` 同步连接状态；可随时切到离线（请求立即返回 `nil, "no_wifi"`）。浏览器请求受目标站点 CORS 限制，独立 `tools/simulator_runtime.lua` 仍为离线模拟；没有本地文件监听和自动重载
 
@@ -506,10 +509,10 @@ bun run preview
 
 ## 已知限制
 
-- 固件没有公开正式的第三方 Lua SDK；本项目的接口资料来自对 1.0.4 / 1.0.5 固件的静态逆向和实机测试，两者 Lua 与 DAP 接口保持一致。
+- 应用源码与 DAP 打包采用公开的官方 Lumi Read Pico DAP v1 SDK 规范；仓库文档保留 1.0.4+ 真机兼容说明和项目布局约定，新增系统能力仍应按目标固件逐项验证。
 - 固件只扫描 `/sdcard/apps/*.dap`；未签名外部包需开启「未知来源应用」，应用数据位于 `/sdcard/apps/data/<appId>/`。
 - `quotes` 模块提供书摘访问；`sys.app_info()` 返回 `id`、`name`、`version`、`from_sd`、`signed`、`capabilities`。
-- 固件 Lua 堆上限为 384 KiB，本地与浏览器模拟器不会复现该上限；`main.lua` 源码与编译块过大时，真机会提示“无法启动应用”。经典魔塔主文件须由 `python3 tools/build_classic_magic_tower.py` 从 `tools/magic-tower-classic/main.source.lua` 生成（约 142 KB）；完整排查案例见 `docs/lumi-lua-apps.md` 的排错清单。
+- 固件 Lua 堆上限为 384 KiB，本地与浏览器模拟器不会复现该上限；`main.lua` 源码与编译块过大时，真机会提示“无法启动应用”。经典魔塔主文件须由 `python3 tools/build_classic_magic_tower.py` 从 `tools/magic-tower-classic/main.source.lua` 生成（约 142 KB）。
 - 系统全局静音、音量等设置没有暴露给 Lua，应用只能控制自己主动调用的声音接口。
 - Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。
 - 本地与浏览器模拟器已对齐 684×1216 / 1216×684 屏幕与逻辑坐标系、34px 系统栏对应用视口的扣减、灰阶色值和字宽/字高规则；浏览器模拟器联网经 `fetch` 实现，受 CORS、混合内容和浏览器网络策略限制，中文字体、图标细节、刷新耗时、残影及真机 Wi‑Fi 行为仍有差异，发布前仍需实机验证。
@@ -521,7 +524,7 @@ bun run preview
 
 ## 许可证
 
-本项目源码与文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（SPDX：`LicenseRef-MITNC-1.0`）：在 MIT 条款基础上排除 Anthropic, PBC 及其关联方使用，属于 source-available，不属于 OSI 认可的开源许可证。第三方数据、素材与随附组件仍遵循各自许可证，例如推箱子关卡数据及说明见 `apps/boxoban/payload/boxoban-LICENSE.txt` 与 `apps/boxoban/payload/boxoban-NOTICE.txt`。
+本项目源码与文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（SPDX：`LicenseRef-MITNC-1.0`）：在 MIT 条款基础上排除 Anthropic, PBC 及其关联方使用，属于 source-available，不属于 OSI 认可的开源许可证。第三方数据、素材与随附组件仍遵循各自许可证，例如推箱子关卡数据及说明见 `apps/boxoban/src/boxoban-LICENSE.txt` 与 `apps/boxoban/src/boxoban-NOTICE.txt`。
 
 ## 说明
 

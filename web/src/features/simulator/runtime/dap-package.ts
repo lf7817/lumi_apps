@@ -3,6 +3,7 @@ import {
   DAP_ENTRY_NAME,
   DAP_ICON_NAME,
   DAP_I18N_NAME,
+  DAP_MAX_I18N_BYTES,
   DAP_LOCALES,
   DAP_MANIFEST_NAME,
   DAP_MAX_APP_ID_BYTES,
@@ -22,6 +23,7 @@ export interface ParsedDapPackage {
   version: string;
   capabilities: string[];
   main: string;
+  files: Record<string, string>;
   iconDataUrl: string | null;
   fileName: string;
 }
@@ -158,8 +160,8 @@ export async function parseDapPackage(
   if (!i18nBytes) {
     throw new Error(`DAP 缺少 ${DAP_I18N_NAME}`);
   }
-  if (i18nBytes.length > DAP_MAX_METADATA_BYTES) {
-    throw new Error(`${DAP_I18N_NAME} 超过 ${DAP_MAX_METADATA_BYTES} 字节`);
+  if (i18nBytes.length > DAP_MAX_I18N_BYTES) {
+    throw new Error(`${DAP_I18N_NAME} 超过 ${DAP_MAX_I18N_BYTES} 字节`);
   }
 
   const manifest = decodeJsonObject(manifestBytes, DAP_MANIFEST_NAME);
@@ -207,6 +209,9 @@ export async function parseDapPackage(
       }
       capabilities.push(capability);
     }
+    if (new Set(capabilities).size !== capabilities.length) {
+      throw new Error("capabilities 不能重复");
+    }
   }
   const name = validateI18n(i18n);
 
@@ -230,12 +235,34 @@ export async function parseDapPackage(
     throw new Error(`${DAP_ICON_NAME} 为空`);
   }
 
+  const files: Record<string, string> = {};
+  for (const [entryName, data] of entries) {
+    if (
+      !entryName.startsWith("payload/") ||
+      entryName === DAP_ENTRY_NAME ||
+      entryName === DAP_I18N_NAME ||
+      entryName === DAP_ICON_NAME ||
+      data.includes(0)
+    ) {
+      continue;
+    }
+    try {
+      files[entryName.slice("payload/".length)] = decodeUtf8(
+        data,
+        entryName,
+      );
+    } catch {
+      // Binary package assets are not exposed through the text-file bridge.
+    }
+  }
+
   return {
     appId,
     name,
     version,
     capabilities,
     main,
+    files,
     iconDataUrl: `data:${imageMime(iconBytes)};base64,${encodeBase64(iconBytes)}`,
     fileName,
   };

@@ -129,7 +129,7 @@ describe("bundled web assets", () => {
     expect(app?.iconDataUrl?.startsWith("data:image/png;base64,")).toBe(true);
     expect(scanned.sources["lf7817.2048"]?.main).toBe(
       readFileSync(
-        path.join(repoRoot, "apps", "2048", "payload", "main.lua"),
+        path.join(repoRoot, "apps", "2048", "src", "main.lua"),
         "utf8",
       ),
     );
@@ -212,20 +212,36 @@ describe("bundled web assets", () => {
     expect([...entries.keys()]).toEqual(names);
     const manifest = JSON.parse(
       decoder.decode(entries.get("manifest.json")!),
-    ) as { appId: string; device: Array<{ icon: string }> };
+    ) as {
+      appId: string;
+      name?: unknown;
+      device: Array<{ icon: string }>;
+    };
     expect(manifest.appId).toBe("lf7817.2048");
+    expect(manifest.name).toBeUndefined();
     expect(manifest.device[0]?.icon).toBe("payload/icons/read_0.png");
+    expect(
+      JSON.parse(decoder.decode(entries.get("payload/i18n.json")!)),
+    ).toEqual({
+      "zh-Hans-CN": "2048",
+      "zh-Hant-TW": "2048",
+      "en-US": "2048",
+    });
     const main = decoder.decode(entries.get("payload/main.lua")!);
     expect(main).toContain("function on_init()");
 
     const scanned = await scanApps(path.join(repoRoot, "apps"));
     expect(scanned.sources["lf7817.2048"]?.main).toBe(main);
+    expect(scanned.sources["lf7817.2048"]?.files["main.lua"]).toBe(main);
 
     const parsed = await parseDapPackage(archive, "2048.dap");
     expect(parsed.appId).toBe("lf7817.2048");
     expect(parsed.name).toBe("2048");
     expect(parsed.version).toBe("1.0.0");
-    expect(parsed.capabilities).toEqual(["STORAGE.FILES"]);
+    expect(parsed.capabilities).toEqual([
+      "STORAGE.FILES",
+      "AUDIO.BUZZER",
+    ]);
     expect(parsed.main).toBe(main);
     expect(parsed.fileName).toBe("2048.dap");
     expect(parsed.iconDataUrl?.startsWith("data:image/png;base64,")).toBe(

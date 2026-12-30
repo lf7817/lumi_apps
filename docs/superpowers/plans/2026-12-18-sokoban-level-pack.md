@@ -104,7 +104,6 @@
 
 **Files:**
 - Modify: `README.md`
-- Modify: `docs/lumi-lua-apps.md`
 - Verify with: workspace-external mock `gfx/sys/fs/json` harness and simulator runtime.
 
 **Interfaces:**
