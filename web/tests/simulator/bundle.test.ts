@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LuaFactory } from "wasmoon";
-import { buildDapArchive, scanApps } from "../../build/apps";
+import { scanApps } from "../../build/apps";
+import { packOfficialDap } from "../../build/official-dap";
 import { buildBrowserLua } from "../../src/features/simulator/runtime/lua-bundle";
 import {
   crc32,
@@ -16,6 +17,15 @@ import { LuaSession } from "../../src/features/simulator/runtime/lua-session";
 
 const projectRoot = fileURLToPath(new URL("../..", import.meta.url));
 const repoRoot = path.resolve(projectRoot, "..");
+const packerPath = path.join(repoRoot, "tools", "pack_dap.py");
+
+function packOfficialApp(appDirectory: string, appId: string) {
+  return packOfficialDap({
+    appDir: path.join(repoRoot, "apps", appDirectory),
+    appId,
+    packerPath,
+  });
+}
 
 async function deflateRaw(data: Uint8Array): Promise<Uint8Array> {
   const buffer = new ArrayBuffer(data.byteLength);
@@ -165,10 +175,7 @@ describe("bundled web assets", () => {
 
   test("builds a DAP download package", async () => {
     expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
-    const archive = await buildDapArchive(
-      path.join(repoRoot, "apps"),
-      "2048",
-    );
+    const archive = await packOfficialApp("2048", "lf7817.2048");
     expect(archive).not.toBeNull();
     if (!archive) {
       return;
@@ -250,10 +257,7 @@ describe("bundled web assets", () => {
   });
 
   test("reads deflated local DAP packages and rejects invalid ones", async () => {
-    const archive = await buildDapArchive(
-      path.join(repoRoot, "apps"),
-      "2048",
-    );
+    const archive = await packOfficialApp("2048", "lf7817.2048");
     expect(archive).not.toBeNull();
     if (!archive) {
       return;
@@ -304,10 +308,7 @@ describe("bundled web assets", () => {
   });
 
   test("runs a parsed local DAP package in the Lua runtime", async () => {
-    const archive = await buildDapArchive(
-      path.join(repoRoot, "apps"),
-      "2048",
-    );
+    const archive = await packOfficialApp("2048", "lf7817.2048");
     expect(archive).not.toBeNull();
     if (!archive) {
       return;

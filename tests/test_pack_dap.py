@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import hashlib
+import io
 import json
 import sys
 import tempfile
@@ -12,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-from pack_dap import DapError, pack_dap  # noqa: E402
+from pack_dap import pack_dap  # noqa: E402
 
 
 PNG_1X1 = base64.b64decode(
@@ -75,8 +78,11 @@ class PackDapTest(unittest.TestCase):
             first = pack_dap(app_dir, root / "out-a")
             second = pack_dap(app_dir, root / "out-b")
 
-            self.assertEqual(first["sha256"], second["sha256"])
-            with zipfile.ZipFile(first["path"]) as archive:
+            self.assertEqual(
+                hashlib.sha256(first.read_bytes()).hexdigest(),
+                hashlib.sha256(second.read_bytes()).hexdigest(),
+            )
+            with zipfile.ZipFile(first) as archive:
                 self.assertEqual(
                     archive.namelist(),
                     [
@@ -106,27 +112,20 @@ class PackDapTest(unittest.TestCase):
         cases = []
         missing_name = manifest()
         del missing_name["name"]
-        cases.append(("name", missing_name, None))
+        cases.append(("name", missing_name))
         invalid_version = manifest()
         invalid_version["version"] = "v1"
-        cases.append(("version", invalid_version, None))
-        for label, source_manifest, extra in cases:
+        cases.append(("version", invalid_version))
+        for label, source_manifest in cases:
             with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 app_dir = root / "sample"
                 write_app(app_dir, source_manifest)
-                if extra:
-                    extra(app_dir)
-                with self.assertRaises(DapError):
+                with (
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit),
+                ):
                     pack_dap(app_dir, root / "out")
-
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            app_dir = root / "sample"
-            write_app(app_dir, manifest())
-            (app_dir / "src" / "i18n.json").write_text("{}", encoding="utf-8")
-            with self.assertRaisesRegex(DapError, "generated package file"):
-                pack_dap(app_dir, root / "out")
 
     def test_repository_apps_build_with_namespaced_ids(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -139,7 +138,7 @@ class PackDapTest(unittest.TestCase):
                 )
                 self.assertIn(".", source["appId"])
                 result = pack_dap(app_dir, output)
-                self.assertTrue(result["path"].is_file())
+                self.assertTrue(result.is_file())
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ const projectRoot = fileURLToPath(new URL('.', import.meta.url))
 const repoRoot = path.resolve(projectRoot, '..')
 const appsDir = path.join(repoRoot, 'apps')
 const runtimePath = path.join(repoRoot, 'tools', 'simulator_runtime.lua')
+const packerPath = path.join(repoRoot, 'tools', 'pack_dap.py')
 const assetPlugin = lumiBundledAssetsPlugin({ appsDir, runtimePath })
 
 export default defineConfig(({ command }) => ({
@@ -30,7 +31,7 @@ export default defineConfig(({ command }) => ({
     babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     assetPlugin,
-    lumiDownloadAssetsPlugin({ appsDir }),
+    lumiDownloadAssetsPlugin({ appsDir, packerPath }),
     productionCspPlugin(),
     previewBasePathPlugin('/lumi_apps'),
     staticRouteShellsPlugin({

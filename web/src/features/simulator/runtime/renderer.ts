@@ -436,6 +436,7 @@ export class CanvasRenderer {
   private refreshRects: RefreshRect[] = [];
   private refreshAnimation = 0;
   private lastRefresh: RefreshRect | null = null;
+  private readonly imageCache = new Map<string, HTMLImageElement>();
 
   constructor(
     private readonly displayCanvas: HTMLCanvasElement,
@@ -630,6 +631,7 @@ export class CanvasRenderer {
       this.viewportWidth,
       this.viewportHeight,
     );
+    this.imageCache.clear();
   }
 
   apply(item: LuaItem): void {
@@ -707,6 +709,8 @@ export class CanvasRenderer {
       this.invertRegion(item);
     } else if (op === "du_end") {
       this.blitToDisplay(this.rectFor(item), "fast");
+    } else if (op === "image") {
+      this.drawImage(item);
     } else if (op === "flush") {
       const fullWidth = item.w === undefined || item.w === null;
       const fullHeight = item.h === undefined || item.h === null;
@@ -720,6 +724,69 @@ export class CanvasRenderer {
       );
       this.blitToDisplay(rect, String(item.mode || "page"));
     }
+  }
+
+  private drawImage(item: LuaItem): void {
+    const source = String(item.data || "");
+    const rect = this.rectFor(item);
+    if (!source || rect.w <= 0 || rect.h <= 0) {
+      return;
+    }
+    const cached = this.imageCache.get(source);
+    if (cached) {
+      if (cached.complete && cached.naturalWidth > 0) {
+        this.paintImage(cached, item, rect);
+      }
+      return;
+    }
+    const image = new Image();
+    this.imageCache.set(source, image);
+    image.onload = () => {
+      this.paintImage(image, item, rect);
+      this.blitToDisplay(rect, "page");
+    };
+    image.onerror = () => {
+      this.imageCache.delete(source);
+    };
+    image.src = source;
+  }
+
+  private paintImage(
+    image: HTMLImageElement,
+    item: LuaItem,
+    rect: Rect,
+  ): void {
+    const sourceWidth = image.naturalWidth;
+    const sourceHeight = image.naturalHeight;
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+      return;
+    }
+    const mode = String(item.fit || "fit");
+    const cover = mode === "fill" || mode === "cover";
+    const scale = cover
+      ? Math.max(rect.w / sourceWidth, rect.h / sourceHeight)
+      : Math.min(rect.w / sourceWidth, rect.h / sourceHeight);
+    const targetWidth = sourceWidth * scale;
+    const targetHeight = sourceHeight * scale;
+    const targetX = rect.x + (rect.w - targetWidth) / 2;
+    const targetY = rect.y + (rect.h - targetHeight) / 2;
+
+    this.fbCtx.save();
+    if (cover) {
+      this.fbCtx.beginPath();
+      this.fbCtx.rect(rect.x, rect.y, rect.w, rect.h);
+      this.fbCtx.clip();
+    }
+    this.fbCtx.filter = "grayscale(1) contrast(1.05)";
+    this.fbCtx.imageSmoothingEnabled = true;
+    this.fbCtx.drawImage(
+      image,
+      targetX,
+      targetY,
+      targetWidth,
+      targetHeight,
+    );
+    this.fbCtx.restore();
   }
 
   private rectFor(item: LuaItem): Rect {

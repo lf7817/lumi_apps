@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Plugin, ViteDevServer } from 'vite'
-import { buildDapArchive, scanApps } from './apps.ts'
+import { scanApps } from './apps.ts'
+import { packOfficialDap } from './official-dap.ts'
 
 const VIRTUAL_PUBLIC_APPS = 'virtual:lumi-apps'
 const VIRTUAL_APP_SOURCES = 'virtual:lumi-app-sources'
@@ -91,8 +92,11 @@ function downloadDisposition(appId: string): string {
   return `attachment; filename="${fallback}.dap"; filename*=UTF-8''${encoded}`
 }
 
-export function lumiDownloadAssetsPlugin(options: { appsDir: string }): Plugin {
-  const { appsDir } = options
+export function lumiDownloadAssetsPlugin(options: {
+  appsDir: string
+  packerPath: string
+}): Plugin {
+  const { appsDir, packerPath } = options
 
   return {
     name: 'lumi-download-assets',
@@ -116,10 +120,13 @@ export function lumiDownloadAssetsPlugin(options: { appsDir: string }): Plugin {
           (candidate) =>
             candidate.id === appId || candidate.sourceDirectory === appId,
         )
-        const archive = await buildDapArchive(
-          appsDir,
-          app?.sourceDirectory ?? appId,
-        ).catch(() => null)
+        const sourceDirectory = app?.sourceDirectory ?? appId
+        const packedAppId = app?.id ?? appId
+        const archive = await packOfficialDap({
+          appDir: path.join(appsDir, sourceDirectory),
+          appId: packedAppId,
+          packerPath,
+        }).catch(() => null)
         if (!archive) {
           next()
           return
@@ -136,17 +143,19 @@ export function lumiDownloadAssetsPlugin(options: { appsDir: string }): Plugin {
     async generateBundle() {
       const { publicApps } = await scanApps(appsDir)
       for (const app of publicApps) {
-        const archive = await buildDapArchive(
-          appsDir,
-          app.sourceDirectory ?? app.id,
-        )
-        if (archive) {
-          this.emitFile({
-            type: 'asset',
-            fileName: `downloads/${app.id}.dap`,
-            source: archive,
-          })
-        }
+        const archive = await packOfficialDap({
+          appDir: path.join(
+            appsDir,
+            app.sourceDirectory ?? app.id,
+          ),
+          appId: app.id,
+          packerPath,
+        })
+        this.emitFile({
+          type: 'asset',
+          fileName: `downloads/${app.id}.dap`,
+          source: archive,
+        })
       }
       this.emitFile({
         type: 'asset',

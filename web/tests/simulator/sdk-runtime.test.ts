@@ -20,6 +20,12 @@ const wasmPath = path.join(
   "dist",
   "glue.wasm",
 );
+const pixelPng = Uint8Array.from(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  ),
+);
 
 describe("DAP v1 SDK runtime compatibility", () => {
   test("supports modules, assets, streaming fs, multi timers, text wrapping, lock and zip", async () => {
@@ -72,6 +78,9 @@ end
 
 function on_draw()
   gfx.clear()
+  local image_ok, image_width, image_height = gfx.image("pixel.png", 20, 240, 120, 80, "fit")
+  assert(image_ok == true and image_width == 1 and image_height == 1)
+  assert(gfx.qr(20, 360, 160, "https://example.com") == true)
   gfx.text(20, 20, "sdk", 24, false, gfx.G.INK)
   gfx.flush("page")
 end
@@ -88,6 +97,7 @@ end
       "/apps/sdk.test/payload/lib/helper.lua": "return { answer = 42 }",
       "/apps/sdk.test/payload/data/info.txt": "asset",
     });
+    files.writeBytes("/data/sdk.test/pixel.png", pixelPng);
     const session = await LuaSession.create({
       factory: new LuaFactory(wasmPath),
       runtimeSource,
@@ -109,6 +119,20 @@ end
       expect(session.currentState.orientation).toBe("landscape");
       expect(session.currentState.bar).toBe("left");
       expect(files.read("/data/sdk.test/moved.bin")).toBe("abXYef");
+      expect(
+        session.initialItems.some(
+          (item) =>
+            item.op === "image" &&
+            item.iw === 1 &&
+            item.ih === 1 &&
+            String(item.data).startsWith("data:image/png;base64,"),
+        ),
+      ).toBe(true);
+      expect(
+        session.initialItems.filter(
+          (item) => item.op === "fill" && item.y >= 370 && item.y < 520,
+        ).length,
+      ).toBeGreaterThan(20);
 
       const zipBytes = files.readBytes("/data/sdk.test/bundle.zip")!;
       const entries = await readZip(zipBytes);

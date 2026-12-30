@@ -42,7 +42,7 @@ The packer reads `manifest.json + src/` and emits the firmware runtime layout co
 
 - Add applications under `apps/<app-id>/` and add them to the application table in `README.md`.
 - Maintainer-owned apps use a namespaced `appId`, normally `lf7817.<app-name>`. Preserve a contributor's existing valid namespace in external PRs.
-- Keep `docs/dap_developer_guide.md`, `types/lumi_sdk.lua`, and `.luarc.json` aligned with the official SDK; the manual and types are verbatim copies.
+- Keep `docs/dap_developer_guide.md`, `tools/pack_dap.py`, `types/lumi_sdk.lua`, and `.luarc.json` as verbatim copies of the official SDK.
 - Use `tools/pack_dap.py` directly; do not add or maintain a second packaging wrapper.
 - Update `README.md` when application behavior, controls, layout, simulator behavior, or repository conventions change.
 - Do not commit generated `dist/`, `.dap` files, runtime application data, firmware images, extracted firmware sources, `.DS_Store`, or editor artifacts.

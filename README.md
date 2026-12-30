@@ -463,7 +463,7 @@ python3 tools/pack_dap.py apps/myapp -o dist
 
 ### Web 站点与模拟器（Bun + React + TanStack Router）
 
-`web/` 是统一静态 SPA，不需要 Python 服务或本机 Lua。它把同一份 `simulator_runtime.lua` 和 `apps/*` 打包为浏览器资源，Lua 5.4 通过 WebAssembly 运行在 Web Worker 中。TanStack Router 使用文件路由，React 负责页面界面，模拟器的 worker、Lua、文件系统和 Canvas 保持为独立 TypeScript 运行时：
+`web/` 是统一静态 SPA，浏览器运行时不需要 Python 服务或本机 Lua；但它生成下载 DAP 时会直接调用仓库里的官方 `tools/pack_dap.py`，所以开发机与构建机需要 Python 3。它把同一份 `simulator_runtime.lua` 和 `apps/*` 打包为浏览器资源，Lua 5.4 通过 WebAssembly 运行在 Web Worker 中。TanStack Router 使用文件路由，React 负责页面界面，模拟器的 worker、Lua、文件系统和 Canvas 保持为独立 TypeScript 运行时：
 
 ```bash
 cd web
@@ -480,9 +480,9 @@ bun run dev
 - `/parking` 是同一 React SPA 的懒加载路由；参数解析由纯 TypeScript codec 完成，页面用原生 `<a href="tel:…">` 打开系统拨号器
 - 下载的 DAP 直接复制到 `/sdcard/apps/`，不要解压
 - 内置应用与本地开发预览读取官方 SDK 源布局 `apps/<id>/manifest.json + src/`；下载用的 `.dap` 由同一份源目录按官方打包规则生成
-- Web 构建和 `tools/pack_dap.py` 共用同一套源到运行时转换；当前五个应用的站内下载包与 Python 打包器输出逐字节一致
+- Web 构建和开发服务器下载端点直接调用官方 `tools/pack_dap.py`，不在 TypeScript 中维护第二套 DAP 打包逻辑；GitHub Pages 只发布构建阶段生成的静态 `.dap`
 - 支持把本地 `.dap` 包（包括刚下载的 `downloads/<appId>.dap`）直接拖到模拟器任意位置，或点击“选择 DAP 文件”预览；模拟器会解析 ZIP（stored / deflate）并校验 `manifest.json`、`payload/i18n.json`、图标与 `payload/main.lua`
-- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图与文本换行、局部刷新、声音、`ui.input`、`sys.app_info`、`sys.caps`、多定时器、`require`、`fs.read_asset` / 流式文件接口、`zip.pack`、声明式锁屏状态和应用退出
+- 支持触摸、反向系统手势、软键、横竖屏、灰阶绘图与文本换行、PNG/JPEG `gfx.image`、Version 6/M `gfx.qr`（文本不超过 106 字节）、局部刷新、声音、`ui.input`、`sys.app_info`、`sys.caps`、多定时器、`require`、`fs.read_asset` / 流式文件接口、`zip.pack`、声明式锁屏状态和应用退出
 - 浏览器虚拟文件系统新增二进制字节通道，`zip.pack` 等二进制输出会按字节保存到 IndexedDB；书库、原生阅读器、系统闹钟和真实锁屏缓存仍只提供可验证的模拟状态，不伪造真机硬件效果
 - 切换应用或点击屏幕游玩区后，键盘焦点会回到模拟屏幕，方向键和软键快捷键可直接控制应用
 - 顶部“模拟 Wi‑Fi”开关默认开启：`net.request` / `net.get` / `net.download` 经浏览器 `fetch` 访问真实网络，`sys.wifi_status()`、`net.status()` 和 `on_wifi` 同步连接状态；可随时切到离线（请求立即返回 `nil, "no_wifi"`）。浏览器请求受目标站点 CORS 限制，独立 `tools/simulator_runtime.lua` 仍为离线模拟；没有本地文件监听和自动重载

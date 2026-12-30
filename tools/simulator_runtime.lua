@@ -838,12 +838,6 @@ local gfx = {
             h = clipped_h,
         })
     end,
-    image = function()
-        emit_log("warn", "gfx.image is not implemented in the simulator yet")
-    end,
-    qr = function()
-        emit_log("warn", "gfx.qr is not implemented in the simulator yet")
-    end,
 }
 
 local host_net_status = rawget(_G, "__lumi_host_net_status")
@@ -1190,7 +1184,7 @@ sys.caps = function()
         require = true,
         zip = true,
         follow_redirects = true,
-        qr = false,
+        qr = true,
     }
 end
 
@@ -1650,6 +1644,448 @@ local function base64_decode(data)
         end
     end
     return host_table.concat(output)
+end
+
+local function image_format_and_size(data)
+    if #data >= 24
+        and data:sub(1, 8) == "\137PNG\r\n\26\n" then
+        local width = data:byte(17) * 16777216
+            + data:byte(18) * 65536
+            + data:byte(19) * 256
+            + data:byte(20)
+        local height = data:byte(21) * 16777216
+            + data:byte(22) * 65536
+            + data:byte(23) * 256
+            + data:byte(24)
+        if width > 0 and height > 0 then
+            return "image/png", width, height
+        end
+        return nil
+    end
+    if #data >= 4
+        and data:byte(1) == 0xFF
+        and data:byte(2) == 0xD8
+        and data:byte(3) == 0xFF then
+        local position = 3
+        while position <= #data - 3 do
+            if data:byte(position) ~= 0xFF then
+                position = position + 1
+            else
+                while data:byte(position + 1) == 0xFF do
+                    position = position + 1
+                end
+                local marker = data:byte(position + 1)
+                if not marker then
+                    break
+                end
+                if marker == 0xD8 or marker == 0x01
+                    or (marker >= 0xD0 and marker <= 0xD7) then
+                    position = position + 2
+                else
+                    local length = (data:byte(position + 2) or 0) * 256
+                        + (data:byte(position + 3) or 0)
+                    if length < 2 then
+                        break
+                    end
+                    if marker == 0xC0 or marker == 0xC1 or marker == 0xC2
+                        or marker == 0xC3 or marker == 0xC5 or marker == 0xC6
+                        or marker == 0xC7 or marker == 0xC9 or marker == 0xCA
+                        or marker == 0xCB or marker == 0xCD or marker == 0xCE
+                        or marker == 0xCF then
+                        local height = data:byte(position + 5) * 256
+                            + data:byte(position + 6)
+                        local width = data:byte(position + 7) * 256
+                            + data:byte(position + 8)
+                        if width > 0 and height > 0 then
+                            return "image/jpeg", width, height
+                        end
+                        return nil
+                    end
+                    position = position + 2 + length
+                end
+            end
+        end
+    end
+    return nil
+end
+
+gfx.image = function(rel_path, x, y, width, height, fit)
+    if type(rel_path) ~= "string" or rel_path == "" then
+        return false, "bad_path"
+    end
+    local full_path = normalize_data_path(rel_path)
+    if not full_path then
+        return false, "bad_path"
+    end
+    local data, read_error = read_host_file(full_path)
+    if data == nil then
+        return false, read_error or "not_found"
+    end
+    local mime, image_width, image_height = image_format_and_size(data)
+    if not mime then
+        return false, "unsupported_format"
+    end
+    local px = host_math.floor(tonumber(x) or 0)
+    local py = host_math.floor(tonumber(y) or 0)
+    local pw = host_math.floor(tonumber(width) or 0)
+    local ph = host_math.floor(tonumber(height) or 0)
+    if pw <= 0 or ph <= 0 then
+        return false, "bad_size"
+    end
+    local mode = tostring(fit or "fit")
+    if mode ~= "fill" and mode ~= "cover" then
+        mode = "fit"
+    end
+    emit_draw("image", {
+        x = px,
+        y = py,
+        w = pw,
+        h = ph,
+        fit = mode,
+        iw = image_width,
+        ih = image_height,
+        data = "data:" .. mime .. ";base64," .. base64_encode(data),
+    })
+    return true, image_width, image_height
+end
+
+local SIM_QR_VERSION = 6
+local SIM_QR_MODULES = 41
+local SIM_QR_DATA_CODEWORDS = 108
+local SIM_QR_MAX_BYTES = 106
+local SIM_QR_BLOCK_COUNT = 4
+local SIM_QR_DATA_PER_BLOCK = 27
+local SIM_QR_EC_PER_BLOCK = 16
+local SIM_QR_GF_EXP = {}
+local SIM_QR_GF_LOG = {}
+
+do
+    local value = 1
+    for index = 0, 509 do
+        SIM_QR_GF_EXP[index] = value
+        if index < 255 then
+            SIM_QR_GF_LOG[value] = index
+        end
+        value = value * 2
+        if value >= 256 then
+            value = value ~ 0x11D
+        end
+    end
+end
+
+local function sim_qr_gf_mul(first, second)
+    if first == 0 or second == 0 then
+        return 0
+    end
+    return SIM_QR_GF_EXP[SIM_QR_GF_LOG[first] + SIM_QR_GF_LOG[second]]
+end
+
+local function sim_qr_rs_generator(degree)
+    local polynomial = {1}
+    for index = 0, degree - 1 do
+        local next_polynomial = {}
+        for position = 1, #polynomial + 1 do
+            next_polynomial[position] = 0
+        end
+        local factor = SIM_QR_GF_EXP[index]
+        for position = 1, #polynomial do
+            local coefficient = polynomial[position]
+            next_polynomial[position] = next_polynomial[position] ~ coefficient
+            next_polynomial[position + 1] = next_polynomial[position + 1]
+                ~ sim_qr_gf_mul(coefficient, factor)
+        end
+        polynomial = next_polynomial
+    end
+    return polynomial
+end
+
+local function sim_qr_rs_remainder(data, degree)
+    local generator = sim_qr_rs_generator(degree)
+    local work = {}
+    for index = 1, #data do
+        work[index] = data[index]
+    end
+    for index = 1, degree do
+        work[#data + index] = 0
+    end
+    for index = 1, #data do
+        local coefficient = work[index]
+        if coefficient ~= 0 then
+            for position = 1, #generator do
+                work[index + position - 1] = work[index + position - 1]
+                    ~ sim_qr_gf_mul(generator[position], coefficient)
+            end
+        end
+    end
+    local result = {}
+    for index = 1, degree do
+        result[index] = work[#data + index]
+    end
+    return result
+end
+
+local function sim_qr_format_bits(mask)
+    local data = mask
+    local remainder = data << 10
+    for bit_index = 14, 10, -1 do
+        if ((remainder >> bit_index) & 1) == 1 then
+            remainder = remainder ~ (0x537 << (bit_index - 10))
+        end
+    end
+    return ((data << 10) | remainder) ~ 0x5412
+end
+
+local function sim_qr_is_masked(mask, x, y)
+    if mask == 0 then
+        return (x + y) % 2 == 0
+    elseif mask == 1 then
+        return y % 2 == 0
+    elseif mask == 2 then
+        return x % 3 == 0
+    elseif mask == 3 then
+        return (x + y) % 3 == 0
+    elseif mask == 4 then
+        return (host_math.floor(y / 2) + host_math.floor(x / 3)) % 2 == 0
+    elseif mask == 5 then
+        return (x * y) % 2 + (x * y) % 3 == 0
+    elseif mask == 6 then
+        return ((x * y) % 2 + (x * y) % 3) % 2 == 0
+    end
+    return ((x + y) % 2 + (x * y) % 3) % 2 == 0
+end
+
+local function sim_qr_build_matrix(codewords, mask)
+    local modules = {}
+    local fixed = {}
+    for y = 1, SIM_QR_MODULES do
+        modules[y] = {}
+        fixed[y] = {}
+        for x = 1, SIM_QR_MODULES do
+            modules[y][x] = false
+            fixed[y][x] = false
+        end
+    end
+
+    local function set_fixed(x, y, dark)
+        local column = x + 1
+        local row = y + 1
+        if column >= 1 and column <= SIM_QR_MODULES
+            and row >= 1 and row <= SIM_QR_MODULES then
+            modules[row][column] = dark == true
+            fixed[row][column] = true
+        end
+    end
+
+    for index = 0, SIM_QR_MODULES - 1 do
+        set_fixed(6, index, index % 2 == 0)
+        set_fixed(index, 6, index % 2 == 0)
+    end
+
+    local function draw_finder(center_x, center_y)
+        for offset_y = -4, 4 do
+            for offset_x = -4, 4 do
+                local distance = host_math.max(
+                    host_math.abs(offset_x),
+                    host_math.abs(offset_y)
+                )
+                set_fixed(
+                    center_x + offset_x,
+                    center_y + offset_y,
+                    distance ~= 2 and distance ~= 4
+                )
+            end
+        end
+    end
+
+    draw_finder(3, 3)
+    draw_finder(SIM_QR_MODULES - 4, 3)
+    draw_finder(3, SIM_QR_MODULES - 4)
+
+    for offset_y = -2, 2 do
+        for offset_x = -2, 2 do
+            local distance = host_math.max(
+                host_math.abs(offset_x),
+                host_math.abs(offset_y)
+            )
+            set_fixed(34 + offset_x, 34 + offset_y, distance ~= 1)
+        end
+    end
+
+    local format_bits = sim_qr_format_bits(mask)
+    local function format_bit(index)
+        return ((format_bits >> index) & 1) == 1
+    end
+
+    for index = 0, 5 do
+        set_fixed(8, index, format_bit(index))
+    end
+    set_fixed(8, 7, format_bit(6))
+    set_fixed(8, 8, format_bit(7))
+    set_fixed(7, 8, format_bit(8))
+    for index = 9, 14 do
+        set_fixed(14 - index, 8, format_bit(index))
+    end
+    for index = 0, 7 do
+        set_fixed(SIM_QR_MODULES - 1 - index, 8, format_bit(index))
+    end
+    for index = 8, 14 do
+        set_fixed(8, SIM_QR_MODULES - 15 + index, format_bit(index))
+    end
+    set_fixed(8, 4 * SIM_QR_VERSION + 9, true)
+
+    local total_bits = #codewords * 8
+    local bit_index = 0
+    local right = SIM_QR_MODULES - 1
+    while right >= 1 do
+        if right == 6 then
+            right = 5
+        end
+        local upward = ((right + 1) & 2) == 0
+        for vertical = 0, SIM_QR_MODULES - 1 do
+            local y = upward and (SIM_QR_MODULES - 1 - vertical) or vertical
+            for offset = 0, 1 do
+                local x = right - offset
+                if not fixed[y + 1][x + 1] then
+                    local dark = false
+                    if bit_index < total_bits then
+                        local byte = codewords[host_math.floor(bit_index / 8) + 1]
+                        dark = ((byte >> (7 - (bit_index % 8))) & 1) == 1
+                    end
+                    if sim_qr_is_masked(mask, x, y) then
+                        dark = not dark
+                    end
+                    modules[y + 1][x + 1] = dark
+                    bit_index = bit_index + 1
+                end
+            end
+        end
+        right = right - 2
+    end
+
+    return modules
+end
+
+local function sim_qr_encode(payload)
+    if type(payload) ~= "string" or #payload > SIM_QR_MAX_BYTES then
+        return nil
+    end
+
+    local bits = {}
+    local function append_bits(value, length)
+        for shift = length - 1, 0, -1 do
+            bits[#bits + 1] = (value >> shift) & 1
+        end
+    end
+
+    append_bits(4, 4)
+    append_bits(#payload, 8)
+    for index = 1, #payload do
+        append_bits(payload:byte(index), 8)
+    end
+
+    local capacity = SIM_QR_DATA_CODEWORDS * 8
+    if #bits > capacity then
+        return nil
+    end
+    for _ = 1, host_math.min(4, capacity - #bits) do
+        bits[#bits + 1] = 0
+    end
+    while #bits % 8 ~= 0 do
+        bits[#bits + 1] = 0
+    end
+
+    local data = {}
+    for index = 1, #bits, 8 do
+        local value = 0
+        for offset = 0, 7 do
+            value = (value << 1) | bits[index + offset]
+        end
+        data[#data + 1] = value
+    end
+    local pad = 0xEC
+    while #data < SIM_QR_DATA_CODEWORDS do
+        data[#data + 1] = pad
+        pad = pad == 0xEC and 0x11 or 0xEC
+    end
+
+    local blocks = {}
+    for block_index = 1, SIM_QR_BLOCK_COUNT do
+        local block_data = {}
+        local start_index = (block_index - 1) * SIM_QR_DATA_PER_BLOCK
+        for index = 1, SIM_QR_DATA_PER_BLOCK do
+            block_data[index] = data[start_index + index]
+        end
+        blocks[block_index] = {
+            data = block_data,
+            ec = sim_qr_rs_remainder(block_data, SIM_QR_EC_PER_BLOCK),
+        }
+    end
+
+    local codewords = {}
+    for index = 1, SIM_QR_DATA_PER_BLOCK do
+        for block_index = 1, SIM_QR_BLOCK_COUNT do
+            codewords[#codewords + 1] = blocks[block_index].data[index]
+        end
+    end
+    for index = 1, SIM_QR_EC_PER_BLOCK do
+        for block_index = 1, SIM_QR_BLOCK_COUNT do
+            codewords[#codewords + 1] = blocks[block_index].ec[index]
+        end
+    end
+    return sim_qr_build_matrix(codewords, 0)
+end
+
+gfx.qr = function(x, y, size, text, dark_gray, light_gray)
+    local px = host_math.floor(tonumber(x) or 0)
+    local py = host_math.floor(tonumber(y) or 0)
+    local side = host_math.floor(tonumber(size) or 0)
+    if side < 42 or type(text) ~= "string" then
+        return false
+    end
+    local matrix = sim_qr_encode(text)
+    if not matrix then
+        return false
+    end
+    local dark = normalize_color(dark_gray, G.INK)
+    local light = normalize_color(light_gray, G.PAPER)
+    emit_draw("fill", {
+        x = px,
+        y = py,
+        w = side,
+        h = side,
+        color = light,
+    })
+    local quiet = 2
+    local total = SIM_QR_MODULES + quiet * 2
+    local function offset(index)
+        return host_math.floor(index * side / total + 0.5)
+    end
+    for row = 1, SIM_QR_MODULES do
+        local column = 1
+        while column <= SIM_QR_MODULES do
+            if matrix[row][column] then
+                local start_column = column
+                while column <= SIM_QR_MODULES and matrix[row][column] do
+                    column = column + 1
+                end
+                local end_column = column - 1
+                local left = px + offset(quiet + start_column - 1)
+                local right = px + offset(quiet + end_column)
+                local top = py + offset(quiet + row - 1)
+                local bottom = py + offset(quiet + row)
+                emit_draw("fill", {
+                    x = left,
+                    y = top,
+                    w = right - left,
+                    h = bottom - top,
+                    color = dark,
+                })
+            else
+                column = column + 1
+            end
+        end
+    end
+    return true
 end
 
 local function url_encode(value)

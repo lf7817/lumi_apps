@@ -2,26 +2,16 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { BundledApp } from "../src/features/simulator/runtime/protocol.ts";
 import {
-  DAP_ICON_NAME,
-  DAP_I18N_NAME,
-  DAP_MAX_I18N_BYTES,
-  DAP_MAX_METADATA_BYTES,
   DAP_MANIFEST_NAME,
   DAP_SOURCE_DIR,
   DAP_SOURCE_ENTRY_NAME,
   dapCapabilities,
   dapIconPath,
   dapLocalizedName,
-  dapLocalizedNames,
   dapPayloadPath,
   dapSourceManifestError,
-  dapSourceIconPath,
   isSafeDapPath,
 } from "../src/features/simulator/runtime/dap-format.ts";
-import {
-  createZip,
-  type ZipEntry,
-} from "../src/features/simulator/runtime/zip.ts";
 
 export interface AppSourceRecord {
   id: string;
@@ -43,10 +33,6 @@ const ICON_MIME_TYPES: Record<string, string> = {
   ".jpeg": "image/jpeg",
 };
 const MAX_ARCHIVE_PATH_BYTES = 63;
-const MAX_ICON_BYTES = 64 * 1024;
-const MAX_MAIN_BYTES = 256 * 1024;
-const MAX_ASSET_BYTES = 128 * 1024;
-const encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 interface SourceFile {
@@ -165,10 +151,6 @@ function isImage(data: Uint8Array): boolean {
   return png || jpeg;
 }
 
-function encodeJson(value: unknown): Uint8Array {
-  return encoder.encode(JSON.stringify(value));
-}
-
 export async function scanApps(appsDir: string): Promise<ScannedApps> {
   const publicApps: BundledApp[] = [];
   const sources: Record<string, AppSourceRecord> = {};
@@ -273,140 +255,4 @@ export async function scanApps(appsDir: string): Promise<ScannedApps> {
   }
 
   return { publicApps, sources };
-}
-
-export async function buildDapArchive(
-  appsDir: string,
-  appDirName: string,
-): Promise<Uint8Array | null> {
-  if (!isSafeDapPath(appDirName) || appDirName.includes("/")) {
-    return null;
-  }
-  const appDir = path.join(appsDir, appDirName);
-  const manifestResult = await readJsonObject(
-    path.join(appDir, DAP_MANIFEST_NAME),
-  );
-  const manifest = manifestResult.value;
-  if (!manifest || dapSourceManifestError(manifest)) {
-    return null;
-  }
-
-  const appId = manifest.appId as string;
-  const version = manifest.version as string;
-  const localized = dapLocalizedNames(manifest.name);
-  const capabilities = dapCapabilities(manifest.capabilities);
-  if (!localized || !capabilities) {
-    return null;
-  }
-
-  let sourceFiles: SourceFile[];
-  try {
-    sourceFiles = await collectSourceFiles(appDir);
-  } catch {
-    return null;
-  }
-  const mainFile = sourceFiles.find(
-    (file) => file.archivePath === "payload/main.lua",
-  );
-  if (!mainFile || mainFile.data.length === 0 || mainFile.data.length > MAX_MAIN_BYTES) {
-    return null;
-  }
-  if (mainFile.text === null) {
-    return null;
-  }
-  if (mainFile.text?.startsWith("LMC1")) {
-    return null;
-  }
-  if (
-    sourceFiles.some(
-      (file) =>
-        file.archivePath === DAP_I18N_NAME ||
-        file.archivePath === DAP_MANIFEST_NAME ||
-        (file.archivePath.endsWith(".lua") && file.text === null) ||
-        (file !== mainFile && file.data.length > MAX_ASSET_BYTES),
-    )
-  ) {
-    return null;
-  }
-
-  const entries = new Map<string, Uint8Array>();
-  for (const file of sourceFiles) {
-    entries.set(file.archivePath, file.data);
-  }
-
-  const outputDevices: Array<Record<string, unknown>> = [];
-  const rawDevices = manifest.device as Array<Record<string, unknown>>;
-  for (const device of rawDevices) {
-    const outputDevice: Record<string, unknown> = {
-      series: device.series,
-      model: device.model,
-      edition: device.edition,
-    };
-    if (device.icon !== undefined) {
-      const sourceIcon = device.icon as string;
-      const archiveIcon = archivePathFor(sourceIcon);
-      const iconPath = resolveAppFile(appDir, sourceIcon);
-      if (!archiveIcon || !iconPath) {
-        return null;
-      }
-      try {
-        const iconData = await readFile(iconPath);
-        if (
-          iconData.length === 0 ||
-          iconData.length > MAX_ICON_BYTES ||
-          !isImage(iconData)
-        ) {
-          return null;
-        }
-        entries.set(archiveIcon, iconData);
-        outputDevice.icon = archiveIcon;
-      } catch {
-        return null;
-      }
-    } else if (
-      device.series === "read" &&
-      device.model === "read_0" &&
-      device.edition === 1
-    ) {
-      return null;
-    }
-    if (device.entry !== undefined) {
-      const archiveEntry = archivePathFor(device.entry as string);
-      if (!archiveEntry || !entries.has(archiveEntry)) {
-        return null;
-      }
-      outputDevice.entry = archiveEntry;
-    }
-    outputDevices.push(outputDevice);
-  }
-
-  const outputManifest = {
-    formatVersion: 1,
-    appId,
-    version,
-    device: outputDevices,
-    capabilities,
-  };
-  const manifestBytes = encodeJson(outputManifest);
-  const i18nBytes = encodeJson(localized);
-  if (
-    manifestBytes.length > DAP_MAX_METADATA_BYTES ||
-    i18nBytes.length > DAP_MAX_I18N_BYTES
-  ) {
-    return null;
-  }
-
-  entries.set(DAP_MANIFEST_NAME, manifestBytes);
-  entries.set(DAP_I18N_NAME, i18nBytes);
-  if (!entries.has(DAP_ICON_NAME)) {
-    const sourceIcon = dapSourceIconPath(manifest);
-    if (!sourceIcon || sourceIcon !== "src/icons/read_0.png") {
-      return null;
-    }
-  }
-
-  const zipEntries: ZipEntry[] = [...entries.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([name, data]) => ({ name, data }));
-  return createZip(zipEntries);
 }

@@ -2,6 +2,8 @@
 
 Lumi Apps 的统一浏览器应用，使用 Bun、Vite、React、TypeScript、TanStack Router、Tailwind CSS 和 Shadcn 构建。站点完全在浏览器运行，并作为静态 SPA 发布到 GitHub Pages。
 
+浏览器运行时不依赖 Python；`dev` 的 DAP 下载端点和 `build` 的下载资源会调用仓库根目录的官方 `tools/pack_dap.py`，因此构建机需要 Python 3。生成后的 `downloads/*.dap` 是普通静态文件，GitHub Pages 运行时不执行 Python。
+
 ## Routes
 
 | 路径 | 模块 | 责任 |
@@ -18,7 +20,7 @@ TanStack Router 使用 `src/routes` 下的文件路由。根路由没有视觉�
 - `SimulatorController` 管理 worker、Canvas 与命令生命周期，React 通过外部 store 读取状态和发送命令。
 - 模拟器保留旧版 DOM 语义和 `340px / 980px` 响应式布局，原样式全部收束在 `.lumi-simulator` 作用域内，避免影响其他页面；站点其余界面继续使用 Tailwind CSS 与 Shadcn。
 - 停车参数由 `features/parking/codec` 纯函数解析，页面不把 URL 数据当 HTML 渲染。
-- `build/lumi-assets.ts` 负责扫描仓库根目录的 `apps/`、生成下载资源和静态路由壳，不进入浏览器业务层。
+- `build/lumi-assets.ts` 负责扫描仓库根目录的 `apps/`、调用官方 `tools/pack_dap.py` 生成下载资源和静态路由壳，不进入浏览器业务层。
 - `scripts/check-build.mjs` 检查生产 manifest 的静态依赖闭包，防止模拟器资源泄漏到停车页或根入口。
 
 ## Commands
