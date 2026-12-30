@@ -64,7 +64,7 @@ function findChunk(fragment) {
 
 const entryChunks = staticClosure('index.html')
 const parkingChunks = staticClosure(
-  findChunk('features/parking/components/parking-page.tsx'),
+  findChunk('src/routes/parking.tsx?tsr-split=component'),
 )
 const forbidden = (key) =>
   key.includes('features/simulator') ||

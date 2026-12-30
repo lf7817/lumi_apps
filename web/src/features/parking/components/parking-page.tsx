@@ -248,7 +248,7 @@ function InvalidCard() {
         asChild
         className="mt-8 h-11 rounded-xl bg-[#1c593e] px-5 hover:bg-[#154b33]"
       >
-        <Link to="/">
+        <Link to="/simulator">
           <ArrowLeft aria-hidden="true" />
           打开模拟器
         </Link>

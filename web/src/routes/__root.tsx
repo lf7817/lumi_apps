@@ -2,7 +2,6 @@ import {
   HeadContent,
   Link,
   Outlet,
-  ScrollRestoration,
   createRootRoute,
 } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft } from 'lucide-react'
@@ -13,7 +12,6 @@ function RootLayout() {
     <>
       <HeadContent />
       <Outlet />
-      <ScrollRestoration />
     </>
   )
 }
@@ -32,7 +30,7 @@ function NotFoundPage() {
           地址可能已经变化，或者页面尚未加入 Lumi Apps。
         </p>
         <Button asChild size="lg" className="mt-8">
-          <Link to="/">
+          <Link to="/simulator">
             <ArrowLeft aria-hidden="true" />
             打开模拟器
           </Link>

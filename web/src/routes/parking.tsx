@@ -1,13 +1,6 @@
-import {
-  createFileRoute,
-  lazyRouteComponent,
-} from '@tanstack/react-router'
+import { createFileRoute } from '@tanstack/react-router'
 import { validateParkingSearch } from '@/features/parking/codec/parking-contact'
-
-const ParkingPage = lazyRouteComponent(
-  () => import('@/features/parking/components/parking-page'),
-  'ParkingPage',
-)
+import { ParkingPage } from '@/features/parking/components/parking-page'
 
 export const Route = createFileRoute('/parking')({
   component: ParkingPage,
