@@ -519,6 +519,10 @@ bun run preview
 - 系统手势在实机上的触发与方向受固件和方向影响；2048、推箱子与魔塔·经典都采用系统手势加触摸回退双路径，并保留关键屏幕按钮，发布前需要在真机复核滑动体验。
 - 升级固件后，接口地址或行为可能变化，请重新验证。
 
+## 许可证
+
+本项目源码与文档采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（SPDX：`LicenseRef-MITNC-1.0`）：在 MIT 条款基础上排除 Anthropic, PBC 及其关联方使用，属于 source-available，不属于 OSI 认可的开源许可证。第三方数据、素材与随附组件仍遵循各自许可证，例如推箱子关卡数据及说明见 `apps/boxoban/payload/boxoban-LICENSE.txt` 与 `apps/boxoban/payload/boxoban-NOTICE.txt`。
+
 ## 说明
 
 `lumi_apps` 用于学习、互操作和扩展设备上的 Lua 应用能力。请仅使用你有权获取和处理的固件镜像，并遵守设备与原固件相关条款。
