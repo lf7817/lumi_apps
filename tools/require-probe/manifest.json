@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "appId": "lf7817.require-probe",
+  "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "Require 探针",
+    "zh-Hant-TW": "Require 探針",
+    "en-US": "Require Probe"
+  },
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "src/icons/read_0.png"
+    }
+  ],
+  "capabilities": []
+}

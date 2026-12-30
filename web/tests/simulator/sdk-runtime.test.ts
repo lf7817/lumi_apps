@@ -28,6 +28,82 @@ const pixelPng = Uint8Array.from(
 );
 
 describe("DAP v1 SDK runtime compatibility", () => {
+  test("loads the modular parking app through browser require", async () => {
+    const main = readFileSync(
+      path.join(repoRoot, "apps", "parking", "src", "main.lua"),
+      "utf8",
+    );
+    const contact = readFileSync(
+      path.join(repoRoot, "apps", "parking", "src", "lib", "contact.lua"),
+      "utf8",
+    );
+    const files = new VirtualFileSystem({
+      "/apps/lf7817.parking/payload/main.lua": main,
+      "/apps/lf7817.parking/payload/lib/contact.lua": contact,
+    });
+    const session = await LuaSession.create({
+      factory: new LuaFactory(wasmPath),
+      runtimeSource,
+      app: {
+        id: "lf7817.parking",
+        name: "停车码",
+        main,
+        files: {
+          "lib/contact.lua": contact,
+        },
+      },
+      files,
+      width: 684,
+      height: 1216,
+    });
+    try {
+      expect(session.initialError).toBeNull();
+      expect(session.initialState.keys).toEqual(["退出", "填号码"]);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("runs the firmware require probe in the browser runtime", async () => {
+    const probeMain = readFileSync(
+      path.join(repoRoot, "tools", "require-probe", "src", "main.lua"),
+      "utf8",
+    );
+    const probeModule = readFileSync(
+      path.join(repoRoot, "tools", "require-probe", "src", "lib", "probe.lua"),
+      "utf8",
+    );
+    const files = new VirtualFileSystem({
+      "/apps/lf7817.require-probe/payload/main.lua": probeMain,
+      "/apps/lf7817.require-probe/payload/lib/probe.lua": probeModule,
+    });
+    const session = await LuaSession.create({
+      factory: new LuaFactory(wasmPath),
+      runtimeSource,
+      app: {
+        id: "lf7817.require-probe",
+        name: "Require Probe",
+        main: probeMain,
+        files: { "lib/probe.lua": probeModule },
+      },
+      files,
+      width: 684,
+      height: 1216,
+    });
+    try {
+      expect(session.initialError).toBeNull();
+      const texts = session.initialItems
+        .filter((item) => item.op === "text")
+        .map((item) => String(item.text));
+      expect(texts).toContain("Firmware require check: PASS");
+      expect(texts).toContain("OK");
+      expect(texts).toContain("REUSED");
+      expect(texts).toContain("REJECTED");
+    } finally {
+      session.close();
+    }
+  });
+
   test("supports modules, assets, streaming fs, multi timers, text wrapping, lock and zip", async () => {
     const main = `
 local helper = require("lib.helper")

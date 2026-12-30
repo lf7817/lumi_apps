@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { LuaFactory } from "wasmoon";
 import { VirtualFileSystem } from "../../src/features/simulator/runtime/file-system";
 import { LuaSession } from "../../src/features/simulator/runtime/lua-session";
+import { loadAppSource } from "./app-source";
 
 const projectRoot = fileURLToPath(new URL("../..", import.meta.url));
 const repoRoot = path.resolve(projectRoot, "..");
@@ -19,19 +20,19 @@ const wasmPath = path.join(
   "dist",
   "glue.wasm",
 );
-const main = readFileSync(
-  path.join(repoRoot, "apps", "2048", "src", "main.lua"),
-  "utf8",
-);
+const source = loadAppSource("2048");
 
 async function bootApp() {
-  const files = new VirtualFileSystem({
-    "/apps/2048/payload/main.lua": main,
-  });
+  const files = new VirtualFileSystem(source.initialFiles);
   const session = await LuaSession.create({
     factory: new LuaFactory(wasmPath),
     runtimeSource,
-    app: { id: "2048", name: "2048", main },
+    app: {
+      id: "2048",
+      name: "2048",
+      main: source.main,
+      files: source.files,
+    },
     files,
     width: 684,
     height: 1216,

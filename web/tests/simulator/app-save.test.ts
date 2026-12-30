@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { LuaFactory } from "wasmoon";
 import { VirtualFileSystem } from "../../src/features/simulator/runtime/file-system";
 import { LuaSession } from "../../src/features/simulator/runtime/lua-session";
+import { loadAppSource } from "./app-source";
 
 const projectRoot = fileURLToPath(new URL("../..", import.meta.url));
 const repoRoot = path.resolve(projectRoot, "..");
@@ -31,14 +32,11 @@ async function bootApp(
   name: string,
   initialFiles: Record<string, string> = {},
 ) {
-  const main = readFileSync(
-    path.join(repoRoot, "apps", appId, "src", "main.lua"),
-    "utf8",
-  );
+  const source = loadAppSource(appId);
   const writes: string[] = [];
   const files = new VirtualFileSystem(
     {
-      [`/apps/${appId}/payload/main.lua`]: main,
+      ...source.initialFiles,
       ...initialFiles,
     },
     (filePath, data) => {
@@ -50,7 +48,12 @@ async function bootApp(
   const session = await LuaSession.create({
     factory: new LuaFactory(wasmPath),
     runtimeSource,
-    app: { id: appId, name, main },
+    app: {
+      id: appId,
+      name,
+      main: source.main,
+      files: source.files,
+    },
     files,
     width: 684,
     height: 1216,

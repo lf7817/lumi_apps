@@ -143,6 +143,12 @@ describe("bundled web assets", () => {
         "utf8",
       ),
     );
+    expect(scanned.sources["lf7817.2048"]?.files["lib/board.lua"]).toBe(
+      readFileSync(
+        path.join(repoRoot, "apps", "2048", "src", "lib", "board.lua"),
+        "utf8",
+      ),
+    );
   });
 
   test("replaces the stdin transport in the shared Lua runtime", () => {
@@ -190,7 +196,7 @@ describe("bundled web assets", () => {
     const eocd = archive.length - 22;
     expect(view.getUint32(eocd, true)).toBe(0x06054b50);
     const entryCount = view.getUint16(eocd + 10, true);
-    expect(entryCount).toBe(4);
+    expect(entryCount).toBe(5);
 
     const decoder = new TextDecoder();
     const names: string[] = [];
@@ -211,6 +217,7 @@ describe("bundled web assets", () => {
       "manifest.json",
       "payload/i18n.json",
       "payload/icons/read_0.png",
+      "payload/lib/board.lua",
       "payload/main.lua",
     ]);
     expect(names.some((name) => name.includes("data/"))).toBe(false);
@@ -322,8 +329,15 @@ describe("bundled web assets", () => {
       })),
     );
     const pkg = await parseDapPackage(deflated, "2048-deflated.dap");
+    const appRoot = `/apps/${pkg.appId}/payload`;
     const files = new VirtualFileSystem({
-      [`/apps/${pkg.appId}/payload/main.lua`]: pkg.main,
+      [`${appRoot}/main.lua`]: pkg.main,
+      ...Object.fromEntries(
+        Object.entries(pkg.files).map(([relativePath, data]) => [
+          `${appRoot}/${relativePath}`,
+          data,
+        ]),
+      ),
     });
     const session = await LuaSession.create({
       factory: new LuaFactory(
@@ -343,6 +357,7 @@ describe("bundled web assets", () => {
         id: pkg.appId,
         name: pkg.name,
         main: pkg.main,
+        files: pkg.files,
         version: pkg.version,
         capabilities: pkg.capabilities,
       },

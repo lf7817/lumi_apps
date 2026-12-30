@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the Parking Code app, QR encoder, persistence, web page and DAP."""
+"""Validate the Parking Code app, QR rendering, persistence, web page and DAP."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ APP = ROOT / "apps" / "parking"
 MANIFEST = APP / "manifest.json"
 ICON = APP / "src" / "icons" / "read_0.png"
 MAIN = APP / "src" / "main.lua"
+SOURCE_FILES = sorted((APP / "src").rglob("*.lua"))
 WEB_ROOT = ROOT / "web"
 PARKING_PAGE = (
     WEB_ROOT / "src" / "features" / "parking" / "components" / "parking-page.tsx"
@@ -136,14 +137,19 @@ def check_icon():
 
 def check_static_source():
     if shutil.which("texluac"):
-        run_tool(["texluac", "-p", str(MAIN.relative_to(ROOT))])
-    text = MAIN.read_text(encoding="utf-8")
-    if len(text.encode("utf-8")) > 80_000:
+        for source in SOURCE_FILES:
+            run_tool(["texluac", "-p", str(source.relative_to(ROOT))])
+    main_text = MAIN.read_text(encoding="utf-8")
+    if len(main_text.encode("utf-8")) > 80_000:
         fail("main.lua grew beyond the parking app code budget")
-    for forbidden in (r"\bio\.", r"\bos\.", "io.open", "os.execute", "os.remove"):
-        if re.search(forbidden, text):
-            fail(f"unexpected host I/O API: {forbidden}")
-    if "https://lf7817.github.io/lumi_apps/parking/" not in text:
+    for source in SOURCE_FILES:
+        text = source.read_text(encoding="utf-8")
+        if source != MAIN and len(text.encode("utf-8")) > 128 * 1024:
+            fail(f"{source.relative_to(ROOT)} exceeds the 128 KiB module limit")
+        for forbidden in (r"\bio\.", r"\bos\.", "io.open", "os.execute", "os.remove"):
+            if re.search(forbidden, text):
+                fail(f"unexpected host I/O API in {source.relative_to(ROOT)}: {forbidden}")
+    if "https://lf7817.github.io/lumi_apps/parking/" not in main_text:
         fail("QR page URL is missing")
     if shutil.which("texlua"):
         run_tool(["texlua", "tools/check_parking_runtime.lua"])
@@ -670,11 +676,17 @@ def check_package():
                 "payload/i18n.json",
                 "payload/icons/read_0.png",
                 "payload/main.lua",
+                "payload/lib/contact.lua",
             }
             if not required <= names:
                 fail(f"DAP missing entries: {sorted(required - names)}")
             if archive.read("payload/main.lua") != MAIN.read_bytes():
                 fail("DAP main.lua differs from source")
+            for source in SOURCE_FILES:
+                module = source.relative_to(APP / "src").as_posix()
+                packaged = f"payload/{module}"
+                if archive.read(packaged) != source.read_bytes():
+                    fail(f"DAP {packaged} differs from source")
 
 
 def main():

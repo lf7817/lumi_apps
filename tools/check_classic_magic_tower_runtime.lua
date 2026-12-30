@@ -205,7 +205,34 @@ json = {
     end,
 }
 
-local app = assert(loadfile("apps/magic-tower-classic/src/main.lua"))()
+local tower_data_source = assert(
+    io.open("apps/magic-tower-classic/src/lib/tower_data.lua", "r")
+):read("*a")
+local loaded_modules = {}
+local function sandbox_require(name)
+    assert(name == "lib.tower_data", "unknown module: " .. tostring(name))
+    if loaded_modules[name] == nil then
+        local chunk, load_error = load(
+            tower_data_source,
+            "@apps/magic-tower-classic/src/lib/tower_data.lua",
+            "t",
+            _G
+        )
+        assert(chunk, load_error)
+        loaded_modules[name] = chunk()
+    end
+    return loaded_modules[name]
+end
+local previous_require = rawget(_G, "require")
+rawset(_G, "require", sandbox_require)
+local loaded, app_or_error = pcall(function()
+    return assert(loadfile("apps/magic-tower-classic/src/main.lua"))()
+end)
+rawset(_G, "require", previous_require)
+if not loaded then
+    error(app_or_error)
+end
+local app = app_or_error
 
 local function no_gameplay_timer()
     local owner = app.debug_audio().timer

@@ -6,7 +6,7 @@
 
 配套站点使用 Bun、Vite、React、TypeScript、TanStack Router 和 Tailwind CSS，以纯客户端 SPA 发布在 GitHub Pages。`/` 暂时重定向到 `/simulator/`，`/parking/` 是停车码扫码后的联系页；页面共享路由和构建发布流程，但各自拥有独立布局，不使用公共页头或外层页面模板。
 
-> **固件兼容范围：** 本仓库的 `.dap` 应用与开发指引适配固件 1.0.4 及以上版本。1.0.5 未改动 Lua 运行时、Lua API、DAP 格式和内置 8 个应用，按 1.0.4 规范打包的 `.dap` 可直接在 1.0.5 上使用；不兼容 1.0.2 及更早版本。
+> **固件范围：** 本仓库的 `.dap` 应用与开发流程以固件 **1.0.8** 为目标，不再适配更早版本。
 
 > **免责声明**
 >
@@ -98,6 +98,7 @@ lumi_apps/
     check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
     check_parking_runtime.lua            # 停车码四视口、锁屏捕获与写入失败回归
     check_weather_runtime.lua            # 天气 App 四视口、联网、存档与值守回归
+    require-probe/                       # 1.0.8 沙盒 require 能力探针
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 src/main.lua
     build_parking_icon.py                # 生成停车码 App 的 256×256 图标
     build_weather_icon.py                # 生成天气 App 的 256×256 图标
@@ -119,6 +120,7 @@ lumi_apps/
 | [`tools/check_parking_runtime.lua`](tools/check_parking_runtime.lua) | 停车码的四视口整数布局、常亮、锁屏捕获、软键映射和写入失败重试回归 |
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与值守调度回归 |
+| [`tools/require-probe/`](tools/require-probe/README.md) | 用于目标固件验证 `sys.caps().require`、模块加载、缓存和缺失模块拒绝行为 |
 | [`tools/pack_dap.py`](tools/pack_dap.py) | 按官方 SDK v1 的 `manifest.json + src/` 布局生成运行时 `.dap` |
 
 ## 应用说明：2048
@@ -126,6 +128,8 @@ lumi_apps/
 <img src="apps/2048/src/icons/read_0.png" width="144" alt="2048 应用图标">
 
 界面预览：[2048 首页、游戏页、设置页与竖屏布局](docs/design/2048/README.md)。
+
+应用入口为 `src/main.lua`；不依赖界面状态的棋盘克隆、合并、行动判和索引计算拆在 `src/lib/board.lua`，通过 1.0.8 的沙盒 `require` 加载。
 
 ### 特性
 
@@ -147,7 +151,7 @@ lumi_apps/
 ### 安装
 
 1. 使用 FAT32 或 exFAT 格式化的 microSD 卡。
-2. 生成 DAP（适配 1.0.4+）：
+2. 生成 DAP（适配 1.0.8）：
 
 ```bash
 python3 tools/pack_dap.py apps/2048 -o dist
@@ -186,6 +190,8 @@ python3 tools/pack_dap.py apps/2048 -o dist
 
 `apps/boxoban/` 是基于 Google DeepMind Boxoban 关卡数据设计的推箱子应用。应用内与启动器显示名称为「推箱子 / Sokoban」，应用 ID、DAP 文件名与存档目录仍为 `boxoban`，以保持已有存档与下载链接不变。
 
+应用入口为 `src/main.lua`；12 卷地图 RLE、参考步数、关卡编号换算与按需解码位于 `src/lib/levels.lua`，通过 1.0.8 的沙盒 `require` 加载。
+
 ### 特性
 
 - Boxoban 原版规则：每关 10×10、4 个箱子、4 个目标点，只能推动不能拉动；共 12 卷 × 30 关 = 360 关，难度逐卷上升
@@ -214,7 +220,7 @@ python3 tools/pack_dap.py apps/2048 -o dist
 ### 安装
 
 1. 使用 FAT32 或 exFAT 格式化的 microSD 卡。
-2. 生成 DAP（适配 1.0.4+）：
+2. 生成 DAP（适配 1.0.8）：
 
 ```bash
 python3 tools/pack_dap.py apps/boxoban -o dist
@@ -273,12 +279,12 @@ python3 tools/pack_dap.py apps/boxoban -o dist
 - 纯 `gfx` 基础图元重绘单色像素角色、怪物、道具、门和 3×3 血影/魔龙首领；不引入全局缩放，全部使用真机像素并直接适配 `684×1182 / 1182×684 / 684×1216 / 1216×684` 四种视口
 - 普通移动只重画旧/新角色格和本步变化格，并用一次小块 `"fast"` 刷新；自动寻路点击后立即启动，每拍最多前进 2 格、只做一次局部 `"fast"` 刷新，再以约 900ms 重新调度，不整屏重绘；开始行走时在常驻提示区显示即时的“自动寻路中，请稍候…”（`"fast"` 刷新动态提示内容区），寻路期间点击另一块可达空地或楼梯会取消旧路径并立即重新寻路，滑动单步会被忽略并把提示改为“自动寻路中，请稍后再试。”一次，结束或取消后恢复原消息。HUD 按变化项分块刷新：属性变化只刷顶部统计卡区域（高 114px）、钥匙变化只刷钥匙条（高 42px）、整秒只刷用时小块；常驻提示只刷实际文字内容区（高度按当前标题/正文行数动态收缩，钥匙提示通常约 95px；图鉴/楼层按钮解锁时另刷按钮小区域）。从多行怪物属性切到短的墙/地面提示时，按旧/新内容的较大高度刷新，确保清掉下方残留而不整屏重绘。连续滑动不再受动作输入锁阻塞，每次按事件时间逐次结算，仅对 120ms 内同一手势的触摸回退/系统回调做混合路径去重；撞墙时文案不变则不重复刷新提示区。横屏左侧提示区原本重复的“最近消息”卡片已移除，只保留顶部常驻提示。只要这趟寻路还没结束，再次点击同一目标会取消行走并直接闪现，只刷旧/新两个格子并保留当前选择信息，不再额外刷新整个提示区。物品“获得”弹窗收窄为横屏 540px / 竖屏减 90px；战斗进行中横屏面板收窄到 860px，胜利、战利品、战败弹窗收窄为横屏 620×400 / 竖屏高 430，战斗结果卡收窄为 620px；战斗状态切到胜利/战败时只做一次旧战斗区清理，之后战利品切换和关闭都只刷小弹窗区域。所有弹窗关闭仍只恢复旧弹窗矩形，再按最小变化块补刷底层格子、HUD 与提示区；已被旧弹窗刷新区域完全覆盖的底层小块不再重复 flush，不触发整屏刷新；战斗非终局进度步进单独使用限定矩形的 `"fast"`，避免 `"page"` 长时间阻塞导致真机“跳过战斗”触摸失效。应用按“清残影间隔”设置累计有效快速操作后主动调用 `"full"`（默认 30 步，可选 30 / 60 / 90 / 120 步，普通移动与战斗步进共用），不是固件行为；换层、标题页、设置页与结局仍使用整屏 `"page"`
 - 寻路输入规则：单击目标后立即开始自动寻路，不再设置双击确认等待；只要这趟寻路还没结束，再次点击同一目标都会取消行走并直接闪现。寻路中点击另一块可达空地或楼梯会取消旧路径并立即重新寻路；寻路期间所有滑动单步（触摸回退与系统手势回调）都被忽略，已开始于寻路中的触摸序列会持续忽略到抬起。寻路结束后不设置额外输入锁，下一次新操作立即生效。每拍先停表，刷新后约 900ms 重新调度，给墨水屏刷新和输入回调留出窗口。
-- 源代码在 `tools/magic-tower-classic/main.source.lua`，由 `python3 tools/build_classic_magic_tower.py` 生成约 142 KB 的 `apps/magic-tower-classic/src/main.lua`，适配固件 384 KiB Lua 堆限制
+- 主逻辑源文件在 `tools/magic-tower-classic/main.source.lua`，地图、怪物、剧情和帮助文本在 `data.source.lua`；`python3 tools/build_classic_magic_tower.py` 分别生成约 122 KB 的 `src/main.lua` 和约 21 KB 的 `src/lib/tower_data.lua`，通过 1.0.8 沙盒 `require` 加载，适配固件 384 KiB Lua 堆限制
 - 原版地图数据、怪物数值与剧情文本按 V1.12 校验；图形为单色像素重绘，背景音乐为原创 8-bit 编曲，不复用原 Flash 位图或音频资源
 
 ### 安装
 
-1. 生成 DAP（适配 1.0.4+）：
+1. 生成 DAP（适配 1.0.8）：
 
 ```bash
 python3 tools/pack_dap.py apps/magic-tower-classic -o dist
@@ -323,6 +329,8 @@ python3 tools/pack_dap.py apps/magic-tower-classic -o dist
 <img src="apps/weather/src/icons/read_0.png" width="144" alt="天气简报应用图标">
 
 `apps/weather/` 是使用 Open-Meteo 的天气应用。未保存自定义地点时默认使用北京市中心坐标 `39.9042°N, 116.4074°E`；首次启动和“设置地点”页按“IP 自动定位 → 手动搜索城市 → 输入经纬度”的顺序选择地点：IP 定位依次尝试 ip-api.com（HTTP）、ip.sb（HTTPS）与 FreeIPAPI（HTTPS），返回城市与经纬度，全部失败才回退北京。城市名搜索使用 Open-Meteo Geocoding；只有前两者不可用时才需要展开备用的 WGS84 经纬度输入。使用坐标时额外查询一次 OpenStreetMap Nominatim 补城市名，结果缓存为“城市 · 经纬度”。
+
+应用入口为 `src/main.lua`；纯数据校验与规范化代码位于 `src/lib/weather_data.lua`，通过 1.0.8 的沙盒 `require` 加载。
 
 ### 特性
 
@@ -377,6 +385,8 @@ python3 tools/pack_dap.py apps/weather -o dist
 https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMzQ1
 ```
 
+应用源码以 `src/main.lua` 为入口，电话、车牌、称呼校验和网页载荷编码位于 `src/lib/contact.lua`，通过 1.0.8 的沙盒 `require` 加载；二维码直接使用官方 `gfx.qr`，不再维护应用内置编码器。
+
 - `d` 是紧凑 Base64URL 数据：电话用 8 字节 BCD 保存，可选称呼保存 UTF-8 字节，可选车牌保存省份索引 + 后面的字母数字；示例解出的是电话 `13800000001`、称呼“张先生”、车牌 `沪A12345`。同时填满最长电话、8 个汉字称呼和 7 位新能源车牌后缀时，完整 URL 仍只有 104 字节。
 - 页面继续兼容旧的 `?v=1&p=…&n=…` 链接，因此已生成的旧二维码不会失效。
 - 这样 Apple 相机、微信和其他扫码器都只负责打开同一个 HTTPS 页面，不依赖各扫码器对 `tel:` 二维码的兼容性。
@@ -390,7 +400,7 @@ https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMz
 
 - 图标改为“大字 P + 正面车形”，突出停车识别，不再画二维码；缩到 64×64 仍能看清 P 与车辆轮廓
 - 设置拆成三个字段：电话必填，车牌号和称呼都选填。电话通过系统输入框填写 7–15 位号码；车牌先点选 31 个省级简称（京、沪、粤等），再输入 5–7 位以字母开头的字母数字；中文称呼不依赖真机 ASCII 键盘，改为应用内点选 42 个常见姓氏与“先生 / 女士”，也支持“不显示”、拼音姓氏（如 `zhang` → 张先生）或自定义英文 / 数字称呼
-- 纯 Lua 生成固定 Version 6、M 级纠错的二维码，不依赖真机 `gfx.qr` 的参数差异；绘制采用 10px 整数模块与 4 模块静区，模拟器、壁纸和海报共用同一矩阵
+- 二维码直接调用 1.0.8 的 `gfx.qr` 绘制；海报与壁纸复用同一 450px 绘制区域，模拟器端同样由官方接口仿真并可反解校验
 - 停车牌采用黑白停车告示牌视觉：竖屏为黑底标题栏、超大二维码与底部三栏票据（车牌 / 称呼 / 电话），横屏为左侧黑底“扫码 / 联系 / 挪车”海报栏、右侧二维码与车牌、称呼、电话信息；手机号在车外展示时脱敏，扫码后的网页显示完整号码
 - 待机状态只保留海报本身，不显示“修改信息 / 设为壁纸”，也隐藏系统软键栏；轻触屏幕或按物理右键才显示悬浮控制层（退出 / 修改信息 / 设为壁纸 / 清除残影），15 秒无操作自动收起。首次进入或从设置返回时短暂显示 5 秒，之后恢复纯净待机
 - 值守时调用 `sys.keep_awake(true)` 与 `sys.doze(false)`，对齐内置翻页桌钟的常亮、不自动锁屏行为；退出与唤醒路径恢复系统状态
@@ -509,7 +519,7 @@ bun run preview
 
 ## 已知限制
 
-- 应用源码与 DAP 打包采用公开的官方 Lumi Read Pico DAP v1 SDK 规范；仓库文档保留 1.0.4+ 真机兼容说明和项目布局约定，新增系统能力仍应按目标固件逐项验证。
+- 应用源码与 DAP 打包采用公开的官方 Lumi Read Pico DAP v1 SDK 规范，目标固件固定为 1.0.8。
 - 固件只扫描 `/sdcard/apps/*.dap`；未签名外部包需开启「未知来源应用」，应用数据位于 `/sdcard/apps/data/<appId>/`。
 - `quotes` 模块提供书摘访问；`sys.app_info()` 返回 `id`、`name`、`version`、`from_sd`、`signed`、`capabilities`。
 - 固件 Lua 堆上限为 384 KiB，本地与浏览器模拟器不会复现该上限；`main.lua` 源码与编译块过大时，真机会提示“无法启动应用”。经典魔塔主文件须由 `python3 tools/build_classic_magic_tower.py` 从 `tools/magic-tower-classic/main.source.lua` 生成（约 142 KB）。

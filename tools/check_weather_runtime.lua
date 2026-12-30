@@ -1,4 +1,9 @@
 local APP_PATH = "apps/weather/src/main.lua"
+local MODULE_SOURCES = {
+    ["lib.weather_data"] = assert(
+        io.open("apps/weather/src/lib/weather_data.lua", "r")
+    ):read("a"),
+}
 
 local passed = 0
 
@@ -594,6 +599,31 @@ local function boot(options)
             end,
         },
     }, {__index = _G})
+    local loaded_modules = {}
+    local loading_modules = {}
+    env.require = function(name)
+        if loaded_modules[name] ~= nil then
+            return loaded_modules[name]
+        end
+        check(not loading_modules[name], "circular require: " .. tostring(name))
+        local source = MODULE_SOURCES[name]
+        check(source, "unknown module: " .. tostring(name))
+        loading_modules[name] = true
+        local module_chunk, module_error = load(
+            source,
+            "@apps/weather/src/" .. name:gsub("%.", "/") .. ".lua",
+            "t",
+            env
+        )
+        check(module_chunk, module_error)
+        local value = module_chunk()
+        loading_modules[name] = nil
+        if value == nil then
+            value = true
+        end
+        loaded_modules[name] = value
+        return value
+    end
     local chunk, load_error = loadfile(APP_PATH, "t", env)
     check(chunk, "load weather app: " .. tostring(load_error))
     local api = chunk()

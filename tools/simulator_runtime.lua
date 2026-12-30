@@ -1160,7 +1160,7 @@ sys.api_version = function()
 end
 
 sys.os_version = function()
-    return "1.0.4-sim"
+    return "1.0.8-sim"
 end
 
 sys.caps = function()

@@ -1,4 +1,10 @@
 local APP_SOURCE = assert(io.open("apps/parking/src/main.lua", "r")):read("a")
+local MODULE_SOURCES = {}
+for name, path in pairs({
+    ["lib.contact"] = "apps/parking/src/lib/contact.lua",
+}) do
+    MODULE_SOURCES[name] = assert(io.open(path, "r")):read("a")
+end
 
 local passed = 0
 
@@ -179,6 +185,13 @@ local function make_app(options)
         text_w = function(value, size)
             return #value * size * 0.62
         end,
+        qr = function(x, y, size, text, dark, light)
+            record_geometry("qr", {
+                op = "qr", x = x, y = y, size = size, text = text,
+                dark = dark, light = light,
+            })
+            return true
+        end,
         flush = function(mode, x, y, w, h)
             state.flushes[#state.flushes + 1] = {
                 mode = mode or "page", x = x, y = y, w = w, h = h,
@@ -294,6 +307,31 @@ local function make_app(options)
         lock = lock,
     }
     env._G = env
+    local loaded_modules = {}
+    local loading_modules = {}
+    env.require = function(name)
+        if loaded_modules[name] ~= nil then
+            return loaded_modules[name]
+        end
+        check(not loading_modules[name], "circular require: " .. tostring(name))
+        local source = MODULE_SOURCES[name]
+        check(source, "unknown module: " .. tostring(name))
+        loading_modules[name] = true
+        local module_chunk, module_error = load(
+            source,
+            "@apps/parking/src/" .. name:gsub("%.", "/") .. ".lua",
+            "t",
+            env
+        )
+        check(module_chunk, module_error)
+        local value = module_chunk()
+        loading_modules[name] = nil
+        if value == nil then
+            value = true
+        end
+        loaded_modules[name] = value
+        return value
+    end
     local chunk, load_error = load(APP_SOURCE, "@apps/parking/src/main.lua", "t", env)
     check(chunk, load_error)
     chunk()

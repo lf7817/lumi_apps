@@ -6,6 +6,7 @@ import { LuaFactory } from "wasmoon";
 import { LuaSession } from "../../src/features/simulator/runtime/lua-session";
 import { VirtualFileSystem } from "../../src/features/simulator/runtime/file-system";
 import type { LuaItem } from "../../src/features/simulator/runtime/protocol";
+import { loadAppSource } from "./app-source";
 
 const projectRoot = fileURLToPath(new URL("../..", import.meta.url));
 const repoRoot = path.resolve(projectRoot, "..");
@@ -20,10 +21,7 @@ const wasmPath = path.join(
   "dist",
   "glue.wasm",
 );
-const app2048 = readFileSync(
-  path.join(repoRoot, "apps", "2048", "src", "main.lua"),
-  "utf8",
-);
+const source2048 = loadAppSource("2048");
 
 function createFactory(): LuaFactory {
   return new LuaFactory(wasmPath);
@@ -35,13 +33,16 @@ function findItems(items: LuaItem[], type: string): LuaItem[] {
 
 describe("browser Lua session", () => {
   test("boots the bundled 2048 app with the expected viewport", async () => {
-    const files = new VirtualFileSystem({
-      "/apps/2048/payload/main.lua": app2048,
-    });
+    const files = new VirtualFileSystem(source2048.initialFiles);
     const session = await LuaSession.create({
       factory: createFactory(),
       runtimeSource,
-      app: { id: "2048", name: "2048", main: app2048 },
+      app: {
+        id: "2048",
+        name: "2048",
+        main: source2048.main,
+        files: source2048.files,
+      },
       files,
       width: 684,
       height: 1216,

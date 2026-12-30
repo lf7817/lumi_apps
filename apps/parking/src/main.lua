@@ -2,43 +2,20 @@
 
 local G = gfx.G
 
+local Contact = require("lib.contact")
+local SURNAMES = Contact.surnames
+local PINYIN_SURNAMES = Contact.pinyin_surnames
+local PROVINCES = Contact.provinces
+local normalize_phone = Contact.normalize_phone
+local normalize_label = Contact.normalize_label
+local normalize_plate_remainder = Contact.normalize_plate_remainder
+local split_plate = Contact.split_plate
+local normalize_plate = Contact.normalize_plate
+local mask_phone = Contact.mask_phone
+
 local SAVE_FILE = "config.json"
 local PAGE_BASE = "https://lf7817.github.io/lumi_apps/parking/"
-local QR_VERSION = 6
-local QR_MODULES = 41
-local QR_DATA_CODEWORDS = 108
-local QR_MAX_URL = 106
-local QR_BLOCK_COUNT = 4
-local QR_DATA_PER_BLOCK = 27
-local QR_EC_PER_BLOCK = 16
-local BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-local SURNAMES = {
-    "王", "李", "张", "刘", "陈", "杨", "黄", "赵", "吴", "周",
-    "徐", "孙", "马", "朱", "胡", "郭", "何", "高", "林", "罗",
-    "郑", "梁", "谢", "宋", "唐", "许", "韩", "冯", "邓", "曹",
-    "彭", "曾", "肖", "田", "董", "袁", "潘", "于", "蒋", "蔡",
-    "余", "杜",
-}
-local PINYIN_SURNAMES = {
-    wang = "王", li = "李", zhang = "张", liu = "刘", chen = "陈",
-    yang = "杨", huang = "黄", zhao = "赵", wu = "吴", zhou = "周",
-    xu = "徐", sun = "孙", ma = "马", zhu = "朱", hu = "胡",
-    guo = "郭", he = "何", gao = "高", lin = "林", luo = "罗",
-    zheng = "郑", liang = "梁", xie = "谢", song = "宋", tang = "唐",
-    han = "韩", feng = "冯", deng = "邓", cao = "曹", peng = "彭",
-    zeng = "曾", xiao = "肖", tian = "田", dong = "董", yuan = "袁",
-    pan = "潘", yu = "于", jiang = "蒋", cai = "蔡", du = "杜",
-}
-local PROVINCES = {
-    "京", "津", "冀", "晋", "蒙", "辽", "吉", "黑", "沪", "苏", "浙",
-    "皖", "闽", "赣", "鲁", "豫", "鄂", "湘", "粤", "桂", "琼", "渝",
-    "川", "贵", "云", "藏", "陕", "甘", "青", "宁", "新",
-}
-local PROVINCE_INDEX = {}
-for index, province in ipairs(PROVINCES) do
-    PROVINCE_INDEX[province] = index
-end
-
+local MAX_URL_BYTES = 106
 local config = {
     version = 2,
     phone = "",
@@ -46,7 +23,7 @@ local config = {
     plate = "",
 }
 local screen = "edit"
-local qr_matrix = nil
+local qr_url = nil
 local pending_lock = false
 local lock_capture_ready = false
 local lock_timer_running = false
@@ -70,604 +47,19 @@ local function round(value)
     return math.floor(value + 0.5)
 end
 
-local function trim(value)
-    if type(value) ~= "string" then
-        return ""
-    end
-    return (value:match("^%s*(.-)%s*$") or "")
-end
-
 local function toast(message)
     if sys.toast then
         pcall(sys.toast, message)
     end
 end
 
-local function normalize_phone(value)
-    if type(value) ~= "string" then
-        return nil
-    end
-    local text = trim(value)
-    if text == "" then
-        return nil
-    end
-    local plus = text:sub(1, 1) == "+"
-    text = text:gsub("[%s%-%(%)%.]", "")
-    if plus then
-        if text:sub(1, 1) ~= "+" then
-            return nil
-        end
-        text = text:sub(2)
-    end
-    if not text:match("^%d+$") then
-        return nil
-    end
-    local length = #text
-    if length < 7 or length > 15 then
-        return nil
-    end
-    if plus then
-        return "+" .. text
-    end
-    return text
-end
-
-local function normalize_label(value)
-    if type(value) ~= "string" then
-        return nil
-    end
-    local text = trim(value)
-    if text == "" then
-        return ""
-    end
-    if text:find("[%z\1-\31\127]") or #text > 24 then
-        return nil
-    end
-    local ok, count = pcall(utf8.len, text)
-    if not ok or not count or count > 8 then
-        return nil
-    end
-    return text
-end
-
-local function normalize_plate_remainder(value)
-    if type(value) ~= "string" then
-        return nil
-    end
-    local text = trim(value):gsub("[%s%-]", ""):gsub("·", ""):gsub("•", ""):upper()
-    if #text < 5 or #text > 7 or not text:match("^[A-Z][A-Z0-9]+$") then
-        return nil
-    end
-    return text
-end
-
-local function split_plate(value)
-    if type(value) ~= "string" then
-        return nil, nil
-    end
-    local text = trim(value)
-    if #text < 4 or PROVINCE_INDEX[text:sub(1, 3)] == nil then
-        return nil, nil
-    end
-    local remainder = normalize_plate_remainder(text:sub(4))
-    if not remainder then
-        return nil, nil
-    end
-    return text:sub(1, 3), remainder
-end
-
-local function normalize_plate(value)
-    if type(value) ~= "string" then
-        return nil
-    end
-    if trim(value) == "" then
-        return ""
-    end
-    local province, remainder = split_plate(value)
-    if not province then
-        return nil
-    end
-    return province .. remainder
-end
-
 local function has_valid_phone()
     return normalize_phone(config.phone) ~= nil
 end
 
-local function mask_phone(phone)
-    local plus = phone:sub(1, 1) == "+"
-    local digits = plus and phone:sub(2) or phone
-    local count = #digits
-    local head, tail
-    if count >= 8 then
-        head = digits:sub(1, 3)
-        tail = digits:sub(-4)
-    elseif count >= 5 then
-        head = digits:sub(1, 1)
-        tail = digits:sub(-2)
-    else
-        return phone
-    end
-    local hidden = math.max(2, count - #head - #tail)
-    return (plus and "+" or "") .. head .. string.rep("•", hidden) .. tail
-end
-
-local function base64url_encode(value)
-    local out = {}
-    local index = 1
-    while index <= #value do
-        local first = value:byte(index) or 0
-        local second = value:byte(index + 1)
-        local third = value:byte(index + 2)
-        local word = (first << 16) | ((second or 0) << 8) | (third or 0)
-        out[#out + 1] = BASE64URL:sub(((word >> 18) & 63) + 1, ((word >> 18) & 63) + 1)
-        out[#out + 1] = BASE64URL:sub(((word >> 12) & 63) + 1, ((word >> 12) & 63) + 1)
-        if second then
-            out[#out + 1] = BASE64URL:sub(((word >> 6) & 63) + 1, ((word >> 6) & 63) + 1)
-        end
-        if third then
-            out[#out + 1] = BASE64URL:sub((word & 63) + 1, (word & 63) + 1)
-        end
-        index = index + 3
-    end
-    return table.concat(out)
-end
-
-local function build_page_url()
-    local phone = normalize_phone(config.phone)
-    if not phone then
-        return nil
-    end
-    local plus = phone:sub(1, 1) == "+"
-    local digits = plus and phone:sub(2) or phone
-    local flags = plus and 1 or 0
-    if config.label ~= "" then
-        flags = flags | 2
-    end
-    if config.plate ~= "" then
-        flags = flags | 4
-    end
-
-    local parts = {string.char(flags)}
-    for byte_index = 1, 8 do
-        local first = digits:byte(byte_index * 2 - 1)
-        local second = digits:byte(byte_index * 2)
-        local high = first and (first - 48) or 15
-        local low = second and (second - 48) or 15
-        parts[#parts + 1] = string.char((high << 4) | low)
-    end
-    if config.label ~= "" then
-        local label = normalize_label(config.label)
-        if not label or label == "" then
-            return nil
-        end
-        parts[#parts + 1] = string.char(#label)
-        parts[#parts + 1] = label
-    end
-    if config.plate ~= "" then
-        local province, remainder = split_plate(config.plate)
-        if not province then
-            return nil
-        end
-        parts[#parts + 1] = string.char(PROVINCE_INDEX[province] - 1)
-        parts[#parts + 1] = string.char(#remainder)
-        parts[#parts + 1] = remainder
-    end
-    local url = PAGE_BASE .. "?d=" .. base64url_encode(table.concat(parts))
-    if #url > QR_MAX_URL then
-        return nil
-    end
-    return url
-end
-
-local GF_EXP = {}
-local GF_LOG = {}
-do
-    local value = 1
-    for index = 0, 509 do
-        GF_EXP[index] = value
-        if index < 255 then
-            GF_LOG[value] = index
-        end
-        value = value * 2
-        if value >= 256 then
-            value = value ~ 0x11D
-        end
-    end
-end
-
-local function gf_mul(first, second)
-    if first == 0 or second == 0 then
-        return 0
-    end
-    return GF_EXP[GF_LOG[first] + GF_LOG[second]]
-end
-
-local function rs_generator(degree)
-    local polynomial = {1}
-    for index = 0, degree - 1 do
-        local next_polynomial = {}
-        for position = 1, #polynomial + 1 do
-            next_polynomial[position] = 0
-        end
-        local factor = GF_EXP[index]
-        for position = 1, #polynomial do
-            local coefficient = polynomial[position]
-            next_polynomial[position] = next_polynomial[position] ~ coefficient
-            next_polynomial[position + 1] = next_polynomial[position + 1]
-                ~ gf_mul(coefficient, factor)
-        end
-        polynomial = next_polynomial
-    end
-    return polynomial
-end
-
-local function rs_remainder(data, degree)
-    local generator = rs_generator(degree)
-    local work = {}
-    for index = 1, #data do
-        work[index] = data[index]
-    end
-    for index = 1, degree do
-        work[#data + index] = 0
-    end
-    for index = 1, #data do
-        local coefficient = work[index]
-        if coefficient ~= 0 then
-            for position = 1, #generator do
-                work[index + position - 1] = work[index + position - 1]
-                    ~ gf_mul(generator[position], coefficient)
-            end
-        end
-    end
-    local result = {}
-    for index = 1, degree do
-        result[index] = work[#data + index]
-    end
-    return result
-end
-
-local function qr_format_bits(mask)
-    local data = mask
-    local remainder = data << 10
-    for bit_index = 14, 10, -1 do
-        if ((remainder >> bit_index) & 1) == 1 then
-            remainder = remainder ~ (0x537 << (bit_index - 10))
-        end
-    end
-    return ((data << 10) | remainder) ~ 0x5412
-end
-
-local function qr_is_masked(mask, x, y)
-    if mask == 0 then
-        return (x + y) % 2 == 0
-    elseif mask == 1 then
-        return y % 2 == 0
-    elseif mask == 2 then
-        return x % 3 == 0
-    elseif mask == 3 then
-        return (x + y) % 3 == 0
-    elseif mask == 4 then
-        return (math.floor(y / 2) + math.floor(x / 3)) % 2 == 0
-    elseif mask == 5 then
-        return (x * y) % 2 + (x * y) % 3 == 0
-    elseif mask == 6 then
-        return ((x * y) % 2 + (x * y) % 3) % 2 == 0
-    end
-    return ((x + y) % 2 + (x * y) % 3) % 2 == 0
-end
-
-local function qr_build_matrix(codewords, mask)
-    local modules = {}
-    local fixed = {}
-    for y = 1, QR_MODULES do
-        modules[y] = {}
-        fixed[y] = {}
-        for x = 1, QR_MODULES do
-            modules[y][x] = false
-            fixed[y][x] = false
-        end
-    end
-
-    local function set_fixed(x, y, dark)
-        local column = x + 1
-        local row = y + 1
-        if column >= 1 and column <= QR_MODULES
-            and row >= 1 and row <= QR_MODULES then
-            modules[row][column] = dark == true
-            fixed[row][column] = true
-        end
-    end
-
-    for index = 0, QR_MODULES - 1 do
-        set_fixed(6, index, index % 2 == 0)
-        set_fixed(index, 6, index % 2 == 0)
-    end
-
-    local function draw_finder(center_x, center_y)
-        for offset_y = -4, 4 do
-            for offset_x = -4, 4 do
-                local distance = math.max(math.abs(offset_x), math.abs(offset_y))
-                set_fixed(
-                    center_x + offset_x,
-                    center_y + offset_y,
-                    distance ~= 2 and distance ~= 4
-                )
-            end
-        end
-    end
-
-    draw_finder(3, 3)
-    draw_finder(QR_MODULES - 4, 3)
-    draw_finder(3, QR_MODULES - 4)
-
-    for offset_y = -2, 2 do
-        for offset_x = -2, 2 do
-            local distance = math.max(math.abs(offset_x), math.abs(offset_y))
-            set_fixed(34 + offset_x, 34 + offset_y, distance ~= 1)
-        end
-    end
-
-    local format_bits = qr_format_bits(mask)
-    local function format_bit(index)
-        return ((format_bits >> index) & 1) == 1
-    end
-
-    for index = 0, 5 do
-        set_fixed(8, index, format_bit(index))
-    end
-    set_fixed(8, 7, format_bit(6))
-    set_fixed(8, 8, format_bit(7))
-    set_fixed(7, 8, format_bit(8))
-    for index = 9, 14 do
-        set_fixed(14 - index, 8, format_bit(index))
-    end
-    for index = 0, 7 do
-        set_fixed(QR_MODULES - 1 - index, 8, format_bit(index))
-    end
-    for index = 8, 14 do
-        set_fixed(8, QR_MODULES - 15 + index, format_bit(index))
-    end
-    set_fixed(8, 4 * QR_VERSION + 9, true)
-
-    local total_bits = #codewords * 8
-    local bit_index = 0
-    local right = QR_MODULES - 1
-    while right >= 1 do
-        if right == 6 then
-            right = 5
-        end
-        local upward = ((right + 1) & 2) == 0
-        for vertical = 0, QR_MODULES - 1 do
-            local y = upward and (QR_MODULES - 1 - vertical) or vertical
-            for offset = 0, 1 do
-                local x = right - offset
-                if not fixed[y + 1][x + 1] then
-                    local dark = false
-                    if bit_index < total_bits then
-                        local byte = codewords[math.floor(bit_index / 8) + 1]
-                        dark = ((byte >> (7 - (bit_index % 8))) & 1) == 1
-                    end
-                    if qr_is_masked(mask, x, y) then
-                        dark = not dark
-                    end
-                    modules[y + 1][x + 1] = dark
-                    bit_index = bit_index + 1
-                end
-            end
-        end
-        right = right - 2
-    end
-
-    return modules
-end
-
-local function qr_penalty(modules)
-    local score = 0
-    local size = QR_MODULES
-
-    local function is_finder_row(row, start_column)
-        local a1 = modules[row][start_column]
-        local a2 = modules[row][start_column + 1]
-        local a3 = modules[row][start_column + 2]
-        local a4 = modules[row][start_column + 3]
-        local a5 = modules[row][start_column + 4]
-        local a6 = modules[row][start_column + 5]
-        local a7 = modules[row][start_column + 6]
-        local a8 = modules[row][start_column + 7]
-        local a9 = modules[row][start_column + 8]
-        local a10 = modules[row][start_column + 9]
-        local a11 = modules[row][start_column + 10]
-        local first = not a1 and not a2 and not a3 and not a4
-            and a5 and not a6 and a7 and a8 and a9 and not a10 and a11
-        local second = a1 and not a2 and a3 and a4 and a5
-            and not a6 and a7 and not a8 and not a9 and not a10 and not a11
-        return first or second
-    end
-
-    local function is_finder_column(column, start_row)
-        local a1 = modules[start_row][column]
-        local a2 = modules[start_row + 1][column]
-        local a3 = modules[start_row + 2][column]
-        local a4 = modules[start_row + 3][column]
-        local a5 = modules[start_row + 4][column]
-        local a6 = modules[start_row + 5][column]
-        local a7 = modules[start_row + 6][column]
-        local a8 = modules[start_row + 7][column]
-        local a9 = modules[start_row + 8][column]
-        local a10 = modules[start_row + 9][column]
-        local a11 = modules[start_row + 10][column]
-        local first = not a1 and not a2 and not a3 and not a4
-            and a5 and not a6 and a7 and a8 and a9 and not a10 and a11
-        local second = a1 and not a2 and a3 and a4 and a5
-            and not a6 and a7 and not a8 and not a9 and not a10 and not a11
-        return first or second
-    end
-
-    for y = 1, size do
-        local previous = modules[y][1]
-        local run = 1
-        for x = 2, size do
-            local value = modules[y][x]
-            if value == previous then
-                run = run + 1
-            else
-                if run >= 5 then
-                    score = score + 3 + run - 5
-                end
-                previous = value
-                run = 1
-            end
-        end
-        if run >= 5 then
-            score = score + 3 + run - 5
-        end
-        for x = 1, size - 10 do
-            if is_finder_row(y, x) then
-                score = score + 40
-            end
-        end
-    end
-
-    for x = 1, size do
-        local previous = modules[1][x]
-        local run = 1
-        for y = 2, size do
-            local value = modules[y][x]
-            if value == previous then
-                run = run + 1
-            else
-                if run >= 5 then
-                    score = score + 3 + run - 5
-                end
-                previous = value
-                run = 1
-            end
-        end
-        if run >= 5 then
-            score = score + 3 + run - 5
-        end
-        for y = 1, size - 10 do
-            if is_finder_column(x, y) then
-                score = score + 40
-            end
-        end
-    end
-
-    for y = 1, size - 1 do
-        for x = 1, size - 1 do
-            local value = modules[y][x]
-            if modules[y][x + 1] == value
-                and modules[y + 1][x] == value
-                and modules[y + 1][x + 1] == value then
-                score = score + 3
-            end
-        end
-    end
-
-    local dark_count = 0
-    for y = 1, size do
-        for x = 1, size do
-            if modules[y][x] then
-                dark_count = dark_count + 1
-            end
-        end
-    end
-    local total = size * size
-    local deviation = math.abs(dark_count * 20 - total * 10) // total
-    score = score + deviation * 10
-    return score
-end
-
-local function qr_encode(payload)
-    if type(payload) ~= "string" or #payload > QR_MAX_URL then
-        return nil
-    end
-
-    local bits = {}
-    local function append_bits(value, length)
-        for shift = length - 1, 0, -1 do
-            bits[#bits + 1] = (value >> shift) & 1
-        end
-    end
-
-    append_bits(4, 4)
-    append_bits(#payload, 8)
-    for index = 1, #payload do
-        append_bits(payload:byte(index), 8)
-    end
-
-    local capacity = QR_DATA_CODEWORDS * 8
-    if #bits > capacity then
-        return nil
-    end
-    for _ = 1, math.min(4, capacity - #bits) do
-        bits[#bits + 1] = 0
-    end
-    while #bits % 8 ~= 0 do
-        bits[#bits + 1] = 0
-    end
-
-    local data = {}
-    for index = 1, #bits, 8 do
-        local value = 0
-        for offset = 0, 7 do
-            value = (value << 1) | bits[index + offset]
-        end
-        data[#data + 1] = value
-    end
-    local pad = 0xEC
-    while #data < QR_DATA_CODEWORDS do
-        data[#data + 1] = pad
-        pad = pad == 0xEC and 0x11 or 0xEC
-    end
-
-    local blocks = {}
-    for block_index = 1, QR_BLOCK_COUNT do
-        local block_data = {}
-        local start_index = (block_index - 1) * QR_DATA_PER_BLOCK
-        for index = 1, QR_DATA_PER_BLOCK do
-            block_data[index] = data[start_index + index]
-        end
-        blocks[block_index] = {
-            data = block_data,
-            ec = rs_remainder(block_data, QR_EC_PER_BLOCK),
-        }
-    end
-
-    local codewords = {}
-    for index = 1, QR_DATA_PER_BLOCK do
-        for block_index = 1, QR_BLOCK_COUNT do
-            codewords[#codewords + 1] = blocks[block_index].data[index]
-        end
-    end
-    for index = 1, QR_EC_PER_BLOCK do
-        for block_index = 1, QR_BLOCK_COUNT do
-            codewords[#codewords + 1] = blocks[block_index].ec[index]
-        end
-    end
-
-    local best_matrix = nil
-    local best_score = nil
-    for mask = 0, 7 do
-        local matrix = qr_build_matrix(codewords, mask)
-        local score = qr_penalty(matrix)
-        if not best_score or score < best_score then
-            best_matrix = matrix
-            best_score = score
-        end
-    end
-    return best_matrix
-end
-
 local function rebuild_qr()
-    local url = build_page_url()
-    if not url then
-        qr_matrix = nil
-        return false
-    end
-    qr_matrix = qr_encode(url)
-    return qr_matrix ~= nil
+    qr_url = Contact.encode_url(config, PAGE_BASE, MAX_URL_BYTES)
+    return qr_url ~= nil
 end
 
 local function load_config()
@@ -780,32 +172,6 @@ local function add_hit(x, y, width, height, callback)
     end
 end
 
-local function draw_qr_modules(x, y, module_size, quiet_modules, matrix)
-    local origin_x = x + quiet_modules * module_size
-    local origin_y = y + quiet_modules * module_size
-    for row = 1, QR_MODULES do
-        local column = 1
-        while column <= QR_MODULES do
-            if matrix[row][column] then
-                local run = 1
-                while column + run <= QR_MODULES and matrix[row][column + run] do
-                    run = run + 1
-                end
-                cfill(
-                    origin_x + (column - 1) * module_size,
-                    origin_y + (row - 1) * module_size,
-                    run * module_size,
-                    module_size,
-                    G.INK
-                )
-                column = column + run
-            else
-                column = column + 1
-            end
-        end
-    end
-end
-
 local function display_label()
     if config.label ~= "" then
         return config.label
@@ -863,7 +229,7 @@ local function request_wallpaper()
     if pending_lock or lock_capture_ready then
         return
     end
-    if not qr_matrix then
+    if not qr_url then
         toast("请先完成停车码设置")
         return
     end
@@ -1042,10 +408,10 @@ local function finish_edit()
     if save_dirty and not persist_config() then
         toast("保存失败，退出前会再次尝试")
     end
-    if not qr_matrix then
+    if not qr_url then
         rebuild_qr()
     end
-    if not qr_matrix then
+    if not qr_url then
         toast("无法生成二维码，请缩短称呼")
         return
     end
@@ -1177,7 +543,7 @@ end
 local function draw_qr_frame(x, y)
     cfill(x, y, 500, 500, G.INK)
     cfill(x + 4, y + 4, 492, 492, G.PAPER)
-    draw_qr_modules(x + 5, y + 5, 10, 4, qr_matrix)
+    gfx.qr(x + 25, y + 25, 450, qr_url or "", G.INK, G.PAPER)
 end
 
 local function draw_portrait_poster(width, height)
@@ -1297,7 +663,7 @@ end
 
 local function draw_card(width, height, wallpaper)
     gfx.clear(G.PAPER)
-    if not qr_matrix then
+    if not qr_url then
         ctext(width * 0.5, height * 0.5 - 40, "停车码尚未生成", 34, true, G.INK, 1)
         return
     end
@@ -1657,7 +1023,7 @@ function on_init()
     if sys.doze then
         pcall(sys.doze, false)
     end
-    if has_valid_phone() and qr_matrix then
+    if has_valid_phone() and qr_url then
         screen = "card"
         show_controls(FIRST_HINT_MS)
     else

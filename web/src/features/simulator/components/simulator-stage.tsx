@@ -39,7 +39,7 @@ export function SimulatorStage({
     <main className="stage">
       <div className="stage-topbar">
         <div className="device-label">
-          <span className="eyebrow">Lumi for Pico · 固件 1.0.4+</span>
+          <span className="eyebrow">Lumi for Pico · 固件 1.0.8</span>
           <span id="screenMeta">
             {screen.panelWidth} × {screen.panelHeight}
             {uiSuffix} · {screen.landscape ? '横屏' : '竖屏'}

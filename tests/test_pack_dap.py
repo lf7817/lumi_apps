@@ -139,6 +139,25 @@ class PackDapTest(unittest.TestCase):
                 self.assertIn(".", source["appId"])
                 result = pack_dap(app_dir, output)
                 self.assertTrue(result.is_file())
+                expected_modules = {
+                    "payload/" + path.relative_to(app_dir / "src").as_posix()
+                    for path in (app_dir / "src").rglob("*.lua")
+                }
+                with zipfile.ZipFile(result) as archive:
+                    self.assertTrue(
+                        expected_modules <= set(archive.namelist()),
+                        f"{app_dir.name} missing modules",
+                    )
+
+    def test_require_probe_packages_its_module(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            result = pack_dap(
+                ROOT / "tools" / "require-probe",
+                Path(temporary),
+            )
+            with zipfile.ZipFile(result) as archive:
+                self.assertIn("payload/main.lua", archive.namelist())
+                self.assertIn("payload/lib/probe.lua", archive.namelist())
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ APP = ROOT / "apps" / "weather"
 MANIFEST = APP / "manifest.json"
 ICON = APP / "src" / "icons" / "read_0.png"
 MAIN = APP / "src" / "main.lua"
+SOURCE_FILES = sorted((APP / "src").rglob("*.lua"))
 
 
 def fail(message: str):
@@ -98,16 +99,21 @@ def run_tool(args: list[str]):
 
 def check_code():
     if shutil.which("texluac"):
-        run_tool(["texluac", "-p", str(MAIN.relative_to(ROOT))])
+        for source in SOURCE_FILES:
+            run_tool(["texluac", "-p", str(source.relative_to(ROOT))])
     if shutil.which("texlua"):
         run_tool(["texlua", "tools/check_weather_runtime.lua"])
 
-    text = MAIN.read_text(encoding="utf-8")
-    if len(text.encode("utf-8")) > 160_000:
+    main_text = MAIN.read_text(encoding="utf-8")
+    if len(main_text.encode("utf-8")) > 160_000:
         fail("main.lua grew beyond the compact weather-app budget")
-    for forbidden in ("io.open", "io.lines", "os.execute", "os.remove", "os.date"):
-        if forbidden in text:
-            fail(f"unexpected host I/O API: {forbidden}")
+    for source in SOURCE_FILES:
+        text = source.read_text(encoding="utf-8")
+        if source != MAIN and len(text.encode("utf-8")) > 128 * 1024:
+            fail(f"{source.relative_to(ROOT)} exceeds the 128 KiB module limit")
+        for forbidden in ("io.open", "io.lines", "os.execute", "os.remove", "os.date"):
+            if forbidden in text:
+                fail(f"unexpected host I/O API in {source.relative_to(ROOT)}: {forbidden}")
 
 
 def check_package():
@@ -121,11 +127,17 @@ def check_package():
                 "payload/i18n.json",
                 "payload/icons/read_0.png",
                 "payload/main.lua",
+                "payload/lib/weather_data.lua",
             }
             if not required <= names:
                 fail(f"DAP missing entries: {sorted(required - names)}")
             if archive.read("payload/main.lua") != MAIN.read_bytes():
                 fail("DAP main.lua differs from source")
+            for source in SOURCE_FILES:
+                module = source.relative_to(APP / "src").as_posix()
+                packaged = f"payload/{module}"
+                if archive.read(packaged) != source.read_bytes():
+                    fail(f"DAP {packaged} differs from source")
 
 
 def main():

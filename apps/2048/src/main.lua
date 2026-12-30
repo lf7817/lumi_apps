@@ -1,4 +1,5 @@
 local G = gfx.G
+local Board = require("lib.board")
 local SIZES = {3, 4, 5}
 local REFRESH_OPTIONS = {10, 20, 30, 60}
 local DEFAULT_REFRESH_STEPS = 30
@@ -207,60 +208,23 @@ local function sync_timer()
 end
 
 local function empty_grid(count)
-    local out = {}
-    for i = 1, count do
-        out[i] = 0
-    end
-    return out
+    return Board.empty(count)
 end
 
 local function clone_grid(source)
-    local out = {}
-    for i = 1, COUNT do
-        out[i] = source[i] or 0
-    end
-    return out
+    return Board.clone(source, COUNT)
 end
 
 local function has_target(target)
-    for i = 1, COUNT do
-        if (grid[i] or 0) >= target then
-            return true
-        end
-    end
-    return false
+    return Board.has_target(grid, COUNT, target)
 end
 
 local function max_tile()
-    local highest = 0
-    for i = 1, COUNT do
-        local value = grid[i] or 0
-        if value > highest then
-            highest = value
-        end
-    end
-    return highest
+    return Board.max_tile(grid, COUNT)
 end
 
 local function can_move()
-    for i = 1, COUNT do
-        if (grid[i] or 0) == 0 then
-            return true
-        end
-    end
-    for row = 0, N - 1 do
-        for col = 0, N - 1 do
-            local index = row * N + col + 1
-            local value = grid[index]
-            if col < N - 1 and value == grid[index + 1] then
-                return true
-            end
-            if row < N - 1 and value == grid[index + N] then
-                return true
-            end
-        end
-    end
-    return false
+    return Board.can_move(grid, N)
 end
 
 local function add_random_tile()
@@ -484,53 +448,10 @@ local function reset_game(size_override)
     over = not can_move()
 end
 
-local function merge_line(values)
-    local packed = {}
-    for i = 1, #values do
-        if values[i] ~= 0 then
-            packed[#packed + 1] = values[i]
-        end
-    end
-    local out = {}
-    local gain = 0
-    local index = 1
-    while index <= #packed do
-        if index < #packed and packed[index] == packed[index + 1] then
-            local merged = packed[index] * 2
-            out[#out + 1] = merged
-            gain = gain + merged
-            index = index + 2
-        else
-            out[#out + 1] = packed[index]
-            index = index + 1
-        end
-    end
-    while #out < #values do
-        out[#out + 1] = 0
-    end
-    return out, gain
-end
+local merge_line = Board.merge_line
 
 local function line_indices(dir, line)
-    local indices = {}
-    if dir == "left" then
-        for col = 0, N - 1 do
-            indices[#indices + 1] = line * N + col + 1
-        end
-    elseif dir == "right" then
-        for col = N - 1, 0, -1 do
-            indices[#indices + 1] = line * N + col + 1
-        end
-    elseif dir == "up" then
-        for row = 0, N - 1 do
-            indices[#indices + 1] = row * N + line + 1
-        end
-    else
-        for row = N - 1, 0, -1 do
-            indices[#indices + 1] = row * N + line + 1
-        end
-    end
-    return indices
+    return Board.line_indices(dir, line, N)
 end
 
 local function move(dir)

@@ -12,7 +12,9 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "apps" / "magic-tower-classic"
 SOURCE_FILE = ROOT / "tools" / "magic-tower-classic" / "main.source.lua"
+DATA_SOURCE_FILE = ROOT / "tools" / "magic-tower-classic" / "data.source.lua"
 BUILT_FILE = APP_DIR / "src" / "main.lua"
+DATA_BUILT_FILE = APP_DIR / "src" / "lib" / "tower_data.lua"
 ICON_FILE = APP_DIR / "src" / "icons" / "read_0.png"
 MANIFEST_FILE = APP_DIR / "manifest.json"
 RUNTIME_CHECK = ROOT / "tools" / "check_classic_magic_tower_runtime.lua"
@@ -104,11 +106,11 @@ def parse_maps(source):
     return parsed
 
 
-def check_data(source):
-    maps = parse_maps(source)
+def check_data(data_source, main_source):
+    maps = parse_maps(data_source)
     story_match = re.search(
         r"local STORY = \{(.*?)\n\}\n\nlocal HELP_CARDS",
-        source,
+        data_source,
         re.DOTALL,
     )
     assert story_match, "未找到剧情数据"
@@ -130,21 +132,22 @@ def check_data(source):
     assert required_story <= {name for name, _ in stories}
     monster_count = len(re.findall(
         r'^\s*\{\d+, \d+, \d+, \d+, \d+, "[^"]+", "\w+"\},$',
-        source,
+        data_source,
         re.M,
     ))
     assert monster_count == 33, f"怪物数量应为 33，实际为 {monster_count}"
-    assert "local BOARD_SIZE = GRID * STRIDE - GAP" in source
-    assert "local CELL = 58" in source
-    assert "local GAP = 2" in source
-    assert 'local SETTINGS_FILE = "settings.json"' in source
-    assert "auto_skip_battle" in source
-    assert "auto_skip_result" in source
-    assert "bgm = true" in source
-    assert "sfx_tracks" in source
-    assert "burst_tracks" in source
-    for forbidden in ("ui_scale", "ui_px", "design_width", "design_height"):
-        assert forbidden not in source, f"不应引入全局缩放层：{forbidden}"
+    assert "local BOARD_SIZE = GRID * STRIDE - GAP" in main_source
+    assert "local CELL = 58" in main_source
+    assert "local GAP = 2" in main_source
+    assert 'local SETTINGS_FILE = "settings.json"' in main_source
+    assert "auto_skip_battle" in main_source
+    assert "auto_skip_result" in main_source
+    assert "bgm = true" in main_source
+    assert "sfx_tracks" in main_source
+    assert "burst_tracks" in main_source
+    for source in (data_source, main_source):
+        for forbidden in ("ui_scale", "ui_px", "design_width", "design_height"):
+            assert forbidden not in source, f"不应引入全局缩放层：{forbidden}"
     assert maps[26][3 * GRID + 5] == 188
     assert maps[23][5 * GRID + 4] == 202
     assert maps[25][5 * GRID + 6] == 203
@@ -189,13 +192,13 @@ def check_manifest():
 
 def check_built_file():
     assert BUILT_FILE.exists(), "缺少构建后的 main.lua"
+    assert DATA_BUILT_FILE.exists(), "缺少构建后的 tower_data.lua"
     assert BUILT_FILE.stat().st_size < 145_000, "main.lua 过大"
+    assert DATA_BUILT_FILE.stat().st_size <= 128 * 1024, "tower_data.lua 超过 128 KiB"
     lua = shutil.which("texluac")
     if lua:
-        subprocess.run(
-            [lua, "-p", str(BUILT_FILE)],
-            check=True,
-        )
+        for path in (BUILT_FILE, DATA_BUILT_FILE):
+            subprocess.run([lua, "-p", str(path)], check=True)
     runtime_lua = shutil.which("texlua") or shutil.which("lua")
     if runtime_lua:
         result = subprocess.run(
@@ -209,8 +212,9 @@ def check_built_file():
 
 
 def main():
-    source = SOURCE_FILE.read_text(encoding="utf-8")
-    check_data(source)
+    main_source = SOURCE_FILE.read_text(encoding="utf-8")
+    data_source = DATA_SOURCE_FILE.read_text(encoding="utf-8")
+    check_data(data_source, main_source)
     check_manifest()
     check_built_file()
     print("经典魔塔数据、剧情、清单与四视口运行检查通过。")

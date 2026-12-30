@@ -41,6 +41,7 @@ The packer reads `manifest.json + src/` and emits the firmware runtime layout co
 ## Development Rules
 
 - Add applications under `apps/<app-id>/` and add them to the application table in `README.md`.
+- Put reusable Lua logic in `src/lib/*.lua`, return a table, and load it with `require("lib.module")`; keep lifecycle callbacks and application state in `src/main.lua`.
 - Maintainer-owned apps use a namespaced `appId`, normally `lf7817.<app-name>`. Preserve a contributor's existing valid namespace in external PRs.
 - Keep `docs/dap_developer_guide.md`, `tools/pack_dap.py`, `types/lumi_sdk.lua`, and `.luarc.json` as verbatim copies of the official SDK.
 - Use `tools/pack_dap.py` directly; do not add or maintain a second packaging wrapper.
