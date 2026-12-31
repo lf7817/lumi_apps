@@ -2,7 +2,7 @@
 .DS_Store
 **/.DS_Store
 
-# Local firmware dumps (use your own dump with tools/unpack_lmc.py)
+# Local firmware dumps
 /*.bin
 /*.hex
 
