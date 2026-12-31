@@ -315,6 +315,7 @@ local function boot(options)
         flushes = {},
         rings = {},
         rrects = {},
+        circles = {},
         text_count = 0,
         texts = {},
         text_infos = {},
@@ -428,6 +429,9 @@ local function boot(options)
             integer(color, "circle.color")
             point(cx - radius, cy - radius, "circle tl")
             point(cx + radius, cy + radius, "circle br")
+            state.circles[#state.circles + 1] = {
+                cx = cx, cy = cy, r = radius, color = color,
+            }
             state.gfx_calls = state.gfx_calls + 1
         end,
         line = function(x1, y1, x2, y2, stroke, color)
@@ -975,16 +979,16 @@ end)
 
 test("landscape home right column bottom aligns with the hero card", function()
     local b = boot_ready()
-    b.set_panel(1216, 684, true)
+    b.set_panel(1216, 684, false)
     b.api.actions.go_screen("home")
     b.state.rrects = {}
     b.env.on_draw()
     local hero_bottom = nil
     local preview_bottom = nil
     for _, item in ipairs(b.state.rrects) do
-        if item.x == 24 and item.w == 360 and item.h >= 500 then
+        if item.x == 24 and item.w == 326 and item.h >= 500 then
             hero_bottom = item.y + item.h
-        elseif item.x == 400 and item.w == 758 and item.y > 300 then
+        elseif item.x == 366 and item.w == 826 and item.y > 300 then
             preview_bottom = item.y + item.h
         end
     end
@@ -995,26 +999,57 @@ test("landscape home right column bottom aligns with the hero card", function()
     b.env.on_exit()
 end)
 
+test("landscape hero moves the weather icon below long temperatures", function()
+    local b = boot_ready()
+    b.set_panel(1216, 684, false)
+    b.api.actions.go_screen("home")
+    b.state.text_infos = {}
+    b.state.circles = {}
+    b.env.on_draw()
+    local degree, sun
+    for _, item in ipairs(b.state.text_infos) do
+        if item.size == 82 and item.text == "°" then
+            degree = item
+        end
+    end
+    for _, item in ipairs(b.state.circles) do
+        if item.cx < 350 and item.color == 255 and item.r >= 27 and item.r <= 29 then
+            sun = item
+        end
+    end
+    check(degree ~= nil and sun ~= nil, "landscape hero temperature and weather icon render")
+    check(degree.y + degree.size <= sun.cy - 49,
+        "negative temperature keeps the weather icon clear of the degree sign")
+    b.env.on_exit()
+end)
+
 test("portrait hero keeps breathing room around the temperature", function()
     local b = boot_ready()
     b.set_panel(684, 1216, false)
     b.api.actions.go_screen("home")
     b.state.text_infos = {}
+    b.state.rrects = {}
     b.env.on_draw()
-    local number, degree, condition, date
+    local number, degree, condition, date, hero
     for _, item in ipairs(b.state.text_infos) do
-        if item.size == 172 and item.text:match("^%-?%d+$") then
+        if item.size == 156 and item.text:match("^%-?%d+$") then
             number = item
-        elseif item.size == 88 and item.text == "°" then
+        elseif item.size == 80 and item.text == "°" then
             degree = item
-        elseif item.size == 40 and item.text == "晴朗" then
+        elseif item.size == 36 and item.text == "晴朗" then
             condition = item
-        elseif item.size == 24 and item.text:find("月", 1, true) then
+        elseif item.size == 22 and item.text:find("月", 1, true) then
             date = item
+        end
+    end
+    for _, item in ipairs(b.state.rrects) do
+        if item.x == 26 and item.w == 632 and item.h == 318 and item.radius == 28 then
+            hero = item
         end
     end
     check(number ~= nil and degree ~= nil and condition ~= nil and date ~= nil,
         "hero date, temperature, degree and condition are drawn")
+    check(hero ~= nil, "portrait hero uses the compact card size")
     check(degree.x >= number.x + number.measured, "degree sign stays right of the number")
     check(date.y + date.size + 6 <= number.y,
         "date leaves clear space above the temperature")
@@ -1027,7 +1062,7 @@ test("forecast preview marks the current hour with a light-gray cell", function(
     local b = boot_ready()
     for _, case in ipairs({
         {panel = {684, 1216, false}, radius = 18, min_x = 26, min_y = 890},
-        {panel = {1216, 684, false}, radius = 15, min_x = 400, min_y = 330},
+        {panel = {1216, 684, false}, radius = 15, min_x = 366, min_y = 330},
     }) do
         b.set_panel(case.panel[1], case.panel[2], case.panel[3])
         b.api.actions.go_screen("home")

@@ -1395,21 +1395,21 @@ function draw_hourly_preview_landscape(x, y, width, height)
 end
 
 local function draw_hero_portrait(x, y, width, height)
-    crrect(x, y, width, height, 30, C.ink)
+    crrect(x, y, width, height, 28, C.ink)
     local current = S.weather.current
     ctext(x + 28, y + 24, format_date_line(current.time, S.weather.utc_offset),
-        24, true, C.on_dark, 0, width * 0.62)
+        22, true, C.on_dark, 0, width * 0.62)
     local number = fmt_temp(current.temp):gsub("°$", "")
-    ctext(x + 26, y + 56, number, 172, true, C.paper, 0, width * 0.60)
-    local number_w = text_w(number, 172, true)
-    ctext(x + 26 + number_w + 2, y + 52, "°", 88, true, C.paper, 0, 100)
-    ctext(x + 28, y + 248, weather_name(current.code), 40, true, C.paper, 0, width * 0.52)
+    ctext(x + 26, y + 66, number, 156, true, C.paper, 0, width * 0.60)
+    local number_w = text_w(number, 156, true)
+    ctext(x + 26 + number_w + 2, y + 62, "°", 80, true, C.paper, 0, 100)
+    ctext(x + 28, y + 238, weather_name(current.code), 36, true, C.paper, 0, width * 0.52)
     local hi, low = hero_today_range()
     ctext(
         x + 28,
-        y + 300,
+        y + 282,
         L("最高 ", "High ") .. hi .. L(" · 最低 ", " · Low ") .. low,
-        27,
+        24,
         true,
         C.on_dark,
         0,
@@ -1417,24 +1417,24 @@ local function draw_hero_portrait(x, y, width, height)
     )
     draw_weather_icon(
         weather_kind(current.code),
-        x + width - 34 - 56,
-        y + 82 + 56,
-        58,
+        x + width - 30 - 50,
+        y + 80 + 50,
+        50,
         C.paper,
         C.ink,
         current.is_day >= 1 and 1 or 0
     )
     local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
-    local pill_h = 40
-    local pill_w = math.min(width * 0.42, math.ceil(text_w(feels_text, 20, true)) + 36)
+    local pill_h = 34
+    local pill_w = math.min(width * 0.42, math.ceil(text_w(feels_text, 18, true)) + 32)
     local pill_x = x + width - 28 - pill_w
-    local pill_y = y + 282
-    crrect(pill_x, pill_y, pill_w, pill_h, 20, C.on_dark)
+    local pill_y = y + 258
+    crrect(pill_x, pill_y, pill_w, pill_h, 17, C.on_dark)
     ctext_center(
         pill_x + pill_w * 0.5,
-        pill_y + (pill_h - 20 * 1.15) * 0.5,
+        pill_y + (pill_h - 18 * 1.15) * 0.5,
         feels_text,
-        20,
+        18,
         true,
         C.ink,
         pill_w - 10
@@ -1444,7 +1444,7 @@ end
 local function draw_home_metrics(x, y, width)
     local gap = 14
     local card_w = (width - gap) / 2
-    local card_h = 142
+    local card_h = 148
     local current = S.weather.current
     draw_metric_card(
         x, y, card_w, card_h,
@@ -1565,8 +1565,8 @@ local function draw_home_portrait()
         return
     end
     y = y + 16
-    draw_hero_portrait(pad, y, width, 350)
-    y = y + 350 + 14
+    draw_hero_portrait(pad, y, width, 318)
+    y = y + 318 + 14
     local metrics_h = draw_home_metrics(pad, y, width)
     y = y + metrics_h + 14
     draw_hourly_preview(pad, y, width, math.max(210, footer_y - 12 - y))
@@ -1581,7 +1581,7 @@ local function draw_home_landscape()
     local content_bottom = footer_y - 10
     local main_y = content_top
     local main_h = content_bottom - content_top
-    local left_w = 360
+    local left_w = 326
     local right_x = pad + left_w + 16
     local right_w = W - pad - right_x
     if not S.weather then
@@ -1597,44 +1597,51 @@ local function draw_home_landscape()
         return
     end
     local hero_x, hero_y, hero_h = pad, main_y, main_h
-    crrect(hero_x, hero_y, left_w, hero_h, 28, C.ink)
+    crrect(hero_x, hero_y, left_w, hero_h, 26, C.ink)
     local current = S.weather.current
-    ctext(hero_x + 24, hero_y + 20, format_date_line(current.time, S.weather.utc_offset),
-        21, true, C.on_dark, 0, left_w - 48)
+    ctext(hero_x + 22, hero_y + 18, format_date_line(current.time, S.weather.utc_offset),
+        19, true, C.on_dark, 0, left_w - 44)
     local number = fmt_temp(current.temp):gsub("°$", "")
-    ctext(hero_x + 22, hero_y + 126, number, 176, true, C.paper, 0, 260)
-    local number_w = text_w(number, 176, true)
-    ctext(hero_x + 22 + number_w + 2, hero_y + 122, "°", 92, true, C.paper, 0, 90)
+    local temp_size = #number >= 3 and 146 or 158
+    local degree_size = #number >= 3 and 76 or 82
+    ctext(hero_x + 20, hero_y + 122, number, temp_size, true, C.paper, 0, left_w - 40)
+    local number_w = text_w(number, temp_size, true)
+    ctext(hero_x + 20 + number_w + 2, hero_y + 118, "°",
+        degree_size, true, C.paper, 0, 90)
+    local icon_size = 98
+    local icon_x = hero_x + left_w - 22 - icon_size
+    local fits_beside = hero_x + 20 + number_w + 2 + degree_size * 0.35 <= icon_x - 8
+    local icon_top = fits_beside and 106 or hero_h - 128 - icon_size
     draw_weather_icon(
         weather_kind(current.code),
-        hero_x + left_w - 24 - 54,
-        hero_y + 112 + 54,
-        54,
+        icon_x + icon_size * 0.5,
+        hero_y + icon_top + icon_size * 0.5,
+        icon_size * 0.5,
         C.paper,
         C.ink,
         current.is_day >= 1 and 1 or 0
     )
-    ctext(hero_x + 24, hero_y + hero_h - 126, weather_name(current.code),
-        34, true, C.paper, 0, 220)
+    ctext(hero_x + 22, hero_y + hero_h - 114, weather_name(current.code),
+        30, true, C.paper, 0, 220)
     local hi, low = hero_today_range()
     ctext(
-        hero_x + 24,
-        hero_y + hero_h - 75,
+        hero_x + 22,
+        hero_y + hero_h - 65,
         L("最高 ", "High ") .. hi .. L(" · 最低 ", "Low ") .. low,
-        23,
+        21,
         true,
         C.on_dark,
         0,
-        left_w - 48
+        left_w - 44
     )
     local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
-    local feel_w = math.ceil(text_w(feels_text, 18, true)) + 30
-    local feel_h = 36
-    local feel_x = hero_x + left_w - 22 - feel_w
-    local feel_y = hero_y + hero_h - 88 - feel_h
-    crrect(feel_x, feel_y, feel_w, feel_h, 18, C.on_dark)
-    ctext_center(feel_x + feel_w * 0.5, feel_y + (feel_h - 18 * 1.15) * 0.5,
-        feels_text, 18, true, C.ink, feel_w - 8)
+    local feel_w = math.ceil(text_w(feels_text, 17, true)) + 28
+    local feel_h = 33
+    local feel_x = hero_x + left_w - 20 - feel_w
+    local feel_y = hero_y + hero_h - 80 - feel_h
+    crrect(feel_x, feel_y, feel_w, feel_h, 16, C.on_dark)
+    ctext_center(feel_x + feel_w * 0.5, feel_y + (feel_h - 17 * 1.15) * 0.5,
+        feels_text, 17, true, C.ink, feel_w - 8)
 
     local metrics_y = content_top
     local metrics_total = 226
