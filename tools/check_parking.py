@@ -165,6 +165,8 @@ def check_page():
         fail("page must not render URL parameters as HTML")
     if "decodeParkingContact" not in page or "decodeCompactPayload" not in codec:
         fail("parking page must decode its URL through the typed codec")
+    if "/simulator" in page or "打开模拟器" in page or "返回模拟器" in page:
+        fail("parking page must not link back to the simulator")
     for required in (
         "Content-Security-Policy",
         "wasm-unsafe-eval",

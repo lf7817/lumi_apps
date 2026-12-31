@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearch } from '@tanstack/react-router'
+import { useSearch } from '@tanstack/react-router'
 import {
-  ArrowLeft,
   CarFront,
   Check,
   Copy,
@@ -244,15 +243,6 @@ function InvalidCard() {
       <p className="mx-auto mt-4 max-w-md text-sm leading-7 text-[#657269]">
         这个停车码缺少有效的联系电话，或者二维码内容已经损坏。请让车主重新生成停车码。
       </p>
-      <Button
-        asChild
-        className="mt-8 h-11 rounded-xl bg-[#1c593e] px-5 hover:bg-[#154b33]"
-      >
-        <Link to="/simulator">
-          <ArrowLeft aria-hidden="true" />
-          打开模拟器
-        </Link>
-      </Button>
     </div>
   )
 }

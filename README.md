@@ -395,7 +395,7 @@ https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMz
 - 这样 Apple 相机、微信和其他扫码器都只负责打开同一个 HTTPS 页面，不依赖各扫码器对 `tel:` 二维码的兼容性。
 - 网页用原生 `<a href="tel:…">` 发起系统拨号，并显示完整号码、车牌、称呼、到车说明与复制号码按钮；微信内置浏览器若拦截拨号，会提示改用系统浏览器或复制号码。
 
-配套页面是统一 React SPA 的 `/parking` 路由，源码位于 [`web/src/features/parking/`](web/src/features/parking/)。二维码解包逻辑独立在 `codec/parking-contact.ts`，页面组件只消费经过校验的 `ParkingContact`；参数和模板都由 React 文本节点渲染，不把 URL 内容写入 HTML。构建会为 `/parking/` 生成共享同一应用入口的 SPA 文档壳，保证二维码深链直接访问成功。
+配套页面是统一 React SPA 的 `/parking` 路由，源码位于 [`web/src/features/parking/`](web/src/features/parking/)。二维码解包逻辑独立在 `codec/parking-contact.ts`，页面组件只消费经过校验的 `ParkingContact`；参数和模板都由 React 文本节点渲染，不把 URL 内容写入 HTML。构建会为 `/parking/` 生成共享同一应用入口的 SPA 文档壳，保证二维码深链直接访问成功。链接信息不完整时只提示让车主重新生成停车码，不提供跳转到模拟器或站点的入口。
 
 站点只加载同源脚本、样式和字体，不引入外部脚本或 CDN。全站共用一份 CSP：脚本只允许同源代码；WASM 编译仅对模拟器运行时开放 `'wasm-unsafe-eval'`，不开放 JavaScript `eval`。停车页使用自己的聚焦布局，不套模拟器侧栏或公共页头，也不会因为路由拆包加载模拟器的 worker、WASM 或 Lua 应用数据。
 

@@ -35,6 +35,7 @@ describe('parking page', () => {
     expect(screen.getByText('张先生')).toBeInTheDocument()
     expect(screen.getByText('车牌 沪A·12345')).toBeInTheDocument()
     expect(screen.getByText('联系信息已确认')).toBeInTheDocument()
+    expect(screen.queryByText(/模拟器/)).toBeNull()
     expect(document.title).toBe('停车联系 · 张先生')
   })
 
@@ -60,6 +61,12 @@ describe('parking page', () => {
       await screen.findByRole('heading', { name: '链接信息不完整' }),
     ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /拨打车主电话/ })).toBeNull()
+    expect(screen.queryByRole('link', { name: /模拟器/ })).toBeNull()
+    expect(
+      screen
+        .queryAllByRole('link')
+        .filter((link) => link.getAttribute('href')?.includes('simulator')),
+    ).toEqual([])
     expect(document.title).toBe('停车联系 · 信息不完整')
   })
 })
