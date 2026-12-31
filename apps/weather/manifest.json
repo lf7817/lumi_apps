@@ -17,7 +17,6 @@
   ],
   "capabilities": [
     "NETWORK.HTTP",
-    "POWER.KEEP_AWAKE",
     "STORAGE.FILES"
   ]
 }

@@ -4,9 +4,7 @@ local WeatherData = require("lib.weather_data")
 local SAVE_FILE = "save.json"
 local SAVE_VERSION = 1
 local CACHE_MS = 15 * 60 * 1000
-local WATCH_BAR_IDLE_MS = 15000
-local WATCH_BAR_ENTRY_MS = 5000
-local WATCH_MIN_REFRESH_SEC = 45 * 60
+local SLEEP_REFRESH_SEC = 60 * 60
 local WIFI_WAIT_MS = 60000
 local SMALL_PAD = 28
 local SMALL_GAP = 12
@@ -45,6 +43,10 @@ local function L(zh, en)
         return zh
     end
     return en
+end
+
+local function sleep_interval_text()
+    return L("每小时更新天气", "Refresh hourly")
 end
 
 local lang = "zh"
@@ -104,16 +106,10 @@ local S = {
     },
     input_mode = nil,
     watch = {
-        bar = false,
-        bar_at = 0,
+        active = false,
         restore_keys = true,
-        last_attempt_hour = nil,
         last_attempt_epoch = nil,
         refresh_count = 0,
-        show_hold_at = nil,
-        show_x = 0,
-        show_y = 0,
-        consume_up = false,
     },
     hour_page = 0,
     hour_selected = 1,
@@ -127,9 +123,6 @@ local hits = {}
 local ACT = {}
 local UI = {}
 local cleanup_app
-
-UI.WATCH_SHOW_MS = 800
-UI.WATCH_POLL_MS = 100
 
 local function I(value)
     return math.floor((tonumber(value) or 0) + 0.5)
@@ -615,42 +608,6 @@ local function current_local_epoch()
     return local_epoch(S.weather.current.time)
 end
 
-local function current_hour_key()
-    if not sys.time then
-        return nil
-    end
-    local ok, value = pcall(sys.time)
-    if not ok or type(value) ~= "table" or not value.ok then
-        return nil
-    end
-    return string.format(
-        "%04d%02d%02d%02d",
-        I(value.year), I(value.month), I(value.day), I(value.hour)
-    )
-end
-
-local function next_hour_label()
-    if not sys.time then
-        return "--:--"
-    end
-    local ok, value = pcall(sys.time)
-    if not ok or type(value) ~= "table" or not value.ok then
-        return "--:--"
-    end
-    return string.format("%02d:00", (I(value.hour) + 1) % 24)
-end
-
-local function battery_text()
-    if not sys.battery then
-        return "--"
-    end
-    local ok, value = pcall(sys.battery)
-    if not ok or not finite(value) or value < 0 then
-        return "--"
-    end
-    return tostring(clamp(I(value), 0, 100)) .. "%"
-end
-
 local function weather_max_prob(count)
     if not S.weather then
         return 0
@@ -865,26 +822,6 @@ local function draw_weather_icon(kind, cx, cy, radius, color, background, is_day
     end
 end
 
-local function draw_refresh_icon(cx, cy, radius, color)
-    local stroke = math.max(2, I(radius * 0.12))
-    local previous = nil
-    for index = 1, 11 do
-        local angle = -math.pi * 0.82 + index * math.pi * 1.65 / 11
-        local point = {
-            x = cx + math.cos(angle) * radius,
-            y = cy + math.sin(angle) * radius,
-        }
-        if previous then
-            cline(previous.x, previous.y, point.x, point.y, stroke, color)
-        end
-        previous = point
-    end
-    local ax = cx + math.cos(-math.pi * 0.82) * radius
-    local ay = cy + math.sin(-math.pi * 0.82) * radius
-    cline(ax, ay, ax + radius * 0.05, ay - radius * 0.42, stroke, color)
-    cline(ax, ay, ax + radius * 0.44, ay + radius * 0.02, stroke, color)
-end
-
 local function draw_back_icon(cx, cy, radius, color)
     local stroke = math.max(2, I(radius * 0.12))
     cline(cx + radius * 0.52, cy - radius * 0.42, cx - radius * 0.30, cy, stroke, color)
@@ -917,30 +854,6 @@ function UI.pin(cx, cy, scale)
     cline(cx + 5 * scale, cy + 3 * scale, cx, cy + 14 * scale, stroke, C.ink)
 end
 
-function UI.edit(cx, cy, radius)
-    local stroke = math.max(2, I(radius * 0.15))
-    local x0, y0 = cx - radius * 0.72, cy + radius * 0.72
-    local x1, y1 = cx + radius * 0.58, cy - radius * 0.58
-    cline(
-        x0 + radius * 0.16, y0 - radius * 0.30,
-        x1 - radius * 0.30, y1 + radius * 0.16,
-        stroke, C.ink
-    )
-    cline(
-        x0 + radius * 0.46, y0 - radius * 0.04,
-        x1 - radius * 0.04, y1 + radius * 0.48,
-        stroke, C.ink
-    )
-    cline(x0, y0, x0 + radius * 0.16, y0 - radius * 0.30, stroke, C.ink)
-    cline(x0, y0, x0 + radius * 0.46, y0 - radius * 0.04, stroke, C.ink)
-    cline(
-        x1 - radius * 0.30, y1 + radius * 0.16,
-        x1 - radius * 0.04, y1 + radius * 0.48,
-        stroke, C.ink
-    )
-    cline(cx - radius * 0.9, cy + radius * 0.95, cx + radius * 0.95, cy + radius * 0.95, stroke, C.ink)
-end
-
 local function refresh_size()
     local width, height = gfx.size()
     W = I(width)
@@ -952,6 +865,21 @@ local function updated_hm()
         return "--:--"
     end
     return format_hm(S.weather.current.time, S.weather.utc_offset)
+end
+
+local function next_refresh_label()
+    if not S.watch.active or not finite(S.watch.last_attempt_epoch) then
+        return "--:--"
+    end
+    local parts = local_parts(S.watch.last_attempt_epoch + SLEEP_REFRESH_SEC)
+    return string.format("%02d:%02d", parts.hour, parts.minute)
+end
+
+local function sleep_footer_text()
+    return L(
+        string.format("数据 %s · 下次 %s", updated_hm(), next_refresh_label()),
+        string.format("Data %s · Next %s", updated_hm(), next_refresh_label())
+    )
 end
 
 local function status_text()
@@ -1019,9 +947,6 @@ local function update_keys()
     elseif S.screen == "search" then
         left = L("返回", "Back")
         right = L("重搜", "Search")
-    elseif S.screen == "watch" then
-        left = L("退出", "Exit")
-        right = L("刷新", "Refresh")
     end
     if W > H then
         pcall(sys.keys, right, left)
@@ -1030,15 +955,40 @@ local function update_keys()
     end
 end
 
-local function draw_refresh_button(x, y, size)
-    thin_card(x, y, size, size, 20, C.paper)
-    draw_refresh_icon(x + size * 0.5, y + size * 0.5, size * 0.23, C.ink)
-    add_hit(x - 4, y - 4, size + 8, size + 8, function()
-        ACT.manual_refresh()
+local function draw_settings_button(x, y, size)
+    local cx = x + size * 0.5
+    local cy = y + size * 0.5
+    local radius = size * 0.29
+    local stroke = math.max(3, I(size * 0.075))
+    local points = {}
+    for index = 0, 5 do
+        local angle = -math.pi * 0.5 + index * math.pi / 3
+        points[#points + 1] = {
+            x = cx + math.cos(angle) * radius,
+            y = cy + math.sin(angle) * radius,
+        }
+    end
+    for index = 1, #points do
+        local a = points[index]
+        local b = points[index % #points + 1]
+        cline(
+            a.x,
+            a.y,
+            b.x,
+            b.y,
+            stroke,
+            C.ink
+        )
+        ccircle(a.x, a.y, stroke * 0.5, C.ink)
+    end
+    local ring = radius * 0.44
+    cring(cx - ring, cy - ring, ring * 2, ring * 2, ring, stroke, C.ink)
+    add_hit(x, y, size, size, function()
+        ACT.open_location()
     end)
 end
 
-local function draw_topbar_portrait(title, subtitle, show_refresh)
+local function draw_topbar_portrait(title, subtitle, show_settings)
     local x, y = 28, 24
     local width = W - 56
     ctext(x, y + 2, title, 34, true, C.ink, 0, width - 80)
@@ -1047,20 +997,20 @@ local function draw_topbar_portrait(title, subtitle, show_refresh)
         local sx = math.min(x + title_width + 12, x + width - 190)
         ctext(sx, y + 17, subtitle, 14, true, C.muted, 0, 170)
     end
-    if show_refresh ~= false then
-        draw_refresh_button(x + width - 58, y - 2, 58)
+    if show_settings ~= false then
+        draw_settings_button(x + width - 58, y - 2, 58)
     end
 end
 
-local function draw_topbar_landscape(title, subtitle, show_refresh)
+local function draw_topbar_landscape(title, subtitle, show_settings)
     local x, y = 24, 18
     local width = W - 48
     local title_width = text_w(title, 32, true)
     ctext(x, y + 2, title, 32, true, C.ink, 0, 300)
     local right_edge = x + width
-    local refresh_size = 54
-    if show_refresh ~= false then
-        draw_refresh_button(right_edge - refresh_size, y - 1, refresh_size)
+    local button_size = 54
+    if show_settings ~= false then
+        draw_settings_button(right_edge - button_size, y - 1, button_size)
     end
     local subtitle_x = x + title_width + 10
     local subtitle_w = 0
@@ -1070,13 +1020,11 @@ local function draw_topbar_landscape(title, subtitle, show_refresh)
     end
     local area_x = math.max(x + 260, subtitle_x + subtitle_w + 16)
     local area_right = right_edge
-        - (show_refresh == false and 0 or (refresh_size + 18))
-    local edit_radius = 10
-    local edit_cx = area_right - edit_radius - 2
+        - (show_settings == false and 0 or (button_size + 18))
     local line_y = y + 14
     UI.pin(area_x + 8, line_y + 11, 0.72)
     local text_x = area_x + 24
-    local max_text = math.max(100, edit_cx - edit_radius - 12 - text_x)
+    local max_text = math.max(100, area_right - 12 - text_x)
     ctext(
         text_x,
         line_y,
@@ -1087,7 +1035,6 @@ local function draw_topbar_landscape(title, subtitle, show_refresh)
         0,
         max_text
     )
-    UI.edit(edit_cx, y + 23, edit_radius)
     add_hit(area_x - 8, y - 4, area_right - area_x + 8, 54, function()
         ACT.open_location()
     end)
@@ -1098,10 +1045,9 @@ local function draw_tabs(x, y, width, height, active)
         {id = "home", text = L("现在", "Now")},
         {id = "hourly", text = L("逐时", "Hourly")},
         {id = "daily", text = L("7日", "7-day")},
-        {id = "watch", text = L("值守", "Watch")},
     }
     local gap = 8
-    local tab_width = (width - gap * 3) / 4
+    local tab_width = (width - gap * (#labels - 1)) / #labels
     for index, item in ipairs(labels) do
         local tx = x + (index - 1) * (tab_width + gap)
         if item.id == active then
@@ -1124,11 +1070,8 @@ local function draw_location_row(x, y, width, height)
     local pin_x = x + 12
     local pin_y = y + height * 0.5
     UI.pin(pin_x, pin_y, 1)
-    local edit_r = 10
-    local edit_cx = x + width - 16
     ctext(x + 30, y + (height - 23 * 1.15) * 0.5,
-        location_label(), 22, true, C.ink, 0, width - 72)
-    UI.edit(edit_cx, y + height * 0.5, edit_r)
+        location_label(), 22, true, C.ink, 0, width - 52)
     cline(x, y + height - 1, x + width, y + height - 1, 1, C.rule)
     add_hit(x, y, width, height, function()
         ACT.open_location()
@@ -1138,6 +1081,9 @@ end
 local function draw_footer(y, left_text, right_text)
     local pad = W > H and 24 or 28
     local default_left = footer_credit()
+    if S.watch.active and right_text == nil then
+        right_text = sleep_footer_text()
+    end
     ctext(
         pad,
         y,
@@ -2021,76 +1967,110 @@ local function draw_location_fallback(x, y, width, height)
     end)
 end
 
-local function draw_location_notes(x, y, width, height)
-    thin_card(x, y, width, height, 24, C.surface)
-    ctext(x + 22, y + 16, L("定位说明", "How location works"), 20, true, C.ink, 0, width - 44)
-    local items = {
-        {
-            title = L("自动定位", "IP location"),
-            text = L("IP 估算城市，VPN 或代理可能影响准确性",
-                "IP estimate; VPN/proxy may skew it"),
-        },
-        {
-            title = L("搜索城市", "City search"),
-            text = L("按城市名查询 Open-Meteo Geocoding",
-                "City name via Open-Meteo Geocoding"),
-        },
-        {
-            title = L("经纬度备用", "Coordinates fallback"),
-            text = L("仅在已知 WGS84 坐标时使用", "Only for known WGS84 coordinates"),
-        },
+local function draw_sleep_settings_card(x, y, width, height)
+    card(x, y, width, height, 24, C.paper, true)
+    cring(x, y, width, height, 24, 3, C.ink)
+    ctext(x + 24, y + 18, L("自动休眠", "AUTO-SLEEP"), 26, true, C.ink, 0, width - 160)
+    local state_text = S.watch.active and L("已开启", "On") or L("未开启", "Off")
+    local pill_w = S.watch.active and 84 or 92
+    local pill_x = x + width - 22 - pill_w
+    crrect(pill_x, y + 16, pill_w, 34, 17, C.surface)
+    ctext_center(pill_x + pill_w * 0.5, y + 24, state_text, 16, true, C.ink, pill_w - 10)
+    local notes = {
+        S.watch.active
+            and L("再次点击下方按钮可关闭。", "Tap the button again to cancel.")
+            or L("空闲约 15 秒后进入浅睡。", "Sleeps after ~15s idle."),
+        L("插着电源时不会进入休眠。", "Does not sleep while charging."),
+        sleep_interval_text(),
+        L("触摸/物理键暂停，按电源键唤醒。", "Touch/keys off; Power wakes."),
     }
-    local item_h = 66
-    for index, item in ipairs(items) do
-        local item_y = y + 54 + (index - 1) * item_h
-        ctext(x + 22, item_y, item.title, 18, true, C.ink, 0, width - 44)
-        ctext(x + 22, item_y + 28, item.text, 14, true, C.muted, 0, width - 44)
+    for index, note in ipairs(notes) do
+        ctext(
+            x + 24,
+            y + 58 + (index - 1) * 26,
+            note,
+            16,
+            false,
+            C.muted,
+            0,
+            width - 48
+        )
     end
+    local cell_w = (width - 48) * 0.5
+    ctext(x + 24, y + 170, L("数据时间", "DATA TIME"), 14, true, C.muted, 0, cell_w - 8)
+    ctext(x + 24 + cell_w, y + 170, L("下次刷新", "NEXT REFRESH"), 14, true, C.muted, 0, cell_w - 8)
+    ctext(x + 24, y + 192, updated_hm(), 24, true, C.ink, 0, cell_w - 8)
+    ctext(x + 24 + cell_w, y + 192, next_refresh_label(), 24, true, C.ink, 0, cell_w - 8)
+    local button_y = y + height - 76
+    local button_w = width - 48
+    if S.watch.active then
+        thin_card(x + 24, button_y, button_w, 54, 18, C.surface)
+        add_hit(x + 24, button_y, button_w, 54, function()
+            ACT.cancel_sleep()
+        end)
+    else
+        crrect(x + 24, button_y, button_w, 54, 18, C.ink)
+        add_hit(x + 24, button_y, button_w, 54, function()
+            ACT.enable_sleep()
+        end)
+    end
+    ctext_center(
+        x + width * 0.5,
+        button_y + 15,
+        S.watch.active and L("已开启休眠", "Sleep on") or L("自动休眠", "Auto-sleep"),
+        22,
+        true,
+        S.watch.active and C.ink or C.paper,
+        button_w - 16
+    )
 end
 
 local function draw_location_portrait()
     local pad = 28
     local width = W - pad * 2
     local y = 24
-    ctext(pad, y, L("设置地点", "Location"), 36, true, C.ink, 0, width * 0.58)
+    ctext(pad, y, L("设置", "Settings"), 36, true, C.ink, 0, width * 0.50)
     ctext(
         W - pad,
         y + 16,
-        L("自动定位 / 搜索城市 / 备用坐标", "Auto / City / Fallback"),
+        L("城市设置与自动休眠", "City and auto-sleep"),
         15,
         true,
         C.muted,
         2,
-        width * 0.42
+        width * 0.50
     )
     cline(pad, y + 58, W - pad, y + 58, 1, C.rule)
     y = y + 74
-    draw_location_summary_card(pad, y, width, 200)
-    y = y + 200 + 16
-    draw_location_primary(pad, y, width, 152)
-    y = y + 152 + 16
+    ctext(pad, y, L("城市设置", "CITY"), 22, true, C.ink, 0, width)
+    y = y + 34
+    draw_location_summary_card(pad, y, width, 150)
+    y = y + 150 + 12
+    draw_location_primary(pad, y, width, 118)
+    y = y + 118 + 12
     draw_location_action(
         pad,
         y,
         width,
-        128,
+        104,
         L("搜索城市", "Search city"),
         L("输入城市名 · 从 Open-Meteo 选择结果", "Type a city name · pick from Open-Meteo"),
         function()
             ACT.open_city_search()
         end
     )
-    y = y + 128 + 16
-    draw_location_fallback(pad, y, width, 88)
-    y = y + 88 + 16
-    draw_location_notes(pad, y, width, 248)
+    y = y + 104 + 12
+    draw_location_fallback(pad, y, width, 76)
+    y = y + 76 + 14
+    local sleep_h = clamp(H - 64 - y, 300, 340)
+    draw_sleep_settings_card(pad, y, width, sleep_h)
     if S.location_error then
-        ctext(pad, y + 256, S.location_error, 17, true, C.ink, 0, width)
+        ctext(pad, H - 62, S.location_error, 16, true, C.ink, 0, width)
     end
     ctext(
         pad,
         H - 38,
-        L("地点仅保存在本机", "Location stays on this device"),
+        L("设置仅保存在本机", "Settings stay on this device"),
         14,
         true,
         C.muted,
@@ -2105,11 +2085,11 @@ local function draw_location_landscape()
     local pad = 24
     local y = 18
     local width = W - pad * 2
-    ctext(pad, y, L("设置地点", "Location"), 32, true, C.ink, 0, 300)
+    ctext(pad, y, L("设置", "Settings"), 32, true, C.ink, 0, 300)
     ctext(
         W - pad,
         y + 12,
-        L("自动定位 / 搜索城市 / 经纬度备用", "Auto / City / Fallback"),
+        L("城市设置与自动休眠", "City and auto-sleep"),
         15,
         true,
         C.muted,
@@ -2121,25 +2101,27 @@ local function draw_location_landscape()
     local left_w = 360
     local right_x = pad + left_w + 24
     local right_w = W - right_x - pad
-    draw_location_summary_card(pad, content_y, left_w, 204)
-    draw_location_notes(pad, content_y + 220, left_w, 292)
-    draw_location_primary(right_x, content_y, right_w, 136)
+    ctext(pad, content_y, L("城市设置", "CITY"), 22, true, C.ink, 0, left_w)
+    draw_location_summary_card(pad, content_y + 34, left_w, 150)
+    local sleep_y = content_y + 198
+    draw_sleep_settings_card(pad, sleep_y, left_w, clamp(H - 62 - sleep_y, 300, 330))
+    draw_location_primary(right_x, content_y + 34, right_w, 118)
     draw_location_action(
         right_x,
-        content_y + 148,
+        content_y + 164,
         right_w,
-        118,
+        104,
         L("搜索城市", "Search city"),
         L("输入城市名 · 从 Open-Meteo 选择结果", "Type a city name · pick from Open-Meteo"),
         function()
             ACT.open_city_search()
         end
     )
-    draw_location_fallback(right_x, content_y + 278, right_w, 88)
+    draw_location_fallback(right_x, content_y + 280, right_w, 76)
     if S.location_error then
         ctext(
             right_x,
-            content_y + 378,
+            content_y + 370,
             S.location_error,
             16,
             true,
@@ -2151,7 +2133,7 @@ local function draw_location_landscape()
     ctext(
         pad,
         H - 28,
-        L("地点仅保存在本机", "Location stays on this device"),
+        L("设置仅保存在本机", "Settings stay on this device"),
         14,
         true,
         C.muted,
@@ -2976,382 +2958,6 @@ local function draw_daily()
     end
 end
 
-local function draw_watch_header(x, y, width, bar_open)
-    ctext(x, y, "WEATHER WATCH", 18, true, C.ink, 0, width * 0.5)
-    ctext(
-        x,
-        y + 28,
-        location_label(),
-        20,
-        true,
-        C.muted,
-        0,
-        width * 0.58
-    )
-    local right = bar_open and L("值守中 · 15秒后收起", "Watch · hides in 15s")
-        or format_date_line(S.weather.current.time, S.weather.utc_offset)
-    ctext(x + width, y + 2, right, 21, true, C.ink, 2, width * 0.40)
-    if S.city then
-        ctext(
-            x,
-            y + 52,
-            footer_credit(),
-            11,
-            true,
-            C.muted,
-            0,
-            width * 0.58
-        )
-    end
-end
-
-local function draw_watch_info_portrait(x, y, width)
-    cline(x, y, x + width, y, 2, C.ink)
-    local cell_w = width / 3
-    local labels = {
-        L("上次更新", "LAST UPDATE"),
-        L("下次自动更新", "NEXT UPDATE"),
-        L("电量", "BATTERY"),
-    }
-    local values = {updated_hm(), next_hour_label(), battery_text()}
-    for index = 1, 3 do
-        local left = x + (index - 1) * cell_w
-        if index > 1 then
-            cline(left, y + 8, left, y + 58, 1, C.rule)
-        end
-        ctext_center(left + cell_w * 0.5, y + 10, labels[index],
-            14, true, C.muted, cell_w - 8)
-        ctext_center(left + cell_w * 0.5, y + 32, values[index],
-            28, true, C.ink, cell_w - 8)
-    end
-    cline(x, y + 64, x + width, y + 64, 1, C.rule)
-end
-
-local function draw_watch_capsule(x, y, width, height)
-    crrect(x + 5, y + 5, width, height, height / 2, C.rule)
-    crrect(x, y, width, height, height / 2, C.surface)
-    cring(x, y, width, height, height / 2, 2, C.ink)
-    local cell_w = width / 3
-    local actions = {
-        {
-            label = L("退出值守", "Exit watch"),
-            draw = function(cx, cy)
-                draw_back_icon(cx, cy, 17, C.ink)
-            end,
-            fn = function()
-                ACT.exit_watch()
-            end,
-        },
-        {
-            label = L("立即刷新", "Refresh now"),
-            draw = function(cx, cy)
-                draw_refresh_icon(cx, cy, 15, C.ink)
-            end,
-            fn = function()
-                ACT.watch_refresh()
-            end,
-        },
-        {
-            label = L("清除残影", "Clear ghosting"),
-            draw = function(cx, cy)
-                draw_full_icon(cx, cy, 15, C.ink)
-            end,
-            fn = function()
-                ACT.watch_full_refresh()
-            end,
-        },
-    }
-    for index, action in ipairs(actions) do
-        local cell_x = x + (index - 1) * cell_w
-        if index > 1 then
-            cline(cell_x, y + 14, cell_x, y + height - 14, 1, C.rule)
-        end
-        local label_width = text_w(action.label, 20, true)
-        local total = 32 + 9 + label_width
-        local left = cell_x + (cell_w - total) * 0.5
-        action.draw(left + 16, y + height * 0.5)
-        ctext(left + 41, y + (height - 20 * 1.15) * 0.5,
-            action.label, 20, true, C.ink, 0, cell_w - 40)
-        add_hit(cell_x, y - 6, cell_w, height + 12, action.fn)
-    end
-end
-
-local function draw_watch_portrait()
-    local pad = 40
-    local width = W - pad * 2
-    local bar_open = S.watch.bar
-    local temp_y, temp_h, big_top, big_size
-    local cond_y, cond_h, info_y, foot_y
-    if bar_open then
-        temp_y, temp_h, big_top, big_size = 116, 360, 82, 224
-        cond_y, cond_h, info_y, foot_y = 492, 292, 808, 912
-    else
-        temp_y, temp_h, big_top, big_size = 126, 452, 126, 258
-        cond_y, cond_h, info_y, foot_y = 598, 352, 980, 1142
-    end
-    draw_watch_header(pad, bar_open and 30 or 34, width, bar_open)
-
-    crrect(pad, temp_y, width, temp_h, 44, C.ink)
-    ctext(pad + 28, temp_y + 26, L("现在", "NOW"), 19, true, C.paper, 0, 120)
-    ctemp_center(
-        pad + width * 0.5,
-        temp_y + big_top,
-        S.weather.current.temp,
-        big_size,
-        true,
-        C.paper,
-        width - 28
-    )
-    ctext(
-        pad + width - 28,
-        temp_y + temp_h - 46,
-        L("体感 ", "Feels ") .. fmt_temp(S.weather.current.feels),
-        18,
-        true,
-        C.rule,
-        2,
-        width * 0.42
-    )
-
-    crrect(pad, cond_y, width, cond_h, 44, C.paper)
-    cring(pad, cond_y, width, cond_h, 44, 4, C.ink)
-    local icon_x = pad + (bar_open and 112 or 130)
-    local icon_center_y = cond_y + cond_h * 0.5
-    draw_weather_icon(
-        weather_kind(S.weather.current.code),
-        icon_x,
-        icon_center_y,
-        bar_open and 56 or 70,
-        C.ink,
-        C.paper,
-        S.weather.current.is_day >= 1 and 1 or 0
-    )
-    local text_x = pad + (bar_open and 208 or 250)
-    local text_w_avail = pad + width - text_x - 24
-    ctext(text_x, cond_y + (bar_open and 40 or 58),
-        weather_name(S.weather.current.code),
-        bar_open and 50 or 60, true, C.ink, 0, text_w_avail)
-    ctext(
-        text_x,
-        cond_y + (bar_open and 106 or 134),
-        wind_direction_text(S.weather.current.wind_dir) .. " · "
-            .. fmt_short_num(S.weather.current.wind, 1) .. " m/s",
-        bar_open and 22 or 27,
-        true,
-        C.muted,
-        0,
-        text_w_avail
-    )
-    local hi, low = hero_today_range()
-    ctext(
-        text_x,
-        cond_y + (bar_open and 146 or 190),
-        L("最高 ", "High ") .. hi .. L(" / 最低 ", " / Low ") .. low,
-        bar_open and 27 or 31,
-        true,
-        C.ink,
-        0,
-        text_w_avail
-    )
-
-    draw_watch_info_portrait(pad, info_y, width)
-    if bar_open then
-        ctext(pad, foot_y, "Open-Meteo.com", 17, true, C.muted, 0, width * 0.5)
-        ctext(pad + width, foot_y, L("15 秒无操作自动收起", "Hides after 15 seconds"),
-            18, true, C.muted, 2, width * 0.48)
-        local capsule_y = H - 28 - 92
-        draw_watch_capsule(pad - 6, capsule_y, width + 12, 92)
-    else
-        ctext(pad, foot_y, L("长按屏幕 · 显示控制", "Long press · show controls"),
-            18, true, C.ink, 0, width * 0.55)
-        ctext(pad + width, foot_y, L("天气数据 · Open-Meteo.com", "Weather data · Open-Meteo.com"),
-            18, true, C.muted, 2, width * 0.43)
-    end
-end
-
-local function draw_watch_condition_landscape(x, y, width, height, compact)
-    crrect(x, y, width, height, compact and 34 or 42, C.paper)
-    cring(x, y, width, height, compact and 34 or 42, 4, C.ink)
-    local icon_radius = compact and 50 or 68
-    local icon_x = x + (compact and 78 or 92)
-    local icon_y = y + (compact and 88 or 138)
-    draw_weather_icon(
-        weather_kind(S.weather.current.code),
-        icon_x,
-        icon_y,
-        icon_radius,
-        C.ink,
-        C.paper,
-        S.weather.current.is_day >= 1 and 1 or 0
-    )
-    local text_x = x + (compact and 148 or 184)
-    local text_w = width - (text_x - x) - 24
-    ctext(text_x, y + (compact and 20 or 46),
-        weather_name(S.weather.current.code),
-        compact and 44 or 58, true, C.ink, 0, text_w)
-    ctext(
-        text_x,
-        y + (compact and 74 or 116),
-        wind_direction_text(S.weather.current.wind_dir) .. " · "
-            .. fmt_short_num(S.weather.current.wind, 1) .. " m/s"
-            .. L(" · 湿度 ", " · humidity ")
-            .. fmt_int(S.weather.current.humidity) .. "%",
-        compact and 20 or 26,
-        true,
-        C.muted,
-        0,
-        text_w
-    )
-    local hi, low = hero_today_range()
-    ctext(
-        text_x,
-        y + (compact and 108 or 162),
-        L("最高 ", "High ") .. hi .. L(" / 最低 ", " / Low ") .. low,
-        compact and 24 or 31,
-        true,
-        C.ink,
-        0,
-        text_w
-    )
-    local strip_y = y + (compact and 166 or 258)
-    local strip_h = height - (compact and 176 or 272)
-    cline(x + 26, strip_y, x + width - 26, strip_y, 1, C.rule)
-    local first = 1
-    local picks = {1, 9, 17, 23}
-    local cell_w = (width - 44) / 4
-    for position, index in ipairs(picks) do
-        local cell_x = x + 22 + (position - 1) * cell_w
-        if position > 1 then
-            cline(cell_x, strip_y + 10, cell_x, y + height - 14, 1, C.rule)
-        end
-        local time_text
-        if index == 1 then
-            time_text = L("现在", "Now")
-        else
-            time_text = format_hour_label(
-                S.weather.hourly.time[index], S.weather.utc_offset, false
-            )
-        end
-        ctext_center(cell_x + cell_w * 0.5, strip_y + 8, time_text,
-            15, true, C.muted, cell_w - 6)
-        draw_weather_icon(
-            weather_kind(S.weather.hourly.code[index]),
-            cell_x + cell_w * 0.5,
-            strip_y + (compact and 50 or 66),
-            compact and 17 or 22,
-            C.ink,
-            C.paper,
-            hourly_is_day(index)
-        )
-        ctemp_center(
-            cell_x + cell_w * 0.5,
-            y + height - (compact and 42 or 50),
-            S.weather.hourly.temp[index],
-            compact and 24 or 31,
-            true,
-            C.ink,
-            cell_w - 6
-        )
-    end
-end
-
-local function draw_watch_info_landscape(x, y, width, include_hint)
-    cline(x, y, x + width, y, 2, C.ink)
-    local columns = include_hint and 4 or 3
-    local cell_w = width / columns
-    local labels = {
-        L("上次更新", "LAST UPDATE"),
-        L("下次自动更新", "NEXT UPDATE"),
-        L("电量", "BATTERY"),
-    }
-    local values = {updated_hm(), next_hour_label(), battery_text()}
-    for index = 1, 3 do
-        local left = x + (index - 1) * cell_w
-        if index > 1 then
-            cline(left, y + 6, left, y + 48, 1, C.rule)
-        end
-        ctext_center(left + cell_w * 0.5, y + 7, labels[index],
-            13, true, C.muted, cell_w - 8)
-        ctext_center(left + cell_w * 0.5, y + 25, values[index],
-            23, true, C.ink, cell_w - 8)
-    end
-    if include_hint then
-        local left = x + 3 * cell_w
-        cline(left, y + 6, left, y + 48, 1, C.rule)
-        ctext(left + 16, y + 15, L("长按屏幕 · 显示控制", "Long press · controls"),
-            17, true, C.muted, 0, cell_w - 18)
-    end
-    cline(x, y + 54, x + width, y + 54, 1, C.rule)
-end
-
-local function draw_watch_landscape()
-    local bar_open = S.watch.bar
-    local pad = bar_open and 36 or 44
-    local width = W - pad * 2
-    local bar_h = 92
-    local capsule_y = H - 28 - bar_h
-    local card_y, card_h
-    local info_y, foot_y
-    if bar_open then
-        card_y, card_h = 88, 292
-        info_y, foot_y = 396, 456
-    else
-        card_y, card_h = 98, 470
-        info_y, foot_y = 582, 642
-    end
-    draw_watch_header(pad, bar_open and 20 or 28, width, bar_open)
-    local temp_w = bar_open and 404 or 474
-    crrect(pad, card_y, temp_w, card_h, bar_open and 34 or 42, C.ink)
-    ctext(pad + 26, card_y + 22, L("现在", "NOW"), 18, true, C.paper, 0, 100)
-    ctemp_center(
-        pad + temp_w * 0.5,
-        card_y + (bar_open and 56 or 128),
-        S.weather.current.temp,
-        bar_open and 172 or 246,
-        true,
-        C.paper,
-        temp_w - 28
-    )
-    ctext(
-        pad + temp_w - 24,
-        card_y + card_h - 42,
-        L("体感 ", "Feels ") .. fmt_temp(S.weather.current.feels),
-        18,
-        true,
-        C.rule,
-        2,
-        temp_w * 0.45
-    )
-    local cond_x = pad + temp_w + 22
-    local cond_w = pad + width - cond_x
-    draw_watch_condition_landscape(
-        cond_x,
-        card_y,
-        cond_w,
-        card_h,
-        bar_open
-    )
-    draw_watch_info_landscape(pad, info_y, width, not bar_open)
-    if bar_open then
-        ctext(pad, foot_y, "Open-Meteo.com", 15, true, C.muted, 0, width * 0.5)
-        ctext(pad + width, foot_y, L("整点更新 · 其余时间只检查时间", "Hourly update · checks only in between"),
-            15, true, C.muted, 2, width * 0.48)
-        draw_watch_capsule(pad, capsule_y, width, bar_h)
-    else
-        ctext(pad, foot_y, "Open-Meteo.com · CC BY 4.0", 15, true, C.muted, 0, width * 0.5)
-        ctext(pad + width, foot_y, L("整点更新 · 其余时间只检查时间", "Hourly update · checks only in between"),
-            15, true, C.muted, 2, width * 0.48)
-    end
-end
-
-local function draw_watch()
-    if W > H then
-        draw_watch_landscape()
-    else
-        draw_watch_portrait()
-    end
-end
-
 local function draw_current()
     local was_landscape = W > H
     refresh_size()
@@ -3370,8 +2976,6 @@ local function draw_current()
         draw_hourly()
     elseif S.screen == "daily" then
         draw_daily()
-    elseif S.screen == "watch" then
-        draw_watch()
     else
         draw_home()
     end
@@ -3409,12 +3013,6 @@ local function set_keys_visible(visible)
     end
 end
 
-local function set_keep_awake(enabled)
-    if sys.keep_awake then
-        pcall(sys.keep_awake, enabled == true)
-    end
-end
-
 local function set_doze(enabled)
     if sys.doze then
         pcall(sys.doze, enabled == true)
@@ -3422,38 +3020,40 @@ local function set_doze(enabled)
 end
 
 local function schedule_nonwatch()
-    if S.screen ~= "watch" and (S.waiting_wifi or S.ip.waiting_wifi) then
+    if S.waiting_wifi or S.ip.waiting_wifi then
         set_timer(1000)
     else
         set_timer(0)
     end
 end
 
-local function schedule_watch()
-    if S.screen ~= "watch" then
+local function schedule_sleep()
+    if not S.watch.active then
         return
     end
     set_doze(false)
-    if S.watch.show_hold_at then
-        set_timer(UI.WATCH_POLL_MS)
-        return
-    end
-    if S.waiting_wifi or S.watch.bar then
+    if S.waiting_wifi or S.ip.waiting_wifi then
         set_timer(1000)
+        set_doze(true)
         return
     end
-    local wait_ms = 5000
-    if sys.time then
-        local ok, value = pcall(sys.time)
-        if ok and type(value) == "table" and value.ok then
-            local second = tonumber(value.sec) or 0
-            wait_ms = (60 - second) * 1000 + 300
-            if wait_ms < 500 then
-                wait_ms = 500
-            end
-        end
+    local now_epoch = local_epoch_from_sys()
+    local last_epoch = S.watch.last_attempt_epoch
+    local remaining = SLEEP_REFRESH_SEC
+    if now_epoch and finite(last_epoch) then
+        remaining = last_epoch + SLEEP_REFRESH_SEC - now_epoch
     end
+    local wait_ms = clamp(remaining * 1000, 1000, SLEEP_REFRESH_SEC * 1000)
     set_timer(wait_ms)
+    set_doze(true)
+end
+
+local function schedule_current()
+    if S.watch.active then
+        schedule_sleep()
+    else
+        schedule_nonwatch()
+    end
 end
 
 local function api_url()
@@ -3619,6 +3219,11 @@ local function start_fetch(force)
         S.fetch_error = L("此设备不支持联网请求", "Networking is unavailable")
         return "error"
     end
+    if net.wifi_ensure then
+        pcall(net.wifi_ensure)
+    elseif sys.wifi_ensure then
+        pcall(sys.wifi_ensure)
+    end
     local url = api_url()
     if #url > 1023 then
         S.fetch_state = "error"
@@ -3664,11 +3269,7 @@ end
 
 local function begin_refresh(force, redraw_always)
     local outcome = start_fetch(force)
-    if S.screen == "watch" then
-        schedule_watch()
-    else
-        schedule_nonwatch()
-    end
+    schedule_current()
     if redraw_always or outcome == "waiting" or outcome == "error"
         or outcome == "offline" then
         present("page")
@@ -3680,7 +3281,7 @@ local function fallback_after_auto_ip()
     if S.location_is_default and not S.pending_id and needs_refresh() then
         start_fetch(true)
     end
-    schedule_nonwatch()
+    schedule_current()
 end
 
 function IP.finish_failure(origin, message)
@@ -3775,94 +3376,50 @@ function IP.next_provider(origin, attempt, message)
     return "error"
 end
 
-local function hide_watch_bar()
-    if S.screen ~= "watch" then
+local function begin_sleep()
+    if S.watch.active then
         return
     end
-    S.watch.bar = false
-    S.watch.show_hold_at = nil
-    set_keys_visible(false)
-    update_keys()
-    schedule_watch()
-    present("page")
-end
-
-local function show_watch_bar()
-    if S.screen ~= "watch" then
-        return
+    if S.screen == "location" then
+        S.screen = S.location_return or "home"
+        S.active_tab = S.screen
     end
-    S.watch.bar = true
-    S.watch.bar_at = current_ms()
-    set_keys_visible(true)
-    update_keys()
-    schedule_watch()
-    present("page")
-end
-
-local function enter_watch()
-    if not S.weather then
-        S.notice = L("先获取天气数据，再进入值守", "Load weather before entering watch mode")
-        if S.location then
-            begin_refresh(true, true)
-        else
-            ACT.open_editor()
-        end
-        return
-    end
+    S.watch.active = true
     S.watch.restore_keys = keys_are_visible()
-    S.screen = "watch"
-    S.active_tab = "watch"
-    S.waiting_wifi = false
-    S.watch.bar = true
-    S.watch.bar_at = current_ms() - (WATCH_BAR_IDLE_MS - WATCH_BAR_ENTRY_MS)
-    S.watch.show_hold_at = nil
-    S.watch.consume_up = false
     S.watch.refresh_count = 0
-    S.watch.last_attempt_hour = current_hour_key()
-    local now_epoch = local_epoch_from_sys()
-    local data_epoch = S.weather.current.time + S.weather.utc_offset
-    set_keep_awake(true)
     set_doze(false)
-    set_keys_visible(true)
-    if needs_refresh() then
-        S.watch.last_attempt_epoch = now_epoch or data_epoch
+    set_keys_visible(false)
+    local now_epoch = local_epoch_from_sys()
+    local data_epoch = S.weather and (S.weather.current.time + S.weather.utc_offset) or nil
+    if not data_epoch or needs_refresh()
+        or (now_epoch and now_epoch - data_epoch >= SLEEP_REFRESH_SEC) then
+        S.watch.last_attempt_epoch = now_epoch or data_epoch or 0
         start_fetch(true)
     else
         S.watch.last_attempt_epoch = data_epoch
     end
     update_keys()
-    schedule_watch()
+    schedule_sleep()
     present("full")
 end
 
-local function exit_watch()
-    if S.screen ~= "watch" then
+local function cancel_sleep()
+    if not S.watch.active then
         return
     end
-    local restore = S.watch.restore_keys
-    S.watch.bar = false
-    S.watch.show_hold_at = nil
-    S.screen = "home"
-    S.active_tab = "home"
-    S.waiting_wifi = false
+    S.watch.active = false
     set_timer(0)
     set_doze(false)
-    set_keep_awake(false)
-    set_keys_visible(restore)
+    set_keys_visible(S.watch.restore_keys)
     update_keys()
     schedule_nonwatch()
-    present("page")
+    present("full")
 end
 
-local function check_watch_due()
-    local key = current_hour_key()
-    if not key or key == S.watch.last_attempt_hour then
-        return
-    end
-    S.watch.last_attempt_hour = key
+local function check_sleep_due()
     local now_epoch = local_epoch_from_sys()
     local last_epoch = S.watch.last_attempt_epoch or 0
-    if not now_epoch or now_epoch - last_epoch < WATCH_MIN_REFRESH_SEC then
+    if not now_epoch or now_epoch - last_epoch < SLEEP_REFRESH_SEC then
         return
     end
     S.watch.last_attempt_epoch = now_epoch
@@ -3876,7 +3433,7 @@ local function check_watch_due()
 end
 
 local function check_wifi_wait()
-    local ip_waiting = S.ip.waiting_wifi and S.screen ~= "watch"
+    local ip_waiting = S.ip.waiting_wifi and not S.watch.active
     if not S.waiting_wifi and not ip_waiting then
         return
     end
@@ -3900,8 +3457,8 @@ local function check_wifi_wait()
         if S.waiting_wifi then
             S.waiting_wifi = false
             local outcome = start_fetch(true)
-            if S.screen == "watch" then
-                schedule_watch()
+            if S.watch.active then
+                schedule_sleep()
                 if outcome == "error" then
                     present("page")
                 end
@@ -3911,8 +3468,8 @@ local function check_wifi_wait()
                     present("page")
                 end
             end
-        elseif S.screen == "watch" then
-            schedule_watch()
+        elseif S.watch.active then
+            schedule_sleep()
         else
             schedule_nonwatch()
         end
@@ -3921,10 +3478,11 @@ local function check_wifi_wait()
     if S.waiting_wifi and current_ms() >= S.wifi_deadline then
         S.waiting_wifi = false
         S.fetch_state = "error"
-        if S.screen == "watch" then
-            S.fetch_error = L("Wi-Fi 尚未连接，下个整点再试",
-                "Wi-Fi is not connected; retry next hour")
-            schedule_watch()
+        if S.watch.active then
+            S.fetch_error = L("Wi-Fi 尚未连接，下个刷新周期再试",
+                "Wi-Fi is not connected; retry next interval")
+            schedule_sleep()
+            present("page")
         else
             S.fetch_error = L("Wi-Fi 尚未连接，请检查网络", "Wi-Fi is not connected")
             schedule_nonwatch()
@@ -3932,25 +3490,14 @@ local function check_wifi_wait()
         end
         return
     end
-    if S.screen == "watch" then
-        schedule_watch()
+    if S.watch.active then
+        schedule_sleep()
     else
         schedule_nonwatch()
     end
 end
 
 ACT.go_screen = function(id)
-    if id == "watch" then
-        enter_watch()
-        return
-    end
-    if S.screen == "watch" then
-        S.watch.bar = false
-        set_keep_awake(false)
-        set_doze(false)
-        set_timer(0)
-        set_keys_visible(S.watch.restore_keys)
-    end
     S.screen = id
     S.active_tab = id
     if id == "hourly" then
@@ -3965,49 +3512,43 @@ ACT.go_screen = function(id)
         S.day_selected = clamp(S.day_selected, 1, 7)
     end
     update_keys()
-    schedule_nonwatch()
+    schedule_current()
     present("page")
 end
 
 ACT.open_location = function()
     local previous = S.screen ~= "location" and S.screen or "home"
-    if previous == "watch" then
-        previous = "home"
-    end
     S.location_return = previous
     S.location_error = nil
     S.screen = "location"
     update_keys()
-    schedule_nonwatch()
+    schedule_current()
     present("page")
 end
 
 ACT.location_cancel = function()
     local target = S.location_return or "home"
-    if target == "location" or target == "watch" then
+    if target == "location" then
         target = "home"
     end
     S.screen = target
     S.active_tab = target
     S.location_error = nil
     update_keys()
-    schedule_nonwatch()
+    schedule_current()
     present("page")
 end
 
 ACT.ip_locate = function()
     S.location_error = nil
     local outcome = start_ip_locate("manual")
-    schedule_nonwatch()
+    schedule_current()
     present("page")
     return outcome
 end
 
 ACT.open_editor = function()
     local previous = S.screen ~= "editor" and S.screen or "location"
-    if previous == "watch" then
-        previous = "home"
-    end
     S.editor.return_screen = previous
     S.location_error = nil
     if S.ip.id then
@@ -4028,10 +3569,6 @@ ACT.open_editor = function()
 end
 
 ACT.manual_refresh = function()
-    if S.screen == "watch" then
-        ACT.watch_refresh()
-        return
-    end
     if not S.location then
         ACT.open_editor()
         return
@@ -4039,23 +3576,12 @@ ACT.manual_refresh = function()
     begin_refresh(true, true)
 end
 
-ACT.watch_refresh = function()
-    S.watch.last_attempt_hour = current_hour_key()
-    S.watch.last_attempt_epoch = local_epoch_from_sys()
-        or S.watch.last_attempt_epoch
-    S.watch.bar_at = current_ms()
-    begin_refresh(true, true)
+ACT.enable_sleep = function()
+    begin_sleep()
 end
 
-ACT.watch_full_refresh = function()
-    S.watch.bar_at = current_ms()
-    S.watch.refresh_count = 0
-    schedule_watch()
-    present("full")
-end
-
-ACT.exit_watch = function()
-    exit_watch()
+ACT.cancel_sleep = function()
+    cancel_sleep()
 end
 
 ACT.open_wifi_settings = function()
@@ -4184,7 +3710,7 @@ local function apply_location(lat, lon, city, source)
     persist()
     begin_refresh(true, false)
     update_keys()
-    schedule_nonwatch()
+    schedule_current()
     present("page")
 end
 
@@ -4372,10 +3898,9 @@ cleanup_app = function()
     S.cleaned = true
     set_timer(0)
     set_doze(false)
-    set_keep_awake(false)
-    if S.screen == "watch" then
+    if S.watch.active then
         set_keys_visible(S.watch.restore_keys)
-        S.watch.bar = false
+        S.watch.active = false
     end
     if S.pending_id and net and net.cancel then
         pcall(net.cancel, S.pending_id)
@@ -4415,57 +3940,6 @@ function on_draw()
 end
 
 function on_touch(ev, x, y)
-    if S.watch.consume_up then
-        if ev == "up" then
-            S.watch.consume_up = false
-            return
-        elseif ev ~= "down" then
-            return
-        end
-        S.watch.consume_up = false
-    end
-    if S.screen == "watch" then
-        if ev == "down" then
-            if not S.watch.bar then
-                S.watch.show_hold_at = current_ms()
-                S.watch.show_x = x
-                S.watch.show_y = y
-                schedule_watch()
-            end
-            return
-        elseif ev == "move" then
-            if S.watch.show_hold_at
-                and (math.abs(x - S.watch.show_x) > 24
-                    or math.abs(y - S.watch.show_y) > 24) then
-                S.watch.show_hold_at = nil
-                schedule_watch()
-            end
-            return
-        elseif ev == "up" then
-            if S.watch.show_hold_at then
-                local held = current_ms() - S.watch.show_hold_at
-                local moved = math.abs(x - S.watch.show_x) > 24
-                    or math.abs(y - S.watch.show_y) > 24
-                S.watch.show_hold_at = nil
-                if not moved and held >= UI.WATCH_SHOW_MS then
-                    show_watch_bar()
-                else
-                    schedule_watch()
-                end
-                return
-            end
-            if S.watch.bar then
-                local fn = hit_at(x, y)
-                if fn then
-                    fn()
-                else
-                    hide_watch_bar()
-                end
-            end
-            return
-        end
-        return
-    end
     if ev ~= "up" then
         return
     end
@@ -4475,33 +3949,10 @@ function on_touch(ev, x, y)
     end
 end
 
-function on_swipe()
-    if S.watch.show_hold_at then
-        S.watch.show_hold_at = nil
-        schedule_watch()
-    end
-end
-
 function on_key(key)
     refresh_size()
     local left_key = W > H and 2 or 0
     local right_key = W > H and 0 or 2
-    if S.screen == "watch" then
-        if key == left_key then
-            if S.watch.bar then
-                ACT.exit_watch()
-            else
-                show_watch_bar()
-            end
-        elseif key == right_key then
-            if S.watch.bar then
-                ACT.watch_refresh()
-            else
-                show_watch_bar()
-            end
-        end
-        return
-    end
     if S.screen == "location" then
         if key == left_key then
             ACT.location_cancel()
@@ -4537,29 +3988,14 @@ function on_key(key)
 end
 
 function on_timer()
-    if S.screen == "watch" then
-        if S.watch.show_hold_at then
-            if current_ms() - S.watch.show_hold_at >= UI.WATCH_SHOW_MS then
-                S.watch.show_hold_at = nil
-                S.watch.consume_up = true
-                show_watch_bar()
-                return
-            end
-            schedule_watch()
-            return
-        end
-        if S.watch.bar
-            and current_ms() - S.watch.bar_at >= WATCH_BAR_IDLE_MS then
-            hide_watch_bar()
-            return
-        end
-        if S.waiting_wifi then
+    if S.watch.active then
+        set_doze(false)
+        if S.waiting_wifi or S.ip.waiting_wifi then
             check_wifi_wait()
-            schedule_watch()
-            return
+        else
+            check_sleep_due()
         end
-        check_watch_due()
-        schedule_watch()
+        schedule_sleep()
     else
         check_wifi_wait()
     end
@@ -4567,35 +4003,11 @@ end
 
 function on_wake()
     refresh_size()
-    if S.screen == "watch" then
-        S.watch.bar = true
-        S.watch.bar_at = current_ms()
-        set_keys_visible(true)
-        local key = current_hour_key()
-        local stale = needs_refresh()
-        if not S.pending_id and not S.waiting_wifi then
-            if (key and key ~= S.watch.last_attempt_hour) or stale then
-                local now_epoch = local_epoch_from_sys()
-                local last_epoch = S.watch.last_attempt_epoch or 0
-                if now_epoch and (
-                    now_epoch - last_epoch >= WATCH_MIN_REFRESH_SEC
-                    or stale
-                ) then
-                    S.watch.last_attempt_hour = key or S.watch.last_attempt_hour
-                    S.watch.last_attempt_epoch = now_epoch
-                    start_fetch(true)
-                else
-                    S.watch.last_attempt_hour = key or S.watch.last_attempt_hour
-                end
-            end
-        end
-        if S.weather and not S.city then
-            start_reverse_lookup()
-        end
-        update_keys()
-        schedule_watch()
-        present("full")
-        return
+    if S.watch.active then
+        S.watch.active = false
+        set_doze(false)
+        set_timer(0)
+        set_keys_visible(S.watch.restore_keys)
     end
     if S.location and not S.pending_id and not S.waiting_wifi and needs_refresh() then
         start_fetch(true)
@@ -4604,20 +4016,25 @@ function on_wake()
         start_reverse_lookup()
     end
     update_keys()
-    schedule_nonwatch()
+    schedule_current()
     present("full")
 end
 
 function on_wifi(connected)
-    if connected and S.screen == "watch" and S.waiting_wifi then
+    if S.watch.active then
+        set_doze(false)
+    end
+    if connected and S.watch.active and S.waiting_wifi then
         S.waiting_wifi = false
         start_fetch(true)
-        schedule_watch()
+        schedule_sleep()
     end
-    if connected and S.ip.waiting_wifi and S.screen ~= "watch" then
+    if connected and S.ip.waiting_wifi then
         S.ip.waiting_wifi = false
         start_ip_locate(S.ip.origin or "manual")
-        if S.screen == "location" or S.screen == "home" then
+        if S.watch.active then
+            schedule_sleep()
+        elseif S.screen == "location" or S.screen == "home" then
             present("page")
         end
     end
@@ -4625,11 +4042,14 @@ function on_wifi(connected)
         and S.search.waiting_wifi and S.search.query ~= "" then
         start_city_search(S.search.query)
     end
-    if connected and S.waiting_wifi and S.screen ~= "watch" then
+    if connected and S.waiting_wifi and not S.watch.active then
         S.waiting_wifi = false
         start_fetch(true)
         schedule_nonwatch()
         present("page")
+    end
+    if S.watch.active then
+        schedule_sleep()
     end
 end
 
@@ -4649,6 +4069,10 @@ function on_input(ok, text)
 end
 
 function on_net(req_id, ok, status, payload)
+    local sleeping = S.watch.active
+    if sleeping then
+        set_doze(false)
+    end
     if S.ip.id ~= nil and req_id == S.ip.id then
         S.ip.id = nil
         S.ip.waiting_wifi = false
@@ -4676,11 +4100,17 @@ function on_net(req_id, ok, status, payload)
         end
         if result then
             apply_location(result.lat, result.lon, result.city, "ip")
+            if sleeping then
+                schedule_sleep()
+            end
             return
         end
         local outcome = IP.next_provider(origin, attempt, message)
         if outcome ~= "error" and (S.screen == "location" or S.screen == "home") then
             present("page")
+        end
+        if sleeping then
+            schedule_sleep()
         end
         return
     end
@@ -4706,6 +4136,9 @@ function on_net(req_id, ok, status, payload)
         if S.screen == "search" then
             present("page")
         end
+        if sleeping then
+            schedule_sleep()
+        end
         return
     end
     if S.reverse_id ~= nil and req_id == S.reverse_id then
@@ -4723,16 +4156,22 @@ function on_net(req_id, ok, status, payload)
             S.reverse_state = "idle"
             mark_dirty()
             persist()
-            if S.screen == "watch" then
-                schedule_watch()
+            if S.watch.active then
+                schedule_sleep()
             end
             present("page")
         else
             S.reverse_state = "error"
         end
+        if sleeping then
+            schedule_sleep()
+        end
         return
     end
     if req_id ~= S.pending_id then
+        if sleeping then
+            schedule_sleep()
+        end
         return
     end
     S.pending_id = nil
@@ -4762,31 +4201,25 @@ function on_net(req_id, ok, status, payload)
             persist()
             success = true
             start_reverse_lookup()
-            if S.screen == "hourly" then
-                S.hour_page = clamp(S.hour_page, 0, hour_page_count() - 1)
-                local per = hour_per_page()
-                S.hour_selected = clamp(
-                    S.hour_selected,
-                    S.hour_page * per + 1,
-                    math.min(24, S.hour_page * per + per)
-                )
-            end
+            S.hour_page = 0
+            S.hour_selected = 1
+            S.day_selected = 1
         else
             S.fetch_state = "error"
             S.fetch_error = L("天气响应不完整，已保留旧天气", "Incomplete weather response; previous data kept")
         end
     end
-    if S.screen == "watch" then
+    if S.watch.active then
         if success then
             S.watch.refresh_count = S.watch.refresh_count + 1
             if S.watch.refresh_count >= 6 then
                 S.watch.refresh_count = 0
-                schedule_watch()
+                schedule_sleep()
                 present("full")
                 return
             end
         end
-        schedule_watch()
+        schedule_sleep()
         present("page")
     else
         schedule_nonwatch()

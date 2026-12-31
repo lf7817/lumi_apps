@@ -63,9 +63,11 @@ def check_manifest():
         fail("invalid capabilities")
     if any(len(str(item).encode()) > 31 for item in capabilities):
         fail("capability exceeds 31 bytes")
-    for required in ("NETWORK.HTTP", "POWER.KEEP_AWAKE", "STORAGE.FILES"):
+    for required in ("NETWORK.HTTP", "STORAGE.FILES"):
         if required not in capabilities:
             fail(f"missing capability {required}")
+    if "POWER.KEEP_AWAKE" in capabilities:
+        fail("weather auto-sleep uses sys.doze and must not claim POWER.KEEP_AWAKE")
 
 
 def check_i18n():

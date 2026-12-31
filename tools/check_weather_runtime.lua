@@ -288,10 +288,14 @@ local function boot(options)
         clock_epoch = options.clock_epoch or BASE_CLOCK,
         timer_ms = 0,
         keep_awake = false,
+        keep_awake_calls = 0,
         doze = false,
         wifi_connected = options.wifi_connected ~= false,
         wifi_open_count = 0,
+        wifi_ensure_count = 0,
         exit_calls = 0,
+        toasts = {},
+        icons = {},
         request_behavior = "ok",
         request_count = 0,
         requests = {},
@@ -460,6 +464,14 @@ local function boot(options)
             return text_width(value, size)
         end,
         icon = function(name, x, y, size, stroke, color)
+            state.icons[#state.icons + 1] = {
+                name = name,
+                x = x,
+                y = y,
+                size = size,
+                stroke = stroke,
+                color = color,
+            }
             rect(x, y, size, size, "icon")
             integer(stroke, "icon.stroke")
             integer(color, "icon.color")
@@ -494,6 +506,7 @@ local function boot(options)
             state.timer_ms = value
         end,
         keep_awake = function(value)
+            state.keep_awake_calls = state.keep_awake_calls + 1
             state.keep_awake = value == true
         end,
         doze = function(value)
@@ -506,6 +519,13 @@ local function boot(options)
         open_wifi = function()
             state.wifi_open_count = state.wifi_open_count + 1
             return true
+        end,
+        wifi_ensure = function()
+            state.wifi_ensure_count = state.wifi_ensure_count + 1
+            return true
+        end,
+        toast = function(text)
+            state.toasts[#state.toasts + 1] = text
         end,
         exit = function()
             state.exit_calls = state.exit_calls + 1
@@ -790,10 +810,6 @@ test("weather response updates cache and all pages draw in four viewports", func
         b.env.on_draw()
         b.api.actions.editor_cancel()
         b.api.actions.location_cancel()
-        b.api.actions.go_screen("watch")
-        b.env.on_draw()
-        b.api.actions.exit_watch()
-        b.env.on_draw()
     end
     check(b.state.gfx_calls > 500, "viewports should render actual content")
     b.env.on_exit()
@@ -1204,185 +1220,218 @@ test("changing location drops the previous location weather cache", function()
     b.env.on_exit()
 end)
 
-test("watch mode follows flip-clock sleep, timer, control and cleanup flow", function()
+test("global sleep action keeps the current page and refreshes periodically", function()
     local b = boot_ready()
+    for _, screen in ipairs({"home", "hourly", "daily"}) do
+        b.api.actions.go_screen(screen)
+        b.state.texts = {}
+        b.env.on_draw()
+        check(not has_text(b.state.texts, "自动休眠"),
+            "forecast pages no longer carry the topbar sleep button")
+    end
+    b.api.actions.go_screen("daily")
     local requests_before = b.state.request_count
-    b.api.actions.go_screen("watch")
-    check(b.api.state().screen == "watch", "watch mode should open")
-    check(b.state.keep_awake, "watch mode keeps app awake")
-    check(not b.state.doze, "watch mode must not enter touch-disabling doze")
-    check(b.api.state().watch.bar, "watch mode shows controls briefly on entry")
-    check(b.state.keys_visible, "entry control bar shows system keys")
-    check(b.state.timer_ms == 1000, "open control bar uses one-second timer")
-    check(b.state.request_count == requests_before, "fresh cache should not request on watch entry")
+    b.api.actions.open_location()
+    check(b.api.state().location_return == "daily",
+        "settings remembers the page that opened it")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "设置"), "settings page opens")
+    check(has_text(b.state.texts, "城市设置"), "settings page includes city controls")
+    check(has_text(b.state.texts, "自动休眠"), "settings page includes auto-sleep")
+    check(has_text(b.state.texts, "空闲约 15 秒后进入浅睡。"),
+        "settings explains the firmware idle threshold")
+    check(has_text(b.state.texts, "插着电源时不会进入休眠。"),
+        "settings explains that charging prevents sleep")
+    check(has_text(b.state.texts, "每小时更新天气"),
+        "settings shows the normal hourly refresh wording")
+    check(has_text(b.state.texts, "触摸/物理键暂停，按电源键唤醒。"),
+        "settings explains wake behavior")
+    check(has_text(b.state.texts, "数据时间") and has_text(b.state.texts, "下次刷新"),
+        "settings shows data and next-refresh times")
 
-    b.advance(5000)
-    b.env.on_timer()
-    check(not b.api.state().watch.bar, "control bar auto-hides after entry window")
-    check(not b.state.keys_visible, "idle watch hides system keys")
-    check(b.state.timer_ms > 500 and b.state.timer_ms <= 60300,
-        "idle watch aligns timer to next minute")
-    check(b.state.timer_ms == 25300, "timer should target next minute plus offset")
-
-    local gfx_before_idle_tick = b.state.gfx_calls
-    local flushes_before_idle_tick = #b.state.flushes
-    b.env.on_timer()
-    check(b.state.request_count == requests_before, "same hour does not request again")
-    check(b.state.gfx_calls == gfx_before_idle_tick, "idle minute tick must not redraw")
-    check(#b.state.flushes == flushes_before_idle_tick, "idle minute tick must not flush")
-    check(not b.state.doze, "idle watch must keep touch-disabling doze off")
+    b.api.state().hour_page = 2
+    b.api.state().hour_selected = 14
+    b.api.state().day_selected = 5
+    b.api.actions.enable_sleep()
+    check(b.api.state().watch.active, "settings action enables global auto-sleep")
+    check(b.api.state().screen == "daily", "sleep keeps the selected page visible")
+    check(not b.state.keys_visible, "sleep hides the system key bar")
+    check(b.state.doze, "sleep enables doze")
+    check(b.state.timer_ms == 3600000, "sleep timer targets the next hourly refresh")
+    b.api.actions.go_screen("hourly")
+    check(b.api.state().screen == "hourly",
+        "tabs remain switchable before the host actually enters doze")
+    check(b.state.timer_ms == 3600000 and b.state.doze,
+        "switching tabs preserves the pending sleep timer")
+    b.api.actions.go_screen("daily")
+    b.api.actions.open_location()
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "已开启休眠"),
+        "settings button reflects the enabled sleep state")
+    b.api.actions.location_cancel()
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "数据 ") and has_text(b.state.texts, "下次 "),
+        "enabled sleep exposes data and next-refresh times on the page")
+    check(b.state.request_count == requests_before, "fresh cache skips an immediate request")
 
     b.set_clock(BASE_CLOCK + 3605)
     b.env.on_timer()
-    check(b.state.request_count == requests_before + 1, "new hour starts one weather request")
+    check(b.state.request_count == requests_before + 1,
+        "sleep timer starts one weather request")
     local request_id = b.state.last_request_id
     b.env.on_net(request_id, true, 200, b.json.encode(make_fixture(4)))
-    check(b.api.state().weather.current.temp == 4, "watch update replaces weather")
-    b.env.on_timer()
-    check(b.state.request_count == requests_before + 1, "same hour stays single-flight")
+    check(b.api.state().weather.current.temp == 4, "sleep refresh updates weather")
+    check(b.api.state().hour_page == 0 and b.api.state().hour_selected == 1,
+        "successful sleep refresh returns hourly selection to the current hour")
+    check(b.api.state().day_selected == 1,
+        "successful sleep refresh returns the 7-day view to today")
+    check(not b.state.keys_visible, "periodic refresh keeps the clean sleep view")
+    check(b.state.doze, "sleep resumes doze after refresh completion")
 
-    b.env.on_touch("down", 300, 300)
-    b.advance(200)
-    b.env.on_touch("up", 300, 300)
-    check(not b.api.state().watch.bar, "short tap does not reveal watch controls")
-    b.env.on_swipe()
-    check(not b.api.state().watch.bar, "swipe does not reveal watch controls")
-    b.env.on_touch("down", 300, 300)
-    b.advance(900)
-    b.env.on_timer()
-    check(b.api.state().watch.bar, "long press reveals watch controls")
-    check(b.state.keys_visible, "watch controls reveal keys")
-    b.env.on_touch("up", 300, 300)
-    check(b.api.state().watch.bar, "releasing after reveal keeps watch controls")
-    b.state.request_behavior = "no_wifi"
-    b.env.on_key(2)
-    check(b.api.state().fetch_state == "waiting_wifi",
-        "watch no-wifi enters a short Wi-Fi wait")
-    check(b.api.state().waiting_wifi, "watch waits for Wi-Fi instead of giving up")
-    check(b.state.timer_ms == 1000, "watch Wi-Fi wait uses a short poll timer")
-    b.state.request_behavior = "ok"
-    b.advance(15000)
-    b.env.on_timer()
-    check(not b.api.state().watch.bar, "controls hide after 15 seconds")
-    check(not b.state.keys_visible, "keys hide with controls")
-    b.state.wifi_connected = true
-    local before_wifi_retry = b.state.request_count
-    b.env.on_timer()
-    check(not b.api.state().waiting_wifi, "Wi-Fi poll clears watch wait")
-    check(b.state.request_count == before_wifi_retry + 1,
-        "watch retries refresh once Wi-Fi is ready")
-    b.env.on_net(b.state.last_request_id, true, 200, b.json.encode(make_fixture(5)))
-    check(b.api.state().weather.current.temp == 5, "watch retry updates weather")
-
-    b.env.on_key(0)
-    check(b.api.state().screen == "watch", "left key must not exit idle watch")
-    check(b.api.state().watch.bar, "left key opens watch controls when idle")
-    b.env.on_touch("down", 100, 1100)
-    b.env.on_touch("up", 100, 1100)
-    check(b.api.state().screen == "home",
-        "control bar exit still works with one tap")
-    check(not b.state.keep_awake, "leaving watch releases keep_awake")
-    check(b.state.timer_ms == 0, "leaving watch stops timer")
-    check(b.state.keys_visible, "leaving watch restores keys")
-
-    b.api.actions.go_screen("watch")
-    b.advance(5000)
-    b.env.on_timer()
-    check(not b.api.state().watch.bar, "second watch entry can idle")
-    b.api.actions.exit_watch()
-    b.api.actions.go_screen("watch")
+    b.api.state().weather.current.time = BASE_CLOCK + 3605 - OFFSET
+    b.env.on_wake()
+    check(not b.api.state().watch.active, "power wake leaves auto-sleep")
+    check(b.api.state().screen == "daily", "power wake restores the same page")
+    check(b.state.keys_visible, "power wake restores the system key bar")
+    check(b.state.timer_ms == 0, "power wake stops the sleep timer")
+    check(not b.state.doze, "power wake disables doze")
     b.env.on_exit()
-    check(not b.state.keep_awake, "on_exit clears keep_awake")
-    check(b.state.timer_ms == 0, "on_exit stops timer")
-    check(not b.state.doze, "on_exit leaves doze disabled")
 end)
 
-test("watch hourly update waits for Wi-Fi after sleep", function()
+test("auto-sleep can be cancelled before doze starts", function()
     local b = boot_ready()
-    b.api.actions.go_screen("watch")
-    b.advance(5000)
+    b.api.actions.go_screen("daily")
+    b.env.on_draw()
+    b.env.on_touch("up", 625, 50)
+    check(b.api.state().screen == "location",
+        "top-right gear opens the settings page")
+    b.env.on_draw()
+    b.env.on_touch("up", 300, 920)
+    check(b.api.state().watch.active, "sleep starts from settings")
+    b.api.actions.open_location()
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "已开启休眠"),
+        "enabled sleep button is visible in settings")
+    check(has_text(b.state.texts, "再次点击下方按钮可关闭。"),
+        "settings explains how to cancel before sleep begins")
+    b.api.actions.cancel_sleep()
+    check(not b.api.state().watch.active, "settings action cancels enabled sleep")
+    check(b.state.keys_visible, "cancelling sleep restores system keys")
+    check(b.state.timer_ms == 0, "cancelling sleep stops its timer")
+    check(not b.state.doze, "cancelling sleep disables doze")
+    b.api.actions.location_cancel()
+    check(b.api.state().screen == "daily", "cancelling keeps normal navigation working")
+    b.env.on_exit()
+end)
+
+test("sleep asks firmware to ensure Wi-Fi before requesting", function()
+    local b = boot_ready()
+    b.api.actions.enable_sleep()
+    check(b.state.doze, "confirmed sleep enables doze")
+    local requests_before = b.state.request_count
+    local ensure_before = b.state.wifi_ensure_count
+    b.set_clock(BASE_CLOCK + 3605)
     b.env.on_timer()
-    check(not b.api.state().watch.bar, "watch control bar is idle")
+    check(b.state.request_count == requests_before + 1,
+        "sleep refresh starts one request")
+    check(b.state.wifi_ensure_count > ensure_before,
+        "sleep asks firmware to ensure Wi-Fi before requesting")
+    check(b.state.doze, "sleep re-enters doze while the request is pending")
+    b.api.state().hour_page = 2
+    b.api.state().hour_selected = 12
+    b.api.state().day_selected = 4
+    b.env.on_net(b.state.last_request_id, false, 0, nil, {})
+    check(b.api.state().fetch_state == "error", "failed refresh records an error")
+    check(b.state.doze, "failed refresh re-enters doze without an extra wake window")
+    check(b.api.state().hour_page == 2 and b.api.state().hour_selected == 12,
+        "failed refresh preserves the hourly selection")
+    check(b.api.state().day_selected == 4,
+        "failed refresh preserves the selected day")
+    b.env.on_exit()
+end)
+
+test("sleep update waits for Wi-Fi after the hourly wake", function()
+    local b = boot_ready()
+    b.api.actions.enable_sleep()
     local before = b.state.request_count
     b.set_clock(BASE_CLOCK + 3605)
     b.state.request_behavior = "no_wifi"
     b.env.on_timer()
     check(b.state.request_count == before + 1,
-        "hourly tick attempts one automatic refresh")
+        "periodic tick attempts one automatic refresh")
     check(b.api.state().fetch_state == "waiting_wifi",
-        "hourly no-wifi waits instead of skipping the hour")
-    check(b.api.state().waiting_wifi, "watch keeps a Wi-Fi wait state")
-    check(b.state.timer_ms == 1000, "watch Wi-Fi wait polls once per second")
+        "periodic no-wifi waits instead of skipping the interval")
+    check(b.api.state().waiting_wifi, "sleep keeps a Wi-Fi wait state")
+    check(b.state.timer_ms == 1000, "sleep Wi-Fi wait polls once per second")
     b.state.wifi_connected = true
     b.state.request_behavior = "ok"
     b.env.on_wifi(true, "test-wifi")
-    check(not b.api.state().waiting_wifi, "on_wifi clears watch wait")
+    check(not b.api.state().waiting_wifi, "on_wifi clears sleep wait")
     check(b.state.request_count == before + 2,
-        "on_wifi retries the hourly refresh immediately")
+        "on_wifi retries the periodic refresh immediately")
     local request_id = b.state.last_weather_request_id
-    check(request_id ~= nil, "hourly retry issues a weather request")
+    check(request_id ~= nil, "periodic retry issues a weather request")
     b.env.on_net(request_id, true, 200, b.json.encode(make_fixture(8)))
     check(b.api.state().weather.current.temp == 8,
-        "retried hourly refresh updates weather")
+        "retried periodic refresh updates weather")
     b.env.on_exit()
 
     local expired = boot_ready()
-    expired.api.actions.go_screen("watch")
-    expired.advance(5000)
-    expired.env.on_timer()
+    expired.api.actions.enable_sleep()
     expired.set_clock(BASE_CLOCK + 3605)
     expired.state.request_behavior = "no_wifi"
     expired.state.wifi_connected = false
     expired.env.on_timer()
-    check(expired.api.state().waiting_wifi, "watch starts bounded Wi-Fi wait")
+    check(expired.api.state().waiting_wifi, "sleep starts bounded Wi-Fi wait")
     expired.advance(61000)
     expired.env.on_timer()
-    check(not expired.api.state().waiting_wifi, "watch Wi-Fi wait has a deadline")
+    check(not expired.api.state().waiting_wifi, "sleep Wi-Fi wait has a deadline")
     check(expired.api.state().fetch_state == "error",
         "expired Wi-Fi wait records an error")
     check(expired.state.timer_ms > 500,
-        "watch returns to minute scheduling after Wi-Fi wait")
+        "sleep returns to hourly scheduling after Wi-Fi wait")
     expired.set_clock(BASE_CLOCK + 3605 + 180)
     expired.state.wifi_connected = true
     expired.state.request_behavior = "ok"
     local wake_before = expired.state.request_count
     expired.env.on_wake()
     check(expired.state.request_count == wake_before + 1,
-        "wake immediately retries stale weather after a failed hour")
+        "wake immediately retries stale weather after a failed interval")
     check(expired.api.state().fetch_state == "loading",
         "wake retry starts a fresh request")
     expired.env.on_exit()
 end)
 
-test("watch cooldown avoids double refresh around an hour boundary", function()
+test("sleep refreshes after one hour without duplicate requests", function()
     local b = boot_ready()
-    local entry_clock = BASE_CLOCK + 59 * 60
+    local entry_clock = epoch(2026, 12, 28, 14, 9, 30)
     b.set_clock(entry_clock)
-    b.api.state().weather.current.time = entry_clock - OFFSET - 300
+    b.api.state().weather.current.time = entry_clock - OFFSET - 10 * 60
     local before = b.state.request_count
-    b.api.actions.go_screen("watch")
-    check(b.state.request_count == before, "fresh cache does not request on watch entry")
-    b.set_clock(entry_clock + 35)
+    b.api.actions.enable_sleep()
+    check(b.state.request_count == before, "fresh data does not request immediately")
+    check(b.state.timer_ms == 50 * 60 * 1000, "sleep timer targets the remaining hour")
+    b.set_clock(entry_clock + 50 * 60 + 5)
     b.env.on_timer()
-    check(b.state.request_count == before, "cooldown skips the near-boundary hour")
-    b.set_clock(entry_clock + 3600 + 35)
+    check(b.state.request_count == before + 1, "hourly interval refreshes once")
     b.env.on_timer()
-    check(b.state.request_count == before + 1, "next eligible hour refreshes once")
+    check(b.state.request_count == before + 1, "same interval does not duplicate the request")
     b.env.on_exit()
 end)
 
-test("wake catches up overdue watch data", function()
+test("power wake exits sleep and catches up stale weather", function()
     local b = boot_ready()
-    b.api.actions.go_screen("watch")
-    b.advance(5000)
-    b.env.on_timer()
-    check(not b.api.state().watch.bar, "watch idles")
+    b.api.actions.enable_sleep()
     local before = b.state.request_count
     b.set_clock(BASE_CLOCK + 3605)
     b.env.on_wake()
-    check(b.api.state().watch.bar, "wake reveals controls")
-    check(b.state.request_count == before + 1, "wake catches up overdue hour")
-    check(b.state.keys_visible, "wake restores visible controls")
+    check(not b.api.state().watch.active, "power wake leaves sleep mode")
+    check(b.state.request_count == before + 1, "wake catches up stale weather")
+    check(b.state.keys_visible, "wake restores visible system keys")
     b.env.on_exit()
 end)
 
@@ -1629,7 +1678,8 @@ test("location hub hides coordinates and landscape topbar has a settings entry",
         "tapping the landscape edit icon opens the hub")
     b.state.texts = {}
     b.env.on_draw()
-    check(has_text(b.state.texts, "设置地点"), "landscape location page renders")
+    check(has_text(b.state.texts, "设置") and has_text(b.state.texts, "城市设置"),
+        "landscape settings page renders")
     b.api.actions.location_cancel()
     b.api.actions.go_screen("hourly")
     b.state.texts = {}
@@ -1684,7 +1734,7 @@ test("manual IP locate retries after Wi-Fi returns", function()
     b.env.on_exit()
 end)
 
-test("watch full-progress save remains small and debuggable", function()
+test("full-progress save remains small and debuggable", function()
     local b = boot_ready()
     local raw = b.save_text()
     check(#raw > 1000, "weather snapshot should actually be persisted")
