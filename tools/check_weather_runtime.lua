@@ -1003,7 +1003,7 @@ test("landscape home right column bottom aligns with the hero card", function()
     b.env.on_exit()
 end)
 
-test("landscape hero keeps the three-row weather layout aligned", function()
+test("landscape hero keeps the vertical weather layout aligned", function()
     local b = boot_ready()
     b.set_panel(1216, 684, false)
     b.api.actions.go_screen("home")
@@ -1011,10 +1011,12 @@ test("landscape hero keeps the three-row weather layout aligned", function()
     b.state.circles = {}
     b.state.rrects = {}
     b.env.on_draw()
-    local degree, sun, range, feels
+    local degree, sun, range, feels, date
     for _, item in ipairs(b.state.text_infos) do
         if item.text == "°" and item.size >= 48 and item.size <= 82 then
             degree = item
+        elseif item.size == 19 and item.text:find("月", 1, true) then
+            date = item
         elseif item.size == 21 and item.text:find("最高", 1, true) then
             range = item
         elseif item.size == 17 and item.text:find("体感", 1, true) then
@@ -1034,12 +1036,15 @@ test("landscape hero keeps the three-row weather layout aligned", function()
     end
     check(degree ~= nil and sun ~= nil,
         "landscape hero temperature and weather icon render")
+    check(date ~= nil and date.x == 187, "landscape date is centered in the hero")
     check(range ~= nil and feels ~= nil, "landscape bottom row renders")
     check(condition_pill ~= nil, "landscape condition uses the black pill")
     check(math.abs((range.y + 21 * 0.575) - (feels.y + 17 * 0.575)) <= 1.5,
         "landscape range and feels pills share the same center line")
     check(condition_pill.y > sun.cy,
         "condition pill sits below the weather icon")
+    check(condition_pill.y - (sun.cy + 49) >= 16,
+        "condition pill leaves safe space below the weather icon")
     check(math.abs(condition_pill.x + condition_pill.w * 0.5 - sun.cx) <= 2,
         "condition pill is centered under the weather icon")
     b.env.on_exit()
@@ -1093,6 +1098,9 @@ test("portrait hero keeps breathing room around the temperature", function()
     check(hero.color == 187, "portrait hero uses the light-gray fill")
     check(condition_pill ~= nil, "hero condition uses the black pill")
     check(feel_pill ~= nil and sun ~= nil, "hero feels pill and weather icon are drawn")
+    check(number.x == 66, "portrait hero uses the wider left inset")
+    check(sun.cx == 568 and feel_pill.x + feel_pill.w == 618,
+        "portrait hero uses the wider right inset")
     check(condition_pill.y - (sun.cy + 50) >= 12,
         "weather icon leaves clear space above the condition pill")
     check(feel_pill.y - (condition_pill.y + condition_pill.h) >= 10,
