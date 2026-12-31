@@ -29,6 +29,7 @@ lumi_apps/
 │   └── design/                     # UI design references
 ├── tools/
 │   ├── pack_dap.py                 # official-layout DAP packer
+│   ├── pack_apps.sh                # batch/single-app dispatcher for pack_dap.py
 │   ├── simulator_runtime.lua       # shared Lua simulator runtime
 │   └── check_*.py|*.lua            # application-specific checks
 ├── types/lumi_sdk.lua
@@ -54,6 +55,12 @@ The packer reads `manifest.json + src/` and emits the firmware runtime layout co
 ```bash
 # Official SDK-compatible single-app build
 python3 tools/pack_dap.py apps/<app-id> -o dist
+
+# Pack all applications, one application, or choose an output directory
+tools/pack_apps.sh
+tools/pack_apps.sh <app-id>
+tools/pack_apps.sh <app-id> <app-id>
+tools/pack_apps.sh <app-id> -o build/dap
 ```
 
 ## Verification

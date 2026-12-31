@@ -40,6 +40,14 @@
 python3 tools/pack_dap.py apps/2048 -o dist
 ```
 
+也可以使用调度脚本一次打包全部或指定应用，最终仍调用官方 `tools/pack_dap.py`：
+
+```bash
+tools/pack_apps.sh
+tools/pack_apps.sh parking
+tools/pack_apps.sh parking weather -o build/dap
+```
+
 生成的 `dist/<appId>.dap` 直接复制到 TF 卡 `/sdcard/apps/`，不要解压；外部包首次启动前需在「设置 → 未知来源应用」中开启。
 
 ## 仓库结构
@@ -105,6 +113,7 @@ lumi_apps/
     magic-tower-classic/                 # 经典魔塔可读源文件（main.source.lua）
     lua_minify.py         # Lua 压缩与局部变量短名化的公共实现
     pack_dap.py           # 官方 SDK v1 布局的 DAP 打包器
+    pack_apps.sh          # 调用 pack_dap.py 的全量/单应用调度脚本
 ```
 
 | 路径 | 内容 |
@@ -122,6 +131,7 @@ lumi_apps/
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与值守调度回归 |
 | [`tools/require-probe/`](tools/require-probe/README.md) | 用于目标固件验证 `sys.caps().require`、模块加载、缓存和缺失模块拒绝行为 |
 | [`tools/pack_dap.py`](tools/pack_dap.py) | 按官方 SDK v1 的 `manifest.json + src/` 布局生成运行时 `.dap` |
+| [`tools/pack_apps.sh`](tools/pack_apps.sh) | 批量或选择应用调用官方打包器，默认输出到 `dist/`，支持 `-o DIR` |
 
 ## 应用说明：2048
 
