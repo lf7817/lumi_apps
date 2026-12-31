@@ -18,7 +18,7 @@ TanStack Router 使用 `src/routes` 下的文件路由。根路由没有视觉�
 
 - 只有模拟器 feature 可以导入 `virtual:lumi-*`、worker、wasmoon、Canvas 渲染器和 Lua 运行时。
 - `SimulatorController` 管理 worker、Canvas 与命令生命周期，React 通过外部 store 读取状态和发送命令。
-- 模拟器桌面端使用 `340px` 侧栏加设备区；`980px` 以下切换为全屏模拟器布局，隐藏侧栏、运行日志与辅助设置，只保留应用切换、横竖屏和清空数据。原样式全部收束在 `.lumi-simulator` 作用域内，避免影响其他页面；站点其余界面继续使用 Tailwind CSS 与 Shadcn。
+- 模拟器桌面端使用 `340px` 侧栏加设备区；`980px` 以下切换为全屏模拟器布局，隐藏侧栏、运行日志与辅助设置，底部单行只保留应用切换、横竖屏图标和清空数据。原样式全部收束在 `.lumi-simulator` 作用域内，避免影响其他页面；站点其余界面继续使用 Tailwind CSS 与 Shadcn。
 - 停车参数由 `features/parking/codec` 纯函数解析，页面不把 URL 数据当 HTML 渲染。
 - `build/lumi-assets.ts` 负责扫描仓库根目录的 `apps/`、调用官方 `tools/pack_dap.py` 生成下载资源和静态路由壳，不进入浏览器业务层。
 - `scripts/check-build.mjs` 检查生产 manifest 的静态依赖闭包，防止模拟器资源泄漏到停车页或根入口。

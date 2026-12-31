@@ -27,14 +27,15 @@ function MobileAppIcon({
   )
 }
 
-export function SimulatorMobileHeader({
+export function SimulatorMobileBar({
   controller,
   state,
 }: SimulatorMobileChromeProps) {
   const app = state.currentApp
+  const nextOrientation = state.screen.landscape ? '竖屏' : '横屏'
 
   return (
-    <header className="mobile-chrome mobile-header">
+    <footer className="mobile-chrome mobile-bar">
       <label className="mobile-app-picker">
         <span className="mobile-app-icon" aria-hidden="true">
           <MobileAppIcon key={app?.key ?? 'empty'} app={app ?? undefined} />
@@ -64,77 +65,42 @@ export function SimulatorMobileHeader({
           ))}
         </select>
       </label>
-    </header>
-  )
-}
-
-export function SimulatorMobileDock({
-  controller,
-  state,
-}: SimulatorMobileChromeProps) {
-  const app = state.currentApp
-
-  return (
-    <footer className="mobile-chrome mobile-dock">
-      <div
-        className="mobile-orientation"
-        role="group"
-        aria-label="屏幕方向"
-      >
-        <button
-          type="button"
-          className={!state.screen.landscape ? 'active' : ''}
-          aria-pressed={!state.screen.landscape}
-          onClick={() => controller.setOrientation('portrait')}
-        >
-          <svg
-            width="13"
-            height="17"
-            viewBox="0 0 13 17"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect
-              x="1.25"
-              y="1.25"
-              width="10.5"
-              height="14.5"
-              rx="2.5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-          </svg>
-          <span>竖屏</span>
-        </button>
-        <button
-          type="button"
-          className={state.screen.landscape ? 'active' : ''}
-          aria-pressed={state.screen.landscape}
-          onClick={() => controller.setOrientation('landscape')}
-        >
-          <svg
-            width="17"
-            height="13"
-            viewBox="0 0 17 13"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect
-              x="1.25"
-              y="1.25"
-              width="14.5"
-              height="10.5"
-              rx="2.5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-          </svg>
-          <span>横屏</span>
-        </button>
-      </div>
       <button
         type="button"
-        className="mobile-clear-data"
+        className="mobile-icon-button"
+        title={`切换到${nextOrientation}`}
+        aria-label={`切换到${nextOrientation}`}
+        onClick={() =>
+          controller.setOrientation(
+            state.screen.landscape ? 'portrait' : 'landscape',
+          )
+        }
+      >
+        <svg
+          className={`mobile-orientation-glyph${state.screen.landscape ? ' landscape' : ''}`}
+          width="19"
+          height="19"
+          viewBox="0 0 19 19"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect
+            x="5.25"
+            y="1.75"
+            width="8.5"
+            height="15.5"
+            rx="2.5"
+            stroke="currentColor"
+            strokeWidth="1.6"
+          />
+          <circle cx="9.5" cy="14.25" r="0.9" fill="currentColor" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="mobile-icon-button danger"
+        title="清空数据"
+        aria-label="清空当前应用数据"
         disabled={!app}
         onClick={() => {
           if (
@@ -148,7 +114,6 @@ export function SimulatorMobileDock({
         }}
       >
         <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-        <span>清空数据</span>
       </button>
     </footer>
   )

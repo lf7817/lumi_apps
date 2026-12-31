@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SimulatorController } from '../model/simulator-controller'
 import { useSimulatorState } from '../model/use-simulator'
 import { SimulatorInputDialog } from './simulator-input-dialog'
-import {
-  SimulatorMobileDock,
-  SimulatorMobileHeader,
-} from './simulator-mobile-chrome'
+import { SimulatorMobileBar } from './simulator-mobile-chrome'
 import { SimulatorSidebar } from './simulator-sidebar'
 import { SimulatorStage } from './simulator-stage'
 import './simulator.css'
@@ -41,7 +38,6 @@ export function SimulatorPage() {
       <div className="app-shell">
         <SimulatorSidebar controller={controller} state={state} />
         <div className="simulator-workspace">
-          <SimulatorMobileHeader controller={controller} state={state} />
           <SimulatorStage
             controller={controller}
             state={state}
@@ -50,7 +46,7 @@ export function SimulatorPage() {
             displayCanvasRef={displayCanvasRef}
             refreshCanvasRef={refreshCanvasRef}
           />
-          <SimulatorMobileDock controller={controller} state={state} />
+          <SimulatorMobileBar controller={controller} state={state} />
         </div>
       </div>
       {state.activeInput && (
