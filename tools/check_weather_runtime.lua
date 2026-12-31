@@ -370,7 +370,23 @@ local function boot(options)
     end
 
     local function text_width(value, size)
-        return (utf8.len(tostring(value)) or #tostring(value)) * size * 0.62
+        local units = 0
+        for _, codepoint in utf8.codes(tostring(value)) do
+            if codepoint == 32 then
+                units = units + 0.32
+            elseif codepoint >= 48 and codepoint <= 57 then
+                units = units + 0.66
+            elseif codepoint >= 65 and codepoint <= 90 then
+                units = units + 0.68
+            elseif codepoint >= 97 and codepoint <= 122 then
+                units = units + 0.58
+            elseif codepoint < 128 then
+                units = units + 0.52
+            else
+                units = units + 1.0
+            end
+        end
+        return units * size
     end
 
     local gfx = {
@@ -757,7 +773,8 @@ test("input validation and keypad do not write before save", function()
     b.env.on_draw()
     check(has_text(b.state.texts, "正在定位当前城市"), "location hub starts with IP lookup")
     check(has_text(b.state.texts, "搜索城市"), "location hub offers manual city search")
-    check(has_text(b.state.texts, "输入经纬度（备用）"), "coordinates stay as a fallback link")
+    check(has_text(b.state.texts, "经纬度") and has_text(b.state.texts, "WGS84 备用"),
+        "coordinates stay as a fallback link")
     check(not has_text(b.state.texts, "纬度 LAT"), "coordinate keypad is hidden on the hub")
     b.api.actions.open_editor()
     check(b.api.state().screen == "editor", "fallback link opens the coordinate editor")
@@ -815,21 +832,27 @@ test("weather response updates cache and all pages draw in four viewports", func
     b.env.on_exit()
 end)
 
-test("hourly info icon ring is centered around the info badge", function()
+test("hourly info strip sits between the detail card and footer", function()
     local b = boot_ready()
     b.set_panel(684, 1216, true)
     b.api.actions.go_screen("hourly")
-    b.state.rings = {}
+    b.state.rrects = {}
+    b.state.texts = {}
     b.env.on_draw()
-    local info_ring = nil
-    for _, ring in ipairs(b.state.rings) do
-        if ring.w == 42 and ring.h == 42 then
-            info_ring = ring
+    local info_strip = nil
+    for _, item in ipairs(b.state.rrects) do
+        if item.x == 26 and item.w == 632 and item.h == 66 then
+            info_strip = item
         end
     end
-    check(info_ring ~= nil, "hourly info ring is drawn")
-    check(info_ring.x == 43, "info ring top-left aligns with the icon center")
-    check(info_ring.y == 1043, "info ring stays vertically centered in the hint card")
+    check(info_strip ~= nil, "hourly info strip is drawn")
+    check(info_strip.y == 1038, "info strip follows the detail card")
+    check(info_strip.y + info_strip.h == 1104,
+        "info strip leaves room for the footer")
+    check(has_text(b.state.texts, "本页降水概率最高："),
+        "info strip states the page peak rain chance")
+    check(has_text(b.state.texts, "每页覆盖 6 小时"),
+        "info strip explains the pagination")
     b.env.on_exit()
 end)
 
@@ -861,10 +884,10 @@ end)
 test("hourly temperature and precipitation percent keep a clear vertical gap", function()
     local b = boot_ready()
     for _, case in ipairs({
-        {screen = "home", panel = {684, 1216, true}},
-        {screen = "home", panel = {1216, 684, true}},
-        {screen = "hourly", panel = {684, 1216, true}},
-        {screen = "hourly", panel = {1216, 684, true}},
+        {screen = "home", panel = {684, 1216, true}, temp_size = 32, prob_size = 16},
+        {screen = "home", panel = {1216, 684, true}, temp_size = 27, prob_size = 14},
+        {screen = "hourly", panel = {684, 1216, true}, temp_size = 38, prob_size = 17},
+        {screen = "hourly", panel = {1216, 684, true}, temp_size = 31, prob_size = 14},
     }) do
         b.set_panel(case.panel[1], case.panel[2], case.panel[3])
         b.api.actions.go_screen(case.screen)
@@ -873,9 +896,9 @@ test("hourly temperature and precipitation percent keep a clear vertical gap", f
         local temps = {}
         local probs = {}
         for _, item in ipairs(b.state.text_infos) do
-            if item.text:match("^%-?%d+$") and (item.size == 25 or item.size == 26) then
+            if item.text:match("^%-?%d+$") and item.size == case.temp_size then
                 temps[#temps + 1] = item
-            elseif item.text:match("^%d+%%$") and item.size == 13 then
+            elseif item.text:match("^%d+%%$") and item.size == case.prob_size then
                 probs[#probs + 1] = item
             end
         end
@@ -885,7 +908,7 @@ test("hourly temperature and precipitation percent keep a clear vertical gap", f
             for _, temp in ipairs(temps) do
                 local center = temp.x + temp.measured * 0.5
                 if math.abs(center - prob.x) <= 1.0 and temp.y < prob.y then
-                    local gap = prob.y - (temp.y + math.ceil(temp.size * 1.15))
+                    local gap = prob.y - (temp.y + temp.size)
                     if best_gap == nil or gap < best_gap then
                         best_gap = gap
                     end
@@ -903,10 +926,10 @@ end)
 test("centered hourly temperatures align by the number, not the degree sign", function()
     local b = boot_ready()
     for _, case in ipairs({
-        {screen = "home", panel = {684, 1216, true}, temp_size = 26},
-        {screen = "home", panel = {1216, 684, true}, temp_size = 26},
-        {screen = "hourly", panel = {684, 1216, true}, temp_size = 25},
-        {screen = "hourly", panel = {1216, 684, true}, temp_size = 25},
+        {screen = "home", panel = {684, 1216, true}, temp_size = 32, prob_size = 16},
+        {screen = "home", panel = {1216, 684, true}, temp_size = 27, prob_size = 14},
+        {screen = "hourly", panel = {684, 1216, true}, temp_size = 38, prob_size = 17},
+        {screen = "hourly", panel = {1216, 684, true}, temp_size = 31, prob_size = 14},
     }) do
         b.set_panel(case.panel[1], case.panel[2], case.panel[3])
         b.api.actions.go_screen(case.screen)
@@ -916,7 +939,7 @@ test("centered hourly temperatures align by the number, not the degree sign", fu
         local numbers = {}
         local degrees = {}
         for _, item in ipairs(b.state.text_infos) do
-            if item.text:match("^%d+%%$") and item.size == 13 then
+            if item.text:match("^%d+%%$") and item.size == case.prob_size then
                 probs[#probs + 1] = item
             elseif item.size == case.temp_size and item.text == "°" then
                 degrees[#degrees + 1] = item
@@ -961,7 +984,7 @@ test("landscape home right column bottom aligns with the hero card", function()
     for _, item in ipairs(b.state.rrects) do
         if item.x == 24 and item.w == 360 and item.h >= 500 then
             hero_bottom = item.y + item.h
-        elseif item.x == 408 and item.w == 750 and item.y > 400 then
+        elseif item.x == 400 and item.w == 758 and item.y > 300 then
             preview_bottom = item.y + item.h
         end
     end
@@ -969,6 +992,34 @@ test("landscape home right column bottom aligns with the hero card", function()
     check(preview_bottom ~= nil, "hourly preview card is drawn")
     check(preview_bottom == hero_bottom,
         "right column bottom aligns with the hero card bottom")
+    b.env.on_exit()
+end)
+
+test("portrait hero keeps breathing room around the temperature", function()
+    local b = boot_ready()
+    b.set_panel(684, 1216, false)
+    b.api.actions.go_screen("home")
+    b.state.text_infos = {}
+    b.env.on_draw()
+    local number, degree, condition, date
+    for _, item in ipairs(b.state.text_infos) do
+        if item.size == 172 and item.text:match("^%-?%d+$") then
+            number = item
+        elseif item.size == 88 and item.text == "°" then
+            degree = item
+        elseif item.size == 40 and item.text == "晴朗" then
+            condition = item
+        elseif item.size == 24 and item.text:find("月", 1, true) then
+            date = item
+        end
+    end
+    check(number ~= nil and degree ~= nil and condition ~= nil and date ~= nil,
+        "hero date, temperature, degree and condition are drawn")
+    check(degree.x >= number.x + number.measured, "degree sign stays right of the number")
+    check(date.y + date.size + 6 <= number.y,
+        "date leaves clear space above the temperature")
+    check(number.y + number.size + 12 <= condition.y,
+        "temperature leaves clear space above the condition")
     b.env.on_exit()
 end)
 
@@ -1239,13 +1290,13 @@ test("global sleep action keeps the current page and refreshes periodically", fu
     check(has_text(b.state.texts, "设置"), "settings page opens")
     check(has_text(b.state.texts, "城市设置"), "settings page includes city controls")
     check(has_text(b.state.texts, "自动休眠"), "settings page includes auto-sleep")
-    check(has_text(b.state.texts, "空闲约 15 秒后进入浅睡。"),
+    check(has_text(b.state.texts, "空闲约 15 秒后进入浅睡"),
         "settings explains the firmware idle threshold")
-    check(has_text(b.state.texts, "插着电源时不会进入休眠。"),
+    check(has_text(b.state.texts, "插着电源时不会进入休眠"),
         "settings explains that charging prevents sleep")
-    check(has_text(b.state.texts, "每小时更新天气"),
-        "settings shows the normal hourly refresh wording")
-    check(has_text(b.state.texts, "触摸/物理键暂停，按电源键唤醒。"),
+    check(has_text(b.state.texts, "定时刷新") and has_text(b.state.texts, "每 1 小时更新"),
+        "settings shows the refresh interval selector")
+    check(has_text(b.state.texts, "触摸或物理键暂停，按电源键唤醒"),
         "settings explains wake behavior")
     check(has_text(b.state.texts, "数据时间") and has_text(b.state.texts, "下次刷新"),
         "settings shows data and next-refresh times")
@@ -1295,7 +1346,7 @@ test("global sleep action keeps the current page and refreshes periodically", fu
     b.env.on_wake()
     check(not b.api.state().watch.active, "power wake leaves auto-sleep")
     check(b.api.state().screen == "daily", "power wake restores the same page")
-    check(b.state.keys_visible, "power wake restores the system key bar")
+    check(not b.state.keys_visible, "system key bar stays hidden after power wake")
     check(b.state.timer_ms == 0, "power wake stops the sleep timer")
     check(not b.state.doze, "power wake disables doze")
     b.env.on_exit()
@@ -1309,18 +1360,18 @@ test("auto-sleep can be cancelled before doze starts", function()
     check(b.api.state().screen == "location",
         "top-right gear opens the settings page")
     b.env.on_draw()
-    b.env.on_touch("up", 300, 920)
+    b.env.on_touch("up", 300, 1100)
     check(b.api.state().watch.active, "sleep starts from settings")
     b.api.actions.open_location()
     b.state.texts = {}
     b.env.on_draw()
     check(has_text(b.state.texts, "已开启休眠"),
         "enabled sleep button is visible in settings")
-    check(has_text(b.state.texts, "再次点击下方按钮可关闭。"),
+    check(has_text(b.state.texts, "再次点击下方按钮可关闭"),
         "settings explains how to cancel before sleep begins")
     b.api.actions.cancel_sleep()
     check(not b.api.state().watch.active, "settings action cancels enabled sleep")
-    check(b.state.keys_visible, "cancelling sleep restores system keys")
+    check(not b.state.keys_visible, "system key bar stays hidden after cancelling sleep")
     check(b.state.timer_ms == 0, "cancelling sleep stops its timer")
     check(not b.state.doze, "cancelling sleep disables doze")
     b.api.actions.location_cancel()
@@ -1431,7 +1482,7 @@ test("power wake exits sleep and catches up stale weather", function()
     b.env.on_wake()
     check(not b.api.state().watch.active, "power wake leaves sleep mode")
     check(b.state.request_count == before + 1, "wake catches up stale weather")
-    check(b.state.keys_visible, "wake restores visible system keys")
+    check(not b.state.keys_visible, "system key bar remains hidden after wake")
     b.env.on_exit()
 end)
 
@@ -1651,7 +1702,8 @@ test("location hub hides coordinates and landscape topbar has a settings entry",
     b.env.on_draw()
     check(has_text(b.state.texts, "自动定位当前城市"), "IP locate is the primary action")
     check(has_text(b.state.texts, "搜索城市"), "city search is the secondary action")
-    check(has_text(b.state.texts, "输入经纬度（备用）"), "coordinates are a fallback link")
+    check(has_text(b.state.texts, "经纬度") and has_text(b.state.texts, "WGS84 备用"),
+        "coordinates are a fallback link")
     check(not has_text(b.state.texts, "纬度 LAT"), "coordinate keypad is hidden initially")
     b.api.actions.open_editor()
     check(b.api.state().screen == "editor", "fallback link opens coordinate editor")
@@ -1673,7 +1725,7 @@ test("location hub hides coordinates and landscape topbar has a settings entry",
         "landscape topbar shows city and coordinates like the design draft")
     check(has_text(b.state.texts, "更新"),
         "landscape topbar includes the update time like the design draft")
-    b.env.on_touch("up", 1074, 41)
+    b.env.on_touch("up", 500, 52)
     check(b.api.state().screen == "location",
         "tapping the landscape edit icon opens the hub")
     b.state.texts = {}
@@ -1688,7 +1740,7 @@ test("location hub hides coordinates and landscape topbar has a settings entry",
         "hourly landscape topbar has no Edit text")
     check(has_text(b.state.texts, "上海 · 31.23°N · 121.47°E"),
         "hourly landscape topbar shares the design-draft location line")
-    b.env.on_touch("up", 1074, 41)
+    b.env.on_touch("up", 500, 52)
     check(b.api.state().screen == "location",
         "hourly topbar edit icon opens the hub")
     b.api.actions.location_cancel()
@@ -1744,6 +1796,119 @@ test("full-progress save remains small and debuggable", function()
     check(type(decoded.weather.hourly.temp) == "table", "hourly series persisted")
     check(#decoded.weather.hourly.temp == 24, "hourly series stays 24 items")
     check(#decoded.weather.daily.time == 7, "daily series stays 7 items")
+    b.env.on_exit()
+end)
+
+test("settings refresh presets update schedule and persist", function()
+    local b = boot_ready()
+    b.api.actions.open_location()
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "定时刷新"), "settings shows the refresh section")
+    for _, label in ipairs({"15分钟", "30分钟", "1小时", "2小时", "4小时", "6小时"}) do
+        check(has_text(b.state.texts, label), "settings lists " .. label)
+    end
+    check(has_text(b.state.texts, "每 1 小时更新"), "default summary is hourly")
+    check(b.api.state().watch.refresh_sec == 3600, "refresh defaults to one hour")
+
+    local option_hits = {}
+    for _, item in ipairs(b.api.hits()) do
+        if item.h == 48 and item.y > 780 and item.y < 900 then
+            option_hits[#option_hits + 1] = item
+        end
+    end
+    table.sort(option_hits, function(a, c) return a.x < c.x end)
+    check(#option_hits == 6, "six refresh presets are tappable")
+    b.env.on_touch(
+        "up",
+        option_hits[1].x + option_hits[1].w * 0.5,
+        option_hits[1].y + option_hits[1].h * 0.5
+    )
+    check(b.api.state().watch.refresh_sec == 15 * 60,
+        "tapping the first preset selects 15 minutes")
+    b.state.texts = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "每 15 分钟更新"),
+        "selector summary reflects the chosen preset")
+    local saved_raw = b.save_text()
+    local saved = b.json.decode(saved_raw)
+    check(saved.sleep_refresh == 15 * 60, "refresh interval is persisted")
+    local restored = boot({files = {["save.json"] = saved_raw}})
+    check(restored.api.state().watch.refresh_sec == 15 * 60,
+        "refresh interval restores on launch")
+    b.env.on_exit()
+
+    local legacy = b.json.decode(saved_raw)
+    legacy.sleep_refresh = 1234
+    local fallback = boot({files = {["save.json"] = b.json.encode(legacy)}})
+    check(fallback.api.state().watch.refresh_sec == 3600,
+        "unknown refresh intervals fall back to one hour")
+end)
+
+test("custom refresh interval reschedules auto-sleep and drives next refresh", function()
+    local b = boot_ready()
+    local entry_clock = epoch(2026, 12, 28, 14, 9, 30)
+    b.set_clock(entry_clock)
+    b.api.state().weather.current.time = entry_clock - OFFSET - 10 * 60
+    b.api.actions.set_sleep_refresh(15 * 60)
+    local before = b.state.request_count
+    b.api.actions.enable_sleep()
+    check(b.state.request_count == before, "fresh data skips an immediate refresh")
+    check(b.state.timer_ms == 5 * 60 * 1000,
+        "timer targets the 15-minute interval remaining after data age")
+    b.api.actions.set_sleep_refresh(30 * 60)
+    check(b.state.timer_ms == 20 * 60 * 1000,
+        "changing the preset while enabled reschedules the timer")
+    check(b.state.doze, "doze stays enabled after changing the preset")
+    b.set_clock(entry_clock + 20 * 60)
+    b.env.on_timer()
+    check(b.state.request_count == before + 1,
+        "custom interval starts one refresh at the due time")
+    b.env.on_timer()
+    check(b.state.request_count == before + 1,
+        "same custom interval does not duplicate the request")
+    b.env.on_exit()
+end)
+
+test("landscape merged top bar switches tabs and pages hours", function()
+    local b = boot_ready()
+    b.set_panel(1216, 684, true)
+    b.api.actions.go_screen("home")
+    b.env.on_draw()
+    b.env.on_touch("up", 924, 52)
+    check(b.api.state().screen == "hourly", "landscape topbar tab opens hourly")
+    b.env.on_draw()
+    local arrows = {}
+    for _, item in ipairs(b.api.hits()) do
+        if item.h == 32 and item.y >= 100 and item.y <= 150 then
+            arrows[#arrows + 1] = item
+        end
+    end
+    table.sort(arrows, function(a, c) return a.x < c.x end)
+    check(#arrows == 2, "landscape hourly chart exposes two compact pager buttons")
+    b.env.on_touch("up", arrows[2].x + arrows[2].w * 0.5, arrows[2].y + arrows[2].h * 0.5)
+    check(b.api.state().hour_page == 1 and b.api.state().hour_selected == 7,
+        "compact pager advances to the next six-hour page")
+    b.env.on_draw()
+    b.env.on_touch("up", 817, 52)
+    check(b.api.state().screen == "home", "landscape topbar returns to home tab")
+    b.env.on_exit()
+end)
+
+test("system key bar is hidden while physical keys keep working", function()
+    local b = boot_ready()
+    check(not b.state.keys_visible, "key bar is hidden from startup")
+    check(b.state.keys_left == "退出" and b.state.keys_right == "刷新",
+        "side-key labels stay registered for the host")
+    b.api.actions.open_location()
+    check(b.api.state().screen == "location", "settings opens")
+    b.env.on_key(0)
+    check(b.api.state().screen == "home", "left physical key still goes back")
+    local requests_before = b.state.request_count
+    b.env.on_key(2)
+    check(b.state.request_count == requests_before + 1,
+        "right physical key still triggers refresh")
+    check(not b.state.keys_visible, "physical keys do not re-show the key bar")
     b.env.on_exit()
 end)
 

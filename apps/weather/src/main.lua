@@ -4,7 +4,15 @@ local WeatherData = require("lib.weather_data")
 local SAVE_FILE = "save.json"
 local SAVE_VERSION = 1
 local CACHE_MS = 15 * 60 * 1000
-local SLEEP_REFRESH_SEC = 60 * 60
+local SLEEP_REFRESH_OPTIONS = {
+    {seconds = 15 * 60, zh = "15分钟", en = "15 min"},
+    {seconds = 30 * 60, zh = "30分钟", en = "30 min"},
+    {seconds = 60 * 60, zh = "1小时", en = "1 hour"},
+    {seconds = 2 * 60 * 60, zh = "2小时", en = "2 hours"},
+    {seconds = 4 * 60 * 60, zh = "4小时", en = "4 hours"},
+    {seconds = 6 * 60 * 60, zh = "6小时", en = "6 hours"},
+}
+local DEFAULT_SLEEP_REFRESH_SEC = 60 * 60
 local WIFI_WAIT_MS = 60000
 local SMALL_PAD = 28
 local SMALL_GAP = 12
@@ -27,6 +35,7 @@ local IP_LOOKUP_PROVIDERS = {
 }
 
 local C = {
+    page = 238,
     paper = G.PAPER,
     surface = G.SURFACE,
     rule = G.RULE,
@@ -34,6 +43,7 @@ local C = {
     muted = G.MUTED,
     ink = G.INK,
     press = G.PRESS,
+    on_dark = 221,
 }
 
 local is_zh = false
@@ -45,8 +55,13 @@ local function L(zh, en)
     return en
 end
 
-local function sleep_interval_text()
-    return L("每小时更新天气", "Refresh hourly")
+function valid_sleep_refresh(value)
+    for _, option in ipairs(SLEEP_REFRESH_OPTIONS) do
+        if option.seconds == value then
+            return true
+        end
+    end
+    return false
 end
 
 local lang = "zh"
@@ -107,9 +122,9 @@ local S = {
     input_mode = nil,
     watch = {
         active = false,
-        restore_keys = true,
         last_attempt_epoch = nil,
         refresh_count = 0,
+        refresh_sec = DEFAULT_SLEEP_REFRESH_SEC,
     },
     hour_page = 0,
     hour_selected = 1,
@@ -117,6 +132,40 @@ local S = {
     notice = nil,
     cleaned = false,
 }
+
+local function sleep_refresh_sec()
+    if valid_sleep_refresh(S.watch.refresh_sec) then
+        return S.watch.refresh_sec
+    end
+    return DEFAULT_SLEEP_REFRESH_SEC
+end
+
+function sleep_option_label(seconds)
+    for _, option in ipairs(SLEEP_REFRESH_OPTIONS) do
+        if option.seconds == (seconds or sleep_refresh_sec()) then
+            return L(option.zh, option.en)
+        end
+    end
+    return L("1小时", "1 hour")
+end
+
+function sleep_interval_summary()
+    local seconds = sleep_refresh_sec()
+    if seconds < 3600 then
+        return L(
+            string.format("每 %d 分钟更新", seconds / 60),
+            string.format("Every %d min", seconds / 60)
+        )
+    elseif seconds == 3600 then
+        return L("每 1 小时更新", "Every hour")
+    elseif seconds < 6 * 3600 then
+        return L(
+            string.format("每 %d 小时更新", seconds / 3600),
+            string.format("Every %d hours", seconds / 3600)
+        )
+    end
+    return L("每 6 小时更新", "Every 6 hours")
+end
 
 local W, H = 684, 1182
 local hits = {}
@@ -504,6 +553,7 @@ local function encode_save()
     if S.weather then
         payload.weather = S.weather
     end
+    payload.sleep_refresh = sleep_refresh_sec()
     local ok, raw = pcall(json.encode, payload)
     if not ok or type(raw) ~= "string" then
         return nil
@@ -573,6 +623,9 @@ local function load_save()
     if weather then
         S.weather = weather
     end
+    if valid_sleep_refresh(data.sleep_refresh) then
+        S.watch.refresh_sec = data.sleep_refresh
+    end
 end
 
 load_save()
@@ -615,17 +668,6 @@ local function weather_max_prob(count)
     local best = 0
     local limit = math.min(count or 24, 24)
     for index = 1, limit do
-        best = math.max(best, S.weather.hourly.prob[index] or 0)
-    end
-    return best
-end
-
-local function page_max_prob(first, last)
-    if not S.weather then
-        return 0
-    end
-    local best = 0
-    for index = math.max(1, first), math.min(24, last) do
         best = math.max(best, S.weather.hourly.prob[index] or 0)
     end
     return best
@@ -871,7 +913,7 @@ local function next_refresh_label()
     if not S.watch.active or not finite(S.watch.last_attempt_epoch) then
         return "--:--"
     end
-    local parts = local_parts(S.watch.last_attempt_epoch + SLEEP_REFRESH_SEC)
+    local parts = local_parts(S.watch.last_attempt_epoch + sleep_refresh_sec())
     return string.format("%02d:%02d", parts.hour, parts.minute)
 end
 
@@ -959,7 +1001,7 @@ local function draw_settings_button(x, y, size)
     local cx = x + size * 0.5
     local cy = y + size * 0.5
     local radius = size * 0.29
-    local stroke = math.max(3, I(size * 0.075))
+    local stroke = math.max(3, I(size * 0.085))
     local points = {}
     for index = 0, 5 do
         local angle = -math.pi * 0.5 + index * math.pi / 3
@@ -981,61 +1023,9 @@ local function draw_settings_button(x, y, size)
         )
         ccircle(a.x, a.y, stroke * 0.5, C.ink)
     end
-    local ring = radius * 0.44
+    local ring = radius * 0.42
     cring(cx - ring, cy - ring, ring * 2, ring * 2, ring, stroke, C.ink)
     add_hit(x, y, size, size, function()
-        ACT.open_location()
-    end)
-end
-
-local function draw_topbar_portrait(title, subtitle, show_settings)
-    local x, y = 28, 24
-    local width = W - 56
-    ctext(x, y + 2, title, 34, true, C.ink, 0, width - 80)
-    if subtitle and subtitle ~= "" then
-        local title_width = text_w(title, 34, true)
-        local sx = math.min(x + title_width + 12, x + width - 190)
-        ctext(sx, y + 17, subtitle, 14, true, C.muted, 0, 170)
-    end
-    if show_settings ~= false then
-        draw_settings_button(x + width - 58, y - 2, 58)
-    end
-end
-
-local function draw_topbar_landscape(title, subtitle, show_settings)
-    local x, y = 24, 18
-    local width = W - 48
-    local title_width = text_w(title, 32, true)
-    ctext(x, y + 2, title, 32, true, C.ink, 0, 300)
-    local right_edge = x + width
-    local button_size = 54
-    if show_settings ~= false then
-        draw_settings_button(right_edge - button_size, y - 1, button_size)
-    end
-    local subtitle_x = x + title_width + 10
-    local subtitle_w = 0
-    if subtitle and subtitle ~= "" then
-        subtitle_w = math.min(text_w(subtitle, 14, true), 150)
-        ctext(subtitle_x, y + 17, subtitle, 14, true, C.muted, 0, 150)
-    end
-    local area_x = math.max(x + 260, subtitle_x + subtitle_w + 16)
-    local area_right = right_edge
-        - (show_settings == false and 0 or (button_size + 18))
-    local line_y = y + 14
-    UI.pin(area_x + 8, line_y + 11, 0.72)
-    local text_x = area_x + 24
-    local max_text = math.max(100, area_right - 12 - text_x)
-    ctext(
-        text_x,
-        line_y,
-        location_label() .. " · " .. UI.update_stamp(),
-        is_zh and 19 or 17,
-        true,
-        C.ink,
-        0,
-        max_text
-    )
-    add_hit(area_x - 8, y - 4, area_right - area_x + 8, 54, function()
         ACT.open_location()
     end)
 end
@@ -1046,19 +1036,22 @@ local function draw_tabs(x, y, width, height, active)
         {id = "hourly", text = L("逐时", "Hourly")},
         {id = "daily", text = L("7日", "7-day")},
     }
-    local gap = 8
+    local compact = height <= 48
+    local gap = compact and 8 or 10
+    local radius = compact and 15 or 20
+    local font_size = compact and 20 or 24
+    local text_top = y + (height - font_size * 1.15) * 0.5
     local tab_width = (width - gap * (#labels - 1)) / #labels
     for index, item in ipairs(labels) do
         local tx = x + (index - 1) * (tab_width + gap)
         if item.id == active then
-            crrect(tx, y, tab_width, height, 18, C.ink)
-            ctext_center(tx + tab_width * 0.5, y + (height - 22 * 1.15) * 0.5,
-                item.text, 22, true, C.paper, tab_width - 8)
+            crrect(tx, y, tab_width, height, radius, C.ink)
+            ctext_center(tx + tab_width * 0.5, text_top,
+                item.text, font_size, true, C.paper, tab_width - 6)
         else
-            crrect(tx, y, tab_width, height, 18, C.paper)
-            cring(tx, y, tab_width, height, 18, 2, C.ink)
-            ctext_center(tx + tab_width * 0.5, y + (height - 22 * 1.15) * 0.5,
-                item.text, 22, true, C.ink, tab_width - 8)
+            crrect(tx, y, tab_width, height, radius, C.surface)
+            ctext_center(tx + tab_width * 0.5, text_top,
+                item.text, font_size, true, C.ink, tab_width - 6)
         end
         add_hit(tx, y, tab_width, height, function()
             ACT.go_screen(item.id)
@@ -1066,44 +1059,121 @@ local function draw_tabs(x, y, width, height, active)
     end
 end
 
+local function draw_topbar_portrait(title, subtitle, show_settings)
+    local x, y = 26, 26
+    local width = W - 52
+    local title_size = 38
+    ctext(x, y, title, title_size, true, C.ink, 0, width - 70)
+    local button_size = 46
+    local button_x = x + width - button_size
+    if subtitle and subtitle ~= "" then
+        local title_width = text_w(title, title_size, true)
+        local sx = math.min(x + title_width + 12, x + width - 170)
+        local max_sub = (show_settings ~= false and button_x or (x + width))
+            - 12 - sx
+        if max_sub > 24 then
+            ctext(sx, y + 20, subtitle, 14, true, C.muted, 0, max_sub)
+        end
+    end
+    if show_settings ~= false then
+        draw_settings_button(button_x, y, button_size)
+    end
+end
+
+local function draw_topbar_landscape(title, subtitle, show_settings, active)
+    local x, y = 24, 24
+    local width = W - 48
+    local height = 56
+    local title_y = y + 10
+    ctext(x, title_y, title, 32, true, C.ink, 0, 300)
+    local title_width = text_w(title, 32, true)
+    local sub_x = x + title_width + 12
+    local sub_width = 0
+    if subtitle and subtitle ~= "" then
+        sub_width = math.min(text_w(subtitle, 13, true), 180)
+        ctext(sub_x, title_y + 15, subtitle, 13, true, C.muted, 0, 180)
+    end
+    local brand_right = sub_x + sub_width
+
+    local tabs_width = 336
+    local gear_size = show_settings == false and 0 or 40
+    local gear_x = x + width - gear_size
+    local tabs_x = gear_x - (gear_size > 0 and 18 or 0) - tabs_width
+    draw_tabs(tabs_x, y + 6, tabs_width, 44, active or "home")
+    if show_settings ~= false then
+        draw_settings_button(gear_x, y + 8, gear_size)
+    end
+
+    local loc_x = brand_right + 24
+    local loc_right = tabs_x - 18
+    if loc_right > loc_x + 80 then
+        UI.pin(loc_x + 9, y + height * 0.5 - 1, 0.78)
+        ctext(
+            loc_x + 25,
+            y + (height - 19 * 1.15) * 0.5,
+            location_label(),
+            19,
+            true,
+            C.ink,
+            0,
+            loc_right - loc_x - 25
+        )
+        add_hit(loc_x - 6, y, loc_right - loc_x + 6, height, function()
+            ACT.open_location()
+        end)
+    end
+end
+
 local function draw_location_row(x, y, width, height)
     local pin_x = x + 12
-    local pin_y = y + height * 0.5
+    local pin_y = y + height * 0.5 - 1
     UI.pin(pin_x, pin_y, 1)
-    ctext(x + 30, y + (height - 23 * 1.15) * 0.5,
-        location_label(), 22, true, C.ink, 0, width - 52)
-    cline(x, y + height - 1, x + width, y + height - 1, 1, C.rule)
+    ctext(x + 30, y + (height - 20 * 1.15) * 0.5,
+        location_label(), 20, true, C.ink, 0, width - 40)
     add_hit(x, y, width, height, function()
         ACT.open_location()
     end)
 end
 
 local function draw_footer(y, left_text, right_text)
-    local pad = W > H and 24 or 28
-    local default_left = footer_credit()
+    local landscape = W > H
+    local pad = landscape and 24 or 26
+    local size = landscape and 15 or 16
+    local default_left = left_text or footer_credit()
     if S.watch.active and right_text == nil then
         right_text = sleep_footer_text()
     end
     ctext(
         pad,
         y,
-        left_text or default_left,
-        14,
+        default_left,
+        size,
         true,
         C.muted,
         0,
-        W * 0.56
+        (W - pad * 2) * 0.58
     )
     ctext(
         W - pad,
         y,
         right_text or status_text(),
-        14,
+        size,
         true,
-        C.muted,
+        C.ink,
         2,
-        W * 0.38
+        (W - pad * 2) * 0.40
     )
+end
+
+local PORTRAIT_PAD = 26
+
+local function draw_portrait_chrome(title, subtitle, active)
+    draw_topbar_portrait(title, subtitle, true)
+    local y = 26 + 62 + 8
+    draw_location_row(PORTRAIT_PAD, y, W - PORTRAIT_PAD * 2, 38)
+    y = y + 38 + 14
+    draw_tabs(PORTRAIT_PAD, y, W - PORTRAIT_PAD * 2, 56, active)
+    return y + 56
 end
 
 local function current_parts()
@@ -1136,86 +1206,171 @@ local function current_wind_text()
         .. " · " .. fmt_short_num(S.weather.current.wind, 1) .. " m/s"
 end
 
-local function draw_metric_card(x, y, width, height, label, value, unit, sub)
-    thin_card(x, y, width, height, 20, C.paper)
-    ctext(x + 16, y + 12, label, 16, true, C.muted, 0, width - 30)
-    local value_y = y + 44
-    ctext(x + 16, value_y, value, 42, true, C.ink, 0, width - 78)
-    if unit and unit ~= "" then
-        local value_width = text_w(value, 42, true)
-        ctext(x + 22 + value_width, value_y + 21, unit, 18, true, C.ink, 0, 60)
+function draw_value_unit_center(cx, y, value, unit, value_size, unit_size, color, unit_color, max_width)
+    local value_w = text_w(value, value_size, true)
+    local unit_w = (unit and unit ~= "") and text_w(unit, unit_size, true) or 0
+    local gap = unit_w > 0 and 4 or 0
+    local left = cx - (value_w + gap + unit_w) * 0.5
+    ctext(left, y, value, value_size, true, color, 0, max_width or (value_w + 12))
+    if unit_w > 0 then
+        ctext(
+            left + value_w + gap,
+            y + I(value_size * 0.48),
+            unit,
+            unit_size,
+            true,
+            unit_color or color,
+            0,
+            unit_w + 12
+        )
     end
-    ctext(x + 16, y + height - 30, sub, 15, true, C.muted, 0, width - 30)
 end
 
-local function draw_hour_cell(x, y, width, height, index)
-    local time_text = format_hour_label(
-        S.weather.hourly.time[index], S.weather.utc_offset, index == 1
-    )
-    local kind = weather_kind(S.weather.hourly.code[index])
-    local day = hourly_is_day(index)
-    local prob_y = y + height - 25
-    local temp_y = prob_y - 36
-    local icon_top = y + 24
-    local icon_bottom = temp_y - 6
-    local icon_space = math.max(24, icon_bottom - icon_top)
-    local icon_y = icon_top + icon_space * 0.5
-    ctext_center(x + width * 0.5, y + 5, time_text, 15, true, C.muted, width - 2)
-    draw_weather_icon(
-        kind,
+local function draw_metric_card(x, y, width, height, label, value, unit, sub)
+    local compact = height <= 120
+    local label_size = compact and 15 or 16
+    local value_size = compact and 38 or 46
+    local unit_size = compact and 18 or 21
+    local sub_size = compact and 14 or 16
+    crrect(x, y, width, height, compact and 22 or 24, C.surface)
+    ctext_center(
         x + width * 0.5,
-        icon_y,
-        math.min(20, icon_space * 0.42),
-        C.ink,
-        C.paper,
-        day
-    )
-    ctemp_center(
-        x + width * 0.5,
-        temp_y,
-        S.weather.hourly.temp[index],
-        26,
+        y + (compact and 14 or 16),
+        label,
+        label_size,
         true,
+        C.muted,
+        width - 20
+    )
+    draw_value_unit_center(
+        x + width * 0.5,
+        y + (compact and 41 or 47),
+        value,
+        unit,
+        value_size,
+        unit_size,
         C.ink,
-        width - 2
+        C.muted,
+        width - 20
     )
     ctext_center(
         x + width * 0.5,
-        prob_y,
-        fmt_percent(S.weather.hourly.prob[index]),
-        13,
+        y + height - (compact and 28 or 34),
+        sub,
+        sub_size,
         true,
         C.muted,
-        width - 2
+        width - 20
     )
-    if index > 1 then
-        cline(x, y + 10, x, y + height - 10, 1, C.rule)
+end
+
+function draw_mini_hour(cell_x, cell_y, cell_w, cell_h, index, compact)
+    local selected = index == 1
+    if selected then
+        crrect(cell_x, cell_y, cell_w, cell_h, compact and 15 or 18, C.ink)
     end
+    local fg = selected and C.paper or C.ink
+    local muted = selected and C.rule or C.muted
+    local bg = selected and C.ink or C.paper
+    local time_size = compact and 15 or 17
+    local icon_box = compact and 30 or 38
+    local temp_size = compact and 27 or 32
+    local rain_size = compact and 14 or 16
+    local gap1 = compact and 7 or 12
+    local gap2 = compact and 5 or 8
+    local gap3 = compact and 4 or 7
+    local block_h = time_size + gap1 + icon_box + gap2 + temp_size + gap3 + rain_size
+    local top = cell_y + math.max(2, (cell_h - block_h) * 0.5)
+    local cx = cell_x + cell_w * 0.5
+    ctext_center(
+        cx,
+        top,
+        format_hour_label(S.weather.hourly.time[index], S.weather.utc_offset, index == 1),
+        time_size,
+        true,
+        muted,
+        cell_w - 2
+    )
+    local icon_top = top + time_size + gap1
+    draw_weather_icon(
+        weather_kind(S.weather.hourly.code[index]),
+        cx,
+        icon_top + icon_box * 0.5,
+        icon_box * 0.46,
+        fg,
+        bg,
+        hourly_is_day(index)
+    )
+    local temp_top = icon_top + icon_box + gap2
+    ctemp_center(cx, temp_top, S.weather.hourly.temp[index], temp_size, true, fg, cell_w - 2)
+    ctext_center(
+        cx,
+        temp_top + temp_size + gap3,
+        fmt_percent(S.weather.hourly.prob[index]),
+        rain_size,
+        true,
+        muted,
+        cell_w - 2
+    )
 end
 
 local function draw_hourly_preview(x, y, width, height)
-    thin_card(x, y, width, height, 20, C.paper)
-    ctext(x + 16, y + 12, L("未来 6 小时", "Next 6 hours"), 22, true, C.ink, 0, width * 0.55)
+    crrect(x, y, width, height, 26, C.paper)
+    ctext(x + 18, y + 18, L("未来 6 小时", "Next 6 hours"), 26, true, C.ink, 0, width * 0.55)
     ctext(
-        x + width - 16,
-        y + 16,
+        x + width - 18,
+        y + 22,
         L("降水概率 · 点按看 24 小时", "Rain chance · Tap for 24h"),
-        15,
+        16,
         true,
         C.muted,
         2,
-        width * 0.38
+        width * 0.40
     )
-    local cells_y = y + 46
-    local cells_h = height - 54
-    local cell_w = (width - 24) / 6
+    local cells_y = y + 58
+    local cells_h = math.max(100, height - 58 - 16)
+    local gap = 7
+    local cell_w = (width - 36 - gap * 5) / 6
     for index = 1, 6 do
-        draw_hour_cell(
-            x + 12 + (index - 1) * cell_w,
+        draw_mini_hour(
+            x + 18 + (index - 1) * (cell_w + gap),
             cells_y,
             cell_w,
             cells_h,
-            index
+            index,
+            false
+        )
+    end
+    add_hit(x, y, width, height, function()
+        ACT.go_screen("hourly")
+    end)
+end
+
+function draw_hourly_preview_landscape(x, y, width, height)
+    crrect(x, y, width, height, 24, C.paper)
+    ctext(x + 16, y + 14, L("未来 6 小时", "Next 6 hours"), 22, true, C.ink, 0, width * 0.55)
+    ctext(
+        x + width - 16,
+        y + 18,
+        L("降水概率 · 点按看 24 小时", "Rain chance · Tap for 24h"),
+        14,
+        true,
+        C.muted,
+        2,
+        width * 0.40
+    )
+    local cells_y = y + 46
+    local cells_h = math.max(72, height - 46 - 12)
+    local gap = 6
+    local cell_w = (width - 32 - gap * 5) / 6
+    for index = 1, 6 do
+        draw_mini_hour(
+            x + 16 + (index - 1) * (cell_w + gap),
+            cells_y,
+            cell_w,
+            cells_h,
+            index,
+            true
         )
     end
     add_hit(x, y, width, height, function()
@@ -1224,44 +1379,45 @@ local function draw_hourly_preview(x, y, width, height)
 end
 
 local function draw_hero_portrait(x, y, width, height)
-    card(x, y, width, height, 28, C.paper, true)
-    cring(x, y, width, height, 28, 3, C.ink)
+    crrect(x, y, width, height, 30, C.ink)
     local current = S.weather.current
-    ctext(x + 24, y + 18, format_date_line(current.time, S.weather.utc_offset),
-        20, true, C.ink, 0, width * 0.58)
-    ctext(x + 20, y + 48, fmt_temp(current.temp), 154, true, C.ink, 0, width * 0.58)
-    ctext(x + 24, y + 224, weather_name(current.code), 34, true, C.ink, 0, width * 0.50)
+    ctext(x + 28, y + 24, format_date_line(current.time, S.weather.utc_offset),
+        24, true, C.on_dark, 0, width * 0.62)
+    local number = fmt_temp(current.temp):gsub("°$", "")
+    ctext(x + 26, y + 56, number, 172, true, C.paper, 0, width * 0.60)
+    local number_w = text_w(number, 172, true)
+    ctext(x + 26 + number_w + 2, y + 52, "°", 88, true, C.paper, 0, 100)
+    ctext(x + 28, y + 248, weather_name(current.code), 40, true, C.paper, 0, width * 0.52)
     local hi, low = hero_today_range()
     ctext(
-        x + 24,
-        y + 272,
+        x + 28,
+        y + 300,
         L("最高 ", "High ") .. hi .. L(" · 最低 ", " · Low ") .. low,
-        23,
+        27,
         true,
-        C.muted,
+        C.on_dark,
         0,
         width * 0.56
     )
-    local icon_cx = x + width - 110
-    local icon_cy = y + 112
     draw_weather_icon(
         weather_kind(current.code),
-        icon_cx,
-        icon_cy,
-        62,
-        C.ink,
+        x + width - 34 - 56,
+        y + 82 + 56,
+        58,
         C.paper,
+        C.ink,
         current.is_day >= 1 and 1 or 0
     )
-    local pill_w, pill_h = 160, 44
-    local pill_x = x + width - pill_w - 24
-    local pill_y = y + 224
-    crrect(pill_x, pill_y, pill_w, pill_h, 22, C.surface)
-    cring(pill_x, pill_y, pill_w, pill_h, 22, 2, C.ink)
+    local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
+    local pill_h = 40
+    local pill_w = math.min(width * 0.42, math.ceil(text_w(feels_text, 20, true)) + 36)
+    local pill_x = x + width - 28 - pill_w
+    local pill_y = y + 282
+    crrect(pill_x, pill_y, pill_w, pill_h, 20, C.on_dark)
     ctext_center(
         pill_x + pill_w * 0.5,
         pill_y + (pill_h - 20 * 1.15) * 0.5,
-        L("体感 ", "Feels ") .. fmt_temp(current.feels),
+        feels_text,
         20,
         true,
         C.ink,
@@ -1270,9 +1426,9 @@ local function draw_hero_portrait(x, y, width, height)
 end
 
 local function draw_home_metrics(x, y, width)
-    local gap = 12
+    local gap = 14
     local card_w = (width - gap) / 2
-    local card_h = 136
+    local card_h = 142
     local current = S.weather.current
     draw_metric_card(
         x, y, card_w, card_h,
@@ -1306,206 +1462,197 @@ local function draw_home_metrics(x, y, width)
 end
 
 local function draw_empty_content(x, y, width, height)
-    card(x, y, width, height, 28, C.paper, true)
-    cring(x, y, width, height, 28, 3, C.ink)
     local landscape = W > H
+    crrect(x, y, width, height, landscape and 26 or 28, C.paper)
+    local pad = landscape and 24 or 28
     local title = L("还没有天气数据", "No weather data yet")
     local message = status_text()
     if S.fetch_state == "idle" and S.ip.state ~= "loading" then
         message = L("正在准备天气请求…", "Preparing weather request…")
     end
-    ctext(x + 28, y + 28, title, landscape and 32 or 38, true, C.ink, 0, width - 56)
-    ctext(x + 28, y + 86, message, 23, true, C.muted, 0, width - 56)
+    ctext(x + pad, y + pad, title, landscape and 32 or 38, true, C.ink, 0, width - pad * 2)
+    ctext(x + pad, y + pad + (landscape and 50 or 56), message,
+        landscape and 22 or 23, true, C.muted, 0, width - pad * 2)
     ctext(
-        x + 28,
-        y + 128,
+        x + pad,
+        y + pad + (landscape and 92 or 104),
         location_label() .. " · Open-Meteo.com",
-        19,
+        landscape and 17 or 18,
         true,
         C.muted,
         0,
-        width - 56
+        width - pad * 2
     )
     if S.storage_warning then
         ctext(
-            x + 28,
-            y + 162,
+            x + pad,
+            y + pad + (landscape and 128 or 140),
             storage_note(),
-            18,
+            17,
             true,
             C.muted,
             0,
-            width - 56
+            width - pad * 2
         )
     end
-    local button_h = 72
+    local button_h = 68
     local gap = 12
     if landscape then
-        local button_w = math.min(260, (width - 56 - gap) / 2)
-        local by = y + height - button_h - 28
-        crrect(x + 28, by, button_w, button_h, 22, C.ink)
-        ctext_center(x + 28 + button_w * 0.5, by + 22,
+        local button_w = math.min(250, (width - pad * 2 - gap) / 2)
+        local by = y + height - button_h - 24
+        crrect(x + pad, by, button_w, button_h, 20, C.ink)
+        ctext_center(x + pad + button_w * 0.5, by + (button_h - 24 * 1.15) * 0.5,
             L("重试刷新", "Retry"), 24, true, C.paper, button_w - 12)
-        add_hit(x + 28, by, button_w, button_h, function()
+        add_hit(x + pad, by, button_w, button_h, function()
             ACT.manual_refresh()
         end)
-        thin_card(x + 28 + button_w + gap, by, button_w, button_h, 22, C.paper)
-        ctext_center(x + 28 + button_w + gap + button_w * 0.5, by + 22,
-            L("打开 Wi-Fi 设置", "Open Wi-Fi settings"), 22, true, C.ink, button_w - 12)
-        add_hit(x + 28 + button_w + gap, by, button_w, button_h, function()
+        crrect(x + pad + button_w + gap, by, button_w, button_h, 20, C.surface)
+        ctext_center(x + pad + button_w + gap + button_w * 0.5,
+            by + (button_h - 21 * 1.15) * 0.5,
+            L("打开 Wi-Fi 设置", "Open Wi-Fi settings"), 21, true, C.ink, button_w - 12)
+        add_hit(x + pad + button_w + gap, by, button_w, button_h, function()
             ACT.open_wifi_settings()
         end)
     else
-        local by = y + height - button_h * 2 - gap - 24
-        crrect(x + 24, by, width - 48, button_h, 22, C.ink)
-        ctext_center(x + width * 0.5, by + 22,
-            L("重试刷新", "Retry"), 25, true, C.paper, width - 80)
-        add_hit(x + 24, by, width - 48, button_h, function()
+        local button_w = width - pad * 2
+        local by = y + height - button_h * 2 - gap - 22
+        crrect(x + pad, by, button_w, button_h, 22, C.ink)
+        ctext_center(x + width * 0.5, by + (button_h - 25 * 1.15) * 0.5,
+            L("重试刷新", "Retry"), 25, true, C.paper, button_w - 24)
+        add_hit(x + pad, by, button_w, button_h, function()
             ACT.manual_refresh()
         end)
-        thin_card(x + 24, by + button_h + gap, width - 48, button_h, 22, C.paper)
-        ctext_center(x + width * 0.5, by + button_h + gap + 22,
-            L("打开 Wi-Fi 设置", "Open Wi-Fi settings"), 23, true, C.ink, width - 80)
-        add_hit(x + 24, by + button_h + gap, width - 48, button_h, function()
+        crrect(x + pad, by + button_h + gap, button_w, button_h, 22, C.surface)
+        ctext_center(x + width * 0.5,
+            by + button_h + gap + (button_h - 23 * 1.15) * 0.5,
+            L("打开 Wi-Fi 设置", "Open Wi-Fi settings"), 23, true, C.ink, button_w - 24)
+        add_hit(x + pad, by + button_h + gap, button_w, button_h, function()
             ACT.open_wifi_settings()
         end)
     end
 end
 
 local function draw_home_portrait()
-    local pad = 28
+    local pad = PORTRAIT_PAD
     local width = W - pad * 2
-    local y = 24
     draw_topbar_portrait(L("天气简报", "Weather Brief"), "WEATHER BRIEF", true)
-    y = y + 64 + 12
-    draw_location_row(pad, y, width, 48)
-    y = y + 48 + 12
+    local y = 26 + 62 + 8
+    draw_location_row(pad, y, width, 38)
+    y = y + 38 + 14
     draw_tabs(pad, y, width, 56, "home")
-    y = y + 56 + 12
+    y = y + 56
+    local footer_y = H - 40
     if not S.weather then
-        local footer_y = H - 40
-        draw_empty_content(pad, y, width, math.max(220, footer_y - y - 12))
+        local empty_y = y + 16
+        draw_empty_content(pad, empty_y, width, math.max(220, footer_y - 12 - empty_y))
         draw_footer(footer_y)
         return
     end
-    draw_hero_portrait(pad, y, width, 340)
-    y = y + 340 + 12
-    y = y + draw_home_metrics(pad, y, width) + 12
-    draw_hourly_preview(pad, y, width, 210)
-    draw_footer(math.max(y + 220, H - 38))
+    y = y + 16
+    draw_hero_portrait(pad, y, width, 350)
+    y = y + 350 + 14
+    local metrics_h = draw_home_metrics(pad, y, width)
+    y = y + metrics_h + 14
+    draw_hourly_preview(pad, y, width, math.max(210, footer_y - 12 - y))
+    draw_footer(footer_y)
 end
 
 local function draw_home_landscape()
     local pad = 24
-    local top = 18
-    draw_topbar_landscape(L("天气简报", "Weather Brief"), "WEATHER BRIEF", true)
-    local main_y = top + 56 + 14
-    local main_h = H - main_y - 18
+    draw_topbar_landscape(L("天气简报", "Weather Brief"), "WEATHER BRIEF", true, "home")
+    local content_top = 24 + 56 + 16
+    local footer_y = H - 37
+    local content_bottom = footer_y - 10
+    local main_y = content_top
+    local main_h = content_bottom - content_top
     local left_w = 360
-    local right_x = pad + left_w + 24
+    local right_x = pad + left_w + 16
     local right_w = W - pad - right_x
     if not S.weather then
-        draw_tabs(right_x, main_y, right_w, 52, "home")
-        draw_empty_content(
-            right_x,
-            main_y + 64,
-            right_w,
-            main_h - 64
-        )
         local hero_x = pad
         local hero_y = main_y
         local hero_h = main_h
-        card(hero_x, hero_y, left_w, hero_h, 28, C.paper, true)
-        cring(hero_x, hero_y, left_w, hero_h, 28, 3, C.ink)
-        ctext(hero_x + 24, hero_y + 28, location_label(), 22, true, C.ink, 0, left_w - 48)
+        crrect(hero_x, hero_y, left_w, hero_h, 28, C.paper)
+        ctext(hero_x + 24, hero_y + 24, location_label(), 22, true, C.ink, 0, left_w - 48)
         ctext(hero_x + 24, hero_y + 88, L("输入坐标后", "After entering"), 30, true, C.muted, 0, left_w - 48)
         ctext(hero_x + 24, hero_y + 128, L("这里会显示天气", "weather appears here"), 24, true, C.muted, 0, left_w - 48)
+        draw_empty_content(right_x, main_y, right_w, main_h)
+        draw_footer(footer_y)
         return
     end
     local hero_x, hero_y, hero_h = pad, main_y, main_h
-    card(hero_x, hero_y, left_w, hero_h, 28, C.paper, true)
-    cring(hero_x, hero_y, left_w, hero_h, 28, 3, C.ink)
+    crrect(hero_x, hero_y, left_w, hero_h, 28, C.ink)
     local current = S.weather.current
-    ctext(hero_x + 24, hero_y + 22, format_date_line(current.time, S.weather.utc_offset),
-        20, true, C.ink, 0, left_w - 48)
+    ctext(hero_x + 24, hero_y + 20, format_date_line(current.time, S.weather.utc_offset),
+        21, true, C.on_dark, 0, left_w - 48)
+    local number = fmt_temp(current.temp):gsub("°$", "")
+    ctext(hero_x + 22, hero_y + 126, number, 176, true, C.paper, 0, 260)
+    local number_w = text_w(number, 176, true)
+    ctext(hero_x + 22 + number_w + 2, hero_y + 122, "°", 92, true, C.paper, 0, 90)
     draw_weather_icon(
         weather_kind(current.code),
-        hero_x + left_w - 80,
-        hero_y + 100,
-        52,
-        C.ink,
+        hero_x + left_w - 24 - 54,
+        hero_y + 112 + 54,
+        54,
         C.paper,
+        C.ink,
         current.is_day >= 1 and 1 or 0
     )
-    ctext(hero_x + 18, hero_y + 158, fmt_temp(current.temp), 164, true, C.ink, 0, left_w - 34)
-    ctext(hero_x + 24, hero_y + 348, weather_name(current.code), 38, true, C.ink, 0, left_w - 48)
+    ctext(hero_x + 24, hero_y + hero_h - 126, weather_name(current.code),
+        34, true, C.paper, 0, 220)
     local hi, low = hero_today_range()
     ctext(
         hero_x + 24,
-        hero_y + 398,
+        hero_y + hero_h - 75,
         L("最高 ", "High ") .. hi .. L(" · 最低 ", "Low ") .. low,
-        24,
+        23,
         true,
-        C.muted,
+        C.on_dark,
         0,
         left_w - 48
     )
-    local feel_y = hero_y + hero_h - 108
-    crrect(hero_x + 24, feel_y, 156, 42, 21, C.surface)
-    cring(hero_x + 24, feel_y, 156, 42, 21, 2, C.ink)
-    ctext_center(hero_x + 102, feel_y + 10,
-        L("体感 ", "Feels ") .. fmt_temp(current.feels),
-        20, true, C.ink, 146)
-    ctext(hero_x + 24, hero_y + hero_h - 38,
-        "Open-Meteo.com", 13, true, C.muted, 0, left_w * 0.55)
-    ctext(hero_x + left_w - 24, hero_y + hero_h - 38,
-        status_text(), 13, true, C.muted, 2, left_w * 0.42)
-    local location_source = city_credit()
-    if location_source then
-        ctext(
-            hero_x + 24,
-            hero_y + hero_h - 20,
-            location_source,
-            11,
-            true,
-            C.muted,
-            0,
-            left_w - 48
-        )
-    end
+    local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
+    local feel_w = math.ceil(text_w(feels_text, 18, true)) + 30
+    local feel_h = 36
+    local feel_x = hero_x + left_w - 22 - feel_w
+    local feel_y = hero_y + hero_h - 88 - feel_h
+    crrect(feel_x, feel_y, feel_w, feel_h, 18, C.on_dark)
+    ctext_center(feel_x + feel_w * 0.5, feel_y + (feel_h - 18 * 1.15) * 0.5,
+        feels_text, 18, true, C.ink, feel_w - 8)
 
-    draw_tabs(right_x, main_y, right_w, 52, "home")
-    local metrics_y = main_y + 64
-    local metrics_h = 132
+    local metrics_y = content_top
+    local metrics_total = 226
+    local card_h = (metrics_total - 12) / 2
     local gap = 12
     local card_w = (right_w - gap) / 2
     draw_metric_card(
-        right_x, metrics_y, card_w, metrics_h,
+        right_x, metrics_y, card_w, card_h,
         L("降水", "RAIN"), fmt_int(weather_max_prob(24)), "%",
         L("未来 24 小时最高", "24-hour maximum")
     )
     draw_metric_card(
-        right_x + card_w + gap, metrics_y, card_w, metrics_h,
+        right_x + card_w + gap, metrics_y, card_w, card_h,
         L("湿度", "HUMIDITY"), fmt_int(current.humidity), "%",
         L("相对湿度", "Relative humidity")
     )
     draw_metric_card(
-        right_x, metrics_y + metrics_h + gap, card_w, metrics_h,
+        right_x, metrics_y + card_h + gap, card_w, card_h,
         L("风", "WIND"), fmt_short_num(current.wind, 1), "m/s",
         wind_direction_text(current.wind_dir) .. L(" · 10 米高处", " · at 10 m")
     )
     draw_metric_card(
-        right_x + card_w + gap, metrics_y + metrics_h + gap, card_w, metrics_h,
+        right_x + card_w + gap, metrics_y + card_h + gap, card_w, card_h,
         L("紫外线", "UV INDEX"), fmt_short_num(S.weather.daily.uv[1], 1), "UV",
         L("今日最高", "Today's maximum")
     )
-    local hourly_y = metrics_y + metrics_h * 2 + gap + 12
-    draw_hourly_preview(
+    local hourly_y = metrics_y + metrics_total + 12
+    draw_hourly_preview_landscape(
         right_x,
         hourly_y,
         right_w,
-        math.max(150, main_y + main_h - hourly_y)
+        math.max(150, content_bottom - hourly_y)
     )
+    draw_footer(footer_y)
 end
 
 local function draw_home()
@@ -1835,46 +1982,6 @@ local function draw_editor()
     end
 end
 
-local function draw_location_summary_card(x, y, width, height)
-    card(x, y, width, height, 24, C.paper, true)
-    cring(x, y, width, height, 24, 3, C.ink)
-    ctext(
-        x + 22,
-        y + 16,
-        L("当前地点", "CURRENT LOCATION"),
-        14,
-        true,
-        C.muted,
-        0,
-        width * 0.45
-    )
-    local source = location_source_label()
-    local pill_w = clamp(text_w(source, 14, true) + 26, 76, width * 0.42)
-    local pill_x = x + width - 18 - pill_w
-    crrect(pill_x, y + 12, pill_w, 30, 15, C.surface)
-    ctext_center(pill_x + pill_w * 0.5, y + 18, source, 14, true, C.ink, pill_w - 8)
-    ctext(
-        x + 22,
-        y + 58,
-        location_name(),
-        34,
-        true,
-        C.ink,
-        0,
-        width - 44
-    )
-    ctext(
-        x + 22,
-        y + height - 42,
-        coord_pair_text(S.location),
-        17,
-        true,
-        C.muted,
-        0,
-        width - 44
-    )
-end
-
 local function ip_action_text()
     if S.ip.state == "loading" then
         return L("正在定位当前城市…", "Locating current city…"),
@@ -1885,26 +1992,111 @@ local function ip_action_text()
                 or L("IP 定位失败，可搜索城市或输入经纬度",
                     "IP lookup failed; search or enter coordinates")
     end
+    if S.location_error then
+        return L("自动定位当前城市", "Locate from network"), S.location_error
+    end
     return L("自动定位当前城市", "Locate from network"),
         L("根据网络 IP 估算 · 可能受 VPN 或代理影响",
-            "Estimated from IP · VPN or proxy may affect accuracy")
+            "Estimated from IP · VPN may affect accuracy")
 end
 
-local function draw_location_primary(x, y, width, height)
-    crrect(x + 6, y + 6, width, height, 24, C.rule)
-    crrect(x, y, width, height, 24, C.ink)
-    local title, subtitle = ip_action_text()
-    ctext(x + 24, y + 22, title, 28, true, C.paper, 0, width - 96)
-    ctext(x + 24, y + height - 46, subtitle, 16, true, C.rule, 0, width - 48)
+function draw_back_pill(right, y, height)
+    local label = "‹ " .. L("返回", "Back")
+    local size = height >= 46 and 21 or 19
+    local width = math.min(170, math.ceil(text_w(label, size, true)) + 34)
+    local x = right - width
+    crrect(x, y, width, height, height * 0.5, C.surface)
+    ctext_center(
+        x + width * 0.5,
+        y + (height - size * 1.15) * 0.5,
+        label,
+        size,
+        true,
+        C.ink,
+        width - 10
+    )
+    add_hit(x, y, width, height, function()
+        ACT.location_cancel()
+    end)
+end
+
+function draw_settings_city_card(x, y, width, height, compact)
+    crrect(x, y, width, height, compact and 24 or 28, C.surface)
+    local pad = compact and 20 or 24
+    local label_size = compact and 16 or 17
     ctext(
-        x + width - 22,
-        y + (height - 34 * 1.15) * 0.5,
+        x + pad,
+        y + (compact and 18 or 21),
+        L("当前地点", "CURRENT LOCATION"),
+        label_size,
+        true,
+        C.muted,
+        0,
+        width * 0.52
+    )
+    local source = location_source_label()
+    local pill_size = compact and 15 or 16
+    local pill_pad = compact and 12 or 14
+    local pill_h = compact and 30 or 32
+    local pill_w = math.min(
+        width * 0.42,
+        math.ceil(text_w(source, pill_size, true)) + pill_pad * 2
+    )
+    local pill_x = x + width - (compact and 16 or 20) - pill_w
+    local pill_y = y + (compact and 14 or 18)
+    crrect(pill_x, pill_y, pill_w, pill_h, pill_h * 0.5, C.paper)
+    ctext_center(
+        pill_x + pill_w * 0.5,
+        pill_y + (pill_h - pill_size * 1.15) * 0.5,
+        source,
+        pill_size,
+        true,
+        C.ink,
+        pill_w - 8
+    )
+    local name_size = compact and 48 or 56
+    local name_y = y + (compact and 46 or 50)
+    local city_name = location_name()
+    if not city_display_name() and not S.location_is_default then
+        city_name = L("自定义位置", "Custom location")
+    end
+    ctext(x + pad, name_y, city_name, name_size, true, C.ink, 0, width - pad * 2)
+    local coords_size = compact and 21 or 23
+    local coords_y = name_y + name_size + (compact and 8 or 10)
+    ctext(
+        x + pad,
+        coords_y,
+        coord_pair_text(S.location),
+        coords_size,
+        true,
+        C.muted,
+        0,
+        width - pad * 2
+    )
+end
+
+function draw_settings_locate_card(x, y, width, height, compact)
+    crrect(x, y, width, height, compact and 22 or 26, C.ink)
+    local title, subtitle = ip_action_text()
+    local title_size = compact and 28 or 31
+    local sub_size = compact and 16 or 17
+    local title_h = math.ceil(title_size * 1.15)
+    local gap = compact and 7 or 9
+    local block_h = title_h + gap + math.ceil(sub_size * 1.15)
+    local top = y + (height - block_h) * 0.5
+    local pad = compact and 20 or 24
+    local text_w_max = width - pad - (compact and 62 or 76)
+    ctext(x + pad, top, title, title_size, true, C.paper, 0, text_w_max)
+    ctext(x + pad, top + title_h + gap, subtitle, sub_size, true, C.surface, 0, text_w_max)
+    ctext(
+        x + width - pad,
+        y + (height - 38 * 1.15) * 0.5,
         "›",
-        34,
+        compact and 36 or 40,
         true,
         C.paper,
         2,
-        40
+        36
     )
     add_hit(x, y, width, height, function()
         if S.ip.state ~= "loading" then
@@ -1913,235 +2105,361 @@ local function draw_location_primary(x, y, width, height)
     end)
 end
 
-local function draw_location_action(x, y, width, height, title, subtitle, fn)
-    thin_card(x, y, width, height, 24, C.paper)
-    ctext(x + 24, y + 20, title, 28, true, C.ink, 0, width - 90)
-    ctext(x + 24, y + height - 44, subtitle, 16, true, C.muted, 0, width - 48)
+function draw_settings_quick_card(x, y, width, height, title, subtitle, fn, compact)
+    crrect(x, y, width, height, compact and 20 or 24, C.surface)
+    local pad = compact and 16 or 20
+    local title_size = compact and 24 or 26
+    local sub_size = compact and 15 or 16
+    local title_h = math.ceil(title_size * 1.15)
+    local gap = compact and 7 or 9
+    local block_h = title_h + gap + math.ceil(sub_size * 1.15)
+    local top = y + (height - block_h) * 0.5
+    ctext(x + pad, top, title, title_size, true, C.ink, 0, width - pad * 2 - 24)
+    ctext(x + pad, top + title_h + gap, subtitle, sub_size, true, C.muted, 0, width - pad * 2 - 24)
     ctext(
-        x + width - 20,
-        y + (height - 32 * 1.15) * 0.5,
+        x + width - (compact and 14 or 18),
+        y + (height - 30 * 1.15) * 0.5,
         "›",
-        32,
-        true,
-        C.ink,
-        2,
-        36
-    )
-    add_hit(x, y, width, height, fn)
-end
-
-local function draw_location_fallback(x, y, width, height)
-    thin_card(x, y, width, height, 20, C.surface)
-    ctext(
-        x + 22,
-        y + 18,
-        L("输入经纬度（备用）", "Enter coordinates (fallback)"),
-        22,
-        true,
-        C.ink,
-        0,
-        width - 80
-    )
-    ctext(
-        x + 22,
-        y + 52,
-        L("仅在已知 WGS84 坐标时使用", "Only for known WGS84 coordinates"),
-        14,
-        true,
-        C.muted,
-        0,
-        width - 80
-    )
-    ctext(
-        x + width - 18,
-        y + (height - 26 * 1.15) * 0.5,
-        "›",
-        26,
+        compact and 28 or 32,
         true,
         C.ink,
         2,
         30
     )
-    add_hit(x, y, width, height, function()
-        ACT.open_editor()
+    add_hit(x, y, width, height, fn)
+end
+
+local function draw_sleep_settings_card(x, y, width, height, compact)
+    crrect(x, y, width, height, compact and 28 or 30, C.paper)
+    local hpad = compact and 22 or 24
+    local top = y + 22
+    local bottom = y + height - (compact and 20 or 22)
+    local inner_w = width - hpad * 2
+    local ix = x + hpad
+    local head_size = compact and 28 or 34
+    local head_h = math.ceil(head_size * 1.15)
+    local statement_h = compact and 132 or 126
+    local refresh_head_size = compact and 20 or 21
+    local refresh_head_h = math.ceil(refresh_head_size * 1.15)
+    local refresh_gap = compact and 6 or 7
+    local track_h = compact and 54 or 58
+    local refresh_h = refresh_head_h + refresh_gap + track_h
+    local note_size = 20
+    local note_line_h = 24
+    local note_gap = compact and 8 or 9
+    local notes = {}
+    if S.watch.active then
+        notes[#notes + 1] = L("再次点击下方按钮可关闭", "Tap the button again to cancel")
+    end
+    notes[#notes + 1] = L("插着电源时不会进入休眠", "Does not sleep while charging")
+    local notes_h = #notes * note_line_h + (#notes - 1) * note_gap
+    local times_h = compact and 102 or 100
+    local action_h = compact and 68 or 72
+    local total = head_h + statement_h + refresh_h + notes_h + times_h + action_h
+    local gap = (bottom - top - total) / 5
+    if gap < 2 then
+        gap = 2
+    end
+    local cy = top
+
+    ctext(
+        ix,
+        cy + (head_h - head_size * 1.15) * 0.5,
+        L("自动休眠", "AUTO-SLEEP"),
+        head_size,
+        true,
+        C.ink,
+        0,
+        inner_w - 110
+    )
+    local state_text = S.watch.active and L("已开启", "On") or L("未开启", "Off")
+    local state_size = compact and 15 or 16
+    local pill_h = math.ceil(state_size * 1.15) + 14
+    local pill_w = math.ceil(text_w(state_text, state_size, true)) + 26
+    local pill_x = ix + inner_w - pill_w
+    local pill_y = cy + (head_h - pill_h) * 0.5
+    crrect(pill_x, pill_y, pill_w, pill_h, pill_h * 0.5, C.surface)
+    ctext_center(
+        pill_x + pill_w * 0.5,
+        pill_y + (pill_h - state_size * 1.15) * 0.5,
+        state_text,
+        state_size,
+        true,
+        C.ink,
+        pill_w - 8
+    )
+    cy = cy + head_h + gap
+
+    crrect(ix, cy, inner_w, statement_h, compact and 22 or 24, C.surface)
+    local st_pad = compact and 20 or 22
+    local strong_size = 27
+    local strong_h = math.ceil(strong_size * 1.2)
+    local sub_size = compact and 17 or 17
+    local sub_gap = compact and 6 or 8
+    local moon_r = compact and 35 or 40
+    local st_text_w = inner_w - st_pad * 2 - moon_r * 2 - 14
+    local st_block_h = strong_h + sub_gap + math.ceil(sub_size * 1.15)
+    local st_top = cy + (statement_h - st_block_h) * 0.5
+    ctext(
+        ix + st_pad,
+        st_top,
+        L("空闲约 15 秒后进入浅睡", "Sleeps after about 15s idle"),
+        strong_size,
+        true,
+        C.ink,
+        0,
+        st_text_w
+    )
+    ctext(
+        ix + st_pad,
+        st_top + strong_h + sub_gap,
+        L("触摸或物理键暂停，按电源键唤醒", "Touch or keys pause; Power wakes"),
+        sub_size,
+        true,
+        C.muted,
+        0,
+        st_text_w
+    )
+    draw_moon_icon(
+        ix + inner_w - st_pad - moon_r,
+        cy + statement_h * 0.5,
+        moon_r,
+        C.ink,
+        C.surface
+    )
+    cy = cy + statement_h + gap
+
+    ctext(
+        ix,
+        cy,
+        L("定时刷新", "REFRESH"),
+        refresh_head_size,
+        true,
+        C.ink,
+        0,
+        inner_w * 0.5
+    )
+    local summary_size = compact and 16 or 17
+    ctext(
+        ix + inner_w,
+        cy + (refresh_head_h - summary_size * 1.15) * 0.5,
+        sleep_interval_summary(),
+        summary_size,
+        true,
+        C.muted,
+        2,
+        inner_w * 0.5
+    )
+    local track_y = cy + refresh_head_h + refresh_gap
+    crrect(ix, track_y, inner_w, track_h, compact and 17 or 18, C.surface)
+    local track_pad = compact and 4 or 5
+    local cell_gap = 4
+    local cell_h = track_h - track_pad * 2
+    local cell_w = (inner_w - track_pad * 2 - cell_gap * (#SLEEP_REFRESH_OPTIONS - 1))
+        / #SLEEP_REFRESH_OPTIONS
+    local cell_size = compact and 18 or 19
+    for index, option in ipairs(SLEEP_REFRESH_OPTIONS) do
+        local cell_x = ix + track_pad + (index - 1) * (cell_w + cell_gap)
+        local selected = option.seconds == sleep_refresh_sec()
+        if selected then
+            crrect(cell_x, track_y + track_pad, cell_w, cell_h, compact and 13 or 14, C.ink)
+        end
+        ctext_center(
+            cell_x + cell_w * 0.5,
+            track_y + track_pad + (cell_h - cell_size * 1.15) * 0.5,
+            sleep_option_label(option.seconds),
+            cell_size,
+            true,
+            selected and C.paper or C.muted,
+            cell_w - 4
+        )
+        local seconds = option.seconds
+        add_hit(cell_x, track_y + track_pad, cell_w, cell_h, function()
+            ACT.set_sleep_refresh(seconds)
+        end)
+    end
+    cy = cy + refresh_h + gap
+
+    for index, note in ipairs(notes) do
+        local note_y = cy + (index - 1) * (note_line_h + note_gap)
+        ccircle(ix + 4, note_y + 10, 4, C.ink)
+        ctext(ix + 22, note_y + 0.5, note, note_size, true, C.ink, 0, inner_w - 22)
+    end
+    cy = cy + notes_h + gap
+
+    local time_gap = compact and 10 or 12
+    local time_w = (inner_w - time_gap) / 2
+    local time_label_size = compact and 15 or 16
+    local time_value_size = compact and 36 or 38
+    local time_block_h = math.ceil(time_label_size * 1.15)
+        + (compact and 8 or 10)
+        + math.ceil(time_value_size * 1.15)
+    local time_top = cy + (times_h - time_block_h) * 0.5
+    local time_pad = compact and 18 or 20
+    local time_values = {updated_hm(), next_refresh_label()}
+    local time_labels = {L("数据时间", "DATA TIME"), L("下次刷新", "NEXT REFRESH")}
+    for index = 1, 2 do
+        local tx = ix + (index - 1) * (time_w + time_gap)
+        crrect(tx, cy, time_w, times_h, compact and 20 or 22, C.surface)
+        ctext(tx + time_pad, time_top, time_labels[index], time_label_size, true, C.muted, 0, time_w - time_pad * 2)
+        ctext(
+            tx + time_pad,
+            time_top + math.ceil(time_label_size * 1.15) + (compact and 8 or 10),
+            time_values[index],
+            time_value_size,
+            true,
+            C.ink,
+            0,
+            time_w - time_pad * 2
+        )
+    end
+    cy = cy + times_h + gap
+
+    if S.watch.active then
+        crrect(ix, cy, inner_w, action_h, compact and 20 or 22, C.surface)
+    else
+        crrect(ix, cy, inner_w, action_h, compact and 20 or 22, C.ink)
+    end
+    ctext_center(
+        ix + inner_w * 0.5,
+        cy + (action_h - (compact and 25 or 26) * 1.15) * 0.5,
+        S.watch.active and L("已开启休眠", "Sleep on") or L("自动休眠", "Auto-sleep"),
+        compact and 25 or 26,
+        true,
+        S.watch.active and C.ink or C.paper,
+        inner_w - 16
+    )
+    add_hit(ix, cy, inner_w, action_h, function()
+        if S.watch.active then
+            ACT.cancel_sleep()
+        else
+            ACT.enable_sleep()
+        end
     end)
 end
 
-local function draw_sleep_settings_card(x, y, width, height)
-    card(x, y, width, height, 24, C.paper, true)
-    cring(x, y, width, height, 24, 3, C.ink)
-    ctext(x + 24, y + 18, L("自动休眠", "AUTO-SLEEP"), 26, true, C.ink, 0, width - 160)
-    local state_text = S.watch.active and L("已开启", "On") or L("未开启", "Off")
-    local pill_w = S.watch.active and 84 or 92
-    local pill_x = x + width - 22 - pill_w
-    crrect(pill_x, y + 16, pill_w, 34, 17, C.surface)
-    ctext_center(pill_x + pill_w * 0.5, y + 24, state_text, 16, true, C.ink, pill_w - 10)
-    local notes = {
-        S.watch.active
-            and L("再次点击下方按钮可关闭。", "Tap the button again to cancel.")
-            or L("空闲约 15 秒后进入浅睡。", "Sleeps after ~15s idle."),
-        L("插着电源时不会进入休眠。", "Does not sleep while charging."),
-        sleep_interval_text(),
-        L("触摸/物理键暂停，按电源键唤醒。", "Touch/keys off; Power wakes."),
-    }
-    for index, note in ipairs(notes) do
-        ctext(
-            x + 24,
-            y + 58 + (index - 1) * 26,
-            note,
-            16,
-            false,
-            C.muted,
-            0,
-            width - 48
-        )
-    end
-    local cell_w = (width - 48) * 0.5
-    ctext(x + 24, y + 170, L("数据时间", "DATA TIME"), 14, true, C.muted, 0, cell_w - 8)
-    ctext(x + 24 + cell_w, y + 170, L("下次刷新", "NEXT REFRESH"), 14, true, C.muted, 0, cell_w - 8)
-    ctext(x + 24, y + 192, updated_hm(), 24, true, C.ink, 0, cell_w - 8)
-    ctext(x + 24 + cell_w, y + 192, next_refresh_label(), 24, true, C.ink, 0, cell_w - 8)
-    local button_y = y + height - 76
-    local button_w = width - 48
-    if S.watch.active then
-        thin_card(x + 24, button_y, button_w, 54, 18, C.surface)
-        add_hit(x + 24, button_y, button_w, 54, function()
-            ACT.cancel_sleep()
-        end)
-    else
-        crrect(x + 24, button_y, button_w, 54, 18, C.ink)
-        add_hit(x + 24, button_y, button_w, 54, function()
-            ACT.enable_sleep()
-        end)
-    end
-    ctext_center(
-        x + width * 0.5,
-        button_y + 15,
-        S.watch.active and L("已开启休眠", "Sleep on") or L("自动休眠", "Auto-sleep"),
-        22,
+function draw_settings_footer(y, landscape)
+    local pad = landscape and 24 or 26
+    local size = landscape and 15 or 16
+    local width = W - pad * 2
+    ctext(
+        pad,
+        y,
+        L("设置仅保存在本机", "Settings stay on this device"),
+        size,
         true,
-        S.watch.active and C.ink or C.paper,
-        button_w - 16
+        C.muted,
+        0,
+        width * 0.55
+    )
+    ctext(
+        W - pad,
+        y,
+        L("Open-Meteo.com · IP 定位", "Open-Meteo.com · IP lookup"),
+        size,
+        true,
+        C.muted,
+        2,
+        width * 0.40
     )
 end
 
 local function draw_location_portrait()
-    local pad = 28
+    local pad = PORTRAIT_PAD
     local width = W - pad * 2
-    local y = 24
-    ctext(pad, y, L("设置", "Settings"), 36, true, C.ink, 0, width * 0.50)
-    ctext(
-        W - pad,
-        y + 16,
-        L("城市设置与自动休眠", "City and auto-sleep"),
-        15,
-        true,
-        C.muted,
-        2,
-        width * 0.50
-    )
-    cline(pad, y + 58, W - pad, y + 58, 1, C.rule)
-    y = y + 74
-    ctext(pad, y, L("城市设置", "CITY"), 22, true, C.ink, 0, width)
-    y = y + 34
-    draw_location_summary_card(pad, y, width, 150)
-    y = y + 150 + 12
-    draw_location_primary(pad, y, width, 118)
-    y = y + 118 + 12
-    draw_location_action(
-        pad,
-        y,
-        width,
-        104,
+    draw_topbar_portrait(L("设置", "Settings"), "SETTINGS", false)
+    draw_back_pill(W - pad, 34, 46)
+    local compact = H < 1200
+    local city_h = compact and 170 or 178
+    local locate_h = compact and 118 or 124
+    local quick_h = compact and 108 or 114
+    local content_bottom = H - 52
+    local y = 102
+    ctext(pad, y, L("城市设置", "CITY"), 26, true, C.ink, 0, width)
+    y = y + 26 + 12
+    draw_settings_city_card(pad, y, width, city_h, false)
+    y = y + city_h + 12
+    draw_settings_locate_card(pad, y, width, locate_h, false)
+    y = y + locate_h + 12
+    local gap = 12
+    local card_w = (width - gap) / 2
+    draw_settings_quick_card(
+        pad, y, card_w, quick_h,
         L("搜索城市", "Search city"),
-        L("输入城市名 · 从 Open-Meteo 选择结果", "Type a city name · pick from Open-Meteo"),
-        function()
-            ACT.open_city_search()
-        end
+        L("输入城市名", "Type a city"),
+        function() ACT.open_city_search() end,
+        false
     )
-    y = y + 104 + 12
-    draw_location_fallback(pad, y, width, 76)
-    y = y + 76 + 14
-    local sleep_h = clamp(H - 64 - y, 300, 340)
-    draw_sleep_settings_card(pad, y, width, sleep_h)
-    if S.location_error then
-        ctext(pad, H - 62, S.location_error, 16, true, C.ink, 0, width)
-    end
-    ctext(
-        pad,
-        H - 38,
-        L("设置仅保存在本机", "Settings stay on this device"),
-        14,
-        true,
-        C.muted,
-        0,
-        width * 0.55
+    draw_settings_quick_card(
+        pad + card_w + gap, y, card_w, quick_h,
+        L("经纬度", "Coordinates"),
+        L("WGS84 备用", "WGS84 fallback"),
+        function() ACT.open_editor() end,
+        false
     )
-    ctext(W - pad, H - 38, L("Open-Meteo.com · IP 定位", "Open-Meteo.com · IP lookup"),
-        14, true, C.muted, 2, width * 0.40)
+    y = y + quick_h + 16
+    draw_sleep_settings_card(pad, y, width, math.max(300, content_bottom - y), false)
+    draw_settings_footer(H - 40, false)
 end
 
 local function draw_location_landscape()
     local pad = 24
-    local y = 18
-    local width = W - pad * 2
-    ctext(pad, y, L("设置", "Settings"), 32, true, C.ink, 0, 300)
+    local title = L("设置", "Settings")
+    ctext(pad, 34, title, 32, true, C.ink, 0, 300)
+    local title_w = text_w(title, 32, true)
+    ctext(pad + title_w + 12, 49, "SETTINGS", 13, true, C.muted, 0, 180)
+    draw_back_pill(W - pad, 31, 42)
+    local content_top = 24 + 56 + 12
+    local footer_y = H - 38
+    local content_bottom = footer_y - 12
+    local gap = 16
+    local panel_w = (W - pad * 2 - gap) / 2
+    local panel_h = content_bottom - content_top
+    local ix = pad + 22
+    local iw = panel_w - 44
+    local inner_top = content_top + 22
+    local inner_bottom = content_bottom - 20
+    local label_h = 32
+    local city_h = 176
+    local locate_h = 112
+    local quick_h = 104
+    local group_total = label_h + city_h + locate_h + quick_h
+    local group_gap = (inner_bottom - inner_top - group_total) / 3
+    crrect(pad, content_top, panel_w, panel_h, 28, C.paper)
+    local cy = inner_top
     ctext(
-        W - pad,
-        y + 12,
-        L("城市设置与自动休眠", "City and auto-sleep"),
-        15,
+        ix,
+        cy + (label_h - 28 * 1.15) * 0.5,
+        L("城市设置", "CITY"),
+        28,
         true,
-        C.muted,
-        2,
-        500
-    )
-    cline(pad, y + 52, W - pad, y + 52, 1, C.rule)
-    local content_y = y + 66
-    local left_w = 360
-    local right_x = pad + left_w + 24
-    local right_w = W - right_x - pad
-    ctext(pad, content_y, L("城市设置", "CITY"), 22, true, C.ink, 0, left_w)
-    draw_location_summary_card(pad, content_y + 34, left_w, 150)
-    local sleep_y = content_y + 198
-    draw_sleep_settings_card(pad, sleep_y, left_w, clamp(H - 62 - sleep_y, 300, 330))
-    draw_location_primary(right_x, content_y + 34, right_w, 118)
-    draw_location_action(
-        right_x,
-        content_y + 164,
-        right_w,
-        104,
-        L("搜索城市", "Search city"),
-        L("输入城市名 · 从 Open-Meteo 选择结果", "Type a city name · pick from Open-Meteo"),
-        function()
-            ACT.open_city_search()
-        end
-    )
-    draw_location_fallback(right_x, content_y + 280, right_w, 76)
-    if S.location_error then
-        ctext(
-            right_x,
-            content_y + 370,
-            S.location_error,
-            16,
-            true,
-            C.ink,
-            0,
-            right_w
-        )
-    end
-    ctext(
-        pad,
-        H - 28,
-        L("设置仅保存在本机", "Settings stay on this device"),
-        14,
-        true,
-        C.muted,
+        C.ink,
         0,
-        width * 0.55
+        iw
     )
-    ctext(W - pad, H - 28, L("Open-Meteo.com · IP 定位", "Open-Meteo.com · IP lookup"),
-        14, true, C.muted, 2, width * 0.40)
+    cy = cy + label_h + group_gap
+    draw_settings_city_card(ix, cy, iw, city_h, true)
+    cy = cy + city_h + group_gap
+    draw_settings_locate_card(ix, cy, iw, locate_h, true)
+    cy = cy + locate_h + group_gap
+    local quick_gap = 10
+    local quick_w = (iw - quick_gap) / 2
+    draw_settings_quick_card(
+        ix, cy, quick_w, quick_h,
+        L("搜索城市", "Search city"),
+        L("输入城市名", "Type a city"),
+        function() ACT.open_city_search() end,
+        true
+    )
+    draw_settings_quick_card(
+        ix + quick_w + quick_gap, cy, quick_w, quick_h,
+        L("经纬度", "Coordinates"),
+        L("WGS84 备用", "WGS84 fallback"),
+        function() ACT.open_editor() end,
+        true
+    )
+    draw_sleep_settings_card(pad + panel_w + gap, content_top, panel_w, panel_h, true)
+    draw_settings_footer(footer_y, true)
 end
 
 local function draw_location()
@@ -2304,7 +2622,7 @@ local function draw_search()
 end
 
 local function hour_per_page()
-    return W > H and 8 or 6
+    return 6
 end
 
 local function hour_page_count()
@@ -2316,47 +2634,52 @@ local function hour_page_first(page)
     return page * hour_per_page() + 1
 end
 
-local function draw_pager(x, y, width, label, callback)
-    local button = 44
-    local gap = 6
-    thin_card(x, y, button, button, 15, C.paper)
-    ctext_center(x + button * 0.5, y + 9, "‹", 28, true, C.ink, button - 6)
-    add_hit(x, y, button, button, function()
-        callback(-1)
-    end)
-    local label_w = width - (button + gap) * 2
-    ctext_center(x + button + gap + label_w * 0.5, y + 11,
-        label, 18, true, C.ink, label_w - 8)
-    local rx = x + button + gap + label_w + gap
-    thin_card(rx, y, button, button, 15, C.paper)
-    ctext_center(rx + button * 0.5, y + 9, "›", 28, true, C.ink, button - 6)
-    add_hit(rx, y, button, button, function()
-        callback(1)
-    end)
-end
-
-local function draw_hour_heading(x, y, width, height)
+function hour_page_label()
     local per = hour_per_page()
     local page = clamp(S.hour_page, 0, hour_page_count() - 1)
     local first = page * per + 1
     local last = math.min(24, first + per - 1)
-    local label = string.format(
+    local start_hour = local_parts(local_epoch(S.weather.hourly.time[first])).hour
+    local end_hour = local_parts(local_epoch(S.weather.hourly.time[last])).hour
+    return string.format(
         "%d / %d · %s",
         page + 1,
         hour_page_count(),
         L(
-            string.format("%02d–%02d时", local_parts(local_epoch(S.weather.hourly.time[first])).hour,
-                local_parts(local_epoch(S.weather.hourly.time[last])).hour),
-            string.format("%02d–%02d", local_parts(local_epoch(S.weather.hourly.time[first])).hour,
-                local_parts(local_epoch(S.weather.hourly.time[last])).hour)
+            string.format("%02d–%02d 时", start_hour, end_hour),
+            string.format("%02d–%02d", start_hour, end_hour)
         )
     )
-    local pager_w = clamp(math.ceil(text_w(label, 18, true)) + 124, 250, 330)
+end
+
+local function draw_pager(x, y, width, label, callback)
+    local button = 46
+    local gap = 10
+    crrect(x, y, button, button, 16, C.surface)
+    ctext_center(x + button * 0.5, y + (button - 28 * 1.15) * 0.5, "‹", 28, true, C.ink, button - 6)
+    add_hit(x, y, button, button, function()
+        callback(-1)
+    end)
+    local rx = x + width - button
+    crrect(rx, y, button, button, 16, C.surface)
+    ctext_center(rx + button * 0.5, y + (button - 28 * 1.15) * 0.5, "›", 28, true, C.ink, button - 6)
+    add_hit(rx, y, button, button, function()
+        callback(1)
+    end)
+    local label_x = x + button + gap
+    local label_w = rx - gap - label_x
+    ctext_center(label_x + label_w * 0.5, y + (button - 19 * 1.15) * 0.5,
+        label, 19, true, C.ink, label_w - 4)
+end
+
+local function draw_hour_heading(x, y, width, height)
+    local label = hour_page_label()
+    local pager_w = clamp(math.ceil(text_w(label, 19, true)) + 122, 250, 360)
     ctext(
         x,
-        y + 4,
+        y,
         L("现在起 24 小时", "Next 24 hours"),
-        34,
+        40,
         true,
         C.ink,
         0,
@@ -2367,144 +2690,159 @@ local function draw_hour_heading(x, y, width, height)
     end)
 end
 
-local function draw_hour_chart_card(x, y, width, height, show_tip)
-    thin_card(x, y, width, height, 20, C.paper)
-    ctext(x + 16, y + 12, L("气温与降水概率", "Temperature and rain chance"),
-        22, true, C.ink, 0, width * 0.58)
-    ctext(x + width - 16, y + 16, L("点按时段", "Tap an hour"),
-        15, true, C.muted, 2, width * 0.32)
+local function draw_hour_chart_card(x, y, width, height, compact)
+    crrect(x, y, width, height, compact and 26 or 30, C.surface)
+    local pad_x = compact and 17 or 20
+    local pad_top = compact and 16 or 22
+    local pad_bottom = compact and 14 or 20
+    local h3_size = compact and 22 or 26
+    local hint_size = compact and 14 or 17
+    ctext(
+        x + pad_x,
+        y + pad_top,
+        L("气温与降水概率", "Temperature and rain"),
+        h3_size,
+        true,
+        C.ink,
+        0,
+        width - pad_x * 2 - (compact and 336 or 86)
+    )
+    local hint_text = L("点按时段查看", "Tap an hour")
+    local hint_w = math.min(width * 0.36, math.ceil(text_w(hint_text, hint_size, true)) + 8)
+    local hint_x = x + width - pad_x
+    ctext(
+        hint_x,
+        y + pad_top + (compact and 1 or 2),
+        hint_text,
+        hint_size,
+        true,
+        C.muted,
+        2,
+        hint_w
+    )
+    if compact then
+        local arrow = 32
+        local label_size = 14
+        local label_text = hour_page_label()
+        local label_w = math.ceil(text_w(label_text, label_size, true)) + 8
+        local right_x = hint_x - hint_w - 12 - arrow
+        local label_x = right_x - 6 - label_w
+        local left_x = label_x - 6 - arrow
+        local arrow_y = y + pad_top - 3
+        local glyph_top = arrow_y + (arrow - 20 * 1.15) * 0.5
+        crrect(left_x, arrow_y, arrow, arrow, 10, C.paper)
+        ctext_center(left_x + arrow * 0.5, glyph_top, "‹", 20, true, C.ink, arrow - 4)
+        add_hit(left_x, arrow_y, arrow, arrow, function()
+            ACT.hour_page(-1)
+        end)
+        local label_top = y + pad_top
+            + (math.ceil(h3_size * 1.15) - math.ceil(label_size * 1.15)) * 0.5
+        ctext_center(
+            left_x + arrow + 6 + label_w * 0.5,
+            label_top,
+            label_text,
+            label_size,
+            true,
+            C.ink,
+            label_w - 4
+        )
+        crrect(right_x, arrow_y, arrow, arrow, 10, C.paper)
+        ctext_center(right_x + arrow * 0.5, glyph_top, "›", 20, true, C.ink, arrow - 4)
+        add_hit(right_x, arrow_y, arrow, arrow, function()
+            ACT.hour_page(1)
+        end)
+    end
+    local cols_top = y + (compact and 48 or 62)
+    local cols_bottom = y + height - pad_bottom
+    local cols_h = cols_bottom - cols_top
+    local col_gap = compact and 5 or 7
+    local inner_w = width - pad_x * 2
+    local col_w = (inner_w - col_gap * 5) / 6
     local per = hour_per_page()
-    local first = clamp(hour_page_first(S.hour_page), 1, 24)
+    local page = clamp(S.hour_page, 0, hour_page_count() - 1)
+    local first = page * per + 1
     local count = math.min(per, 25 - first)
-    local plot_x = x + 54
-    local plot_w = width - 76
-    local extra = math.max(0, height - 440)
-    local plot_y = y + 60
-    local plot_h = 206 + math.floor(extra * 0.35)
-    local temp_top = plot_y + 18
-    local temp_bottom = plot_y + plot_h - 58
     local temp_min, temp_max = math.huge, -math.huge
     for index = first, first + count - 1 do
         local value = S.weather.hourly.temp[index]
         if value < temp_min then temp_min = value end
         if value > temp_max then temp_max = value end
     end
-    if temp_max - temp_min < 4 then
-        local middle = (temp_min + temp_max) * 0.5
-        temp_min = middle - 2
-        temp_max = middle + 2
-    else
-        local padding = (temp_max - temp_min) * 0.12
-        temp_min = temp_min - padding
-        temp_max = temp_max + padding
+    if temp_max - temp_min < 2 then
+        temp_min = temp_min - 1
+        temp_max = temp_max + 1
     end
-    local function temp_y(value)
-        local ratio = (temp_max - value) / (temp_max - temp_min)
-        return temp_top + ratio * (temp_bottom - temp_top)
-    end
-    for line = 0, 2 do
-        local ly = temp_top + (temp_bottom - temp_top) * line / 2
-        cline(plot_x, ly, plot_x + plot_w, ly, 1, C.rule)
-        local label_value = temp_max - (temp_max - temp_min) * line / 2
-        ctext(x + 12, ly - 9, fmt_temp(label_value), 14, true, C.muted, 0, 36)
-    end
-    local step = plot_w / count
-    local previous_x, previous_y = nil, nil
-    local points = {}
+    local time_size = compact and 15 or 18
+    local bar_track_h = compact and 88 or 112
+    local bar_w = compact and 11 or 14
+    local icon_box = compact and 32 or 42
+    local temp_size = compact and 31 or 38
+    local rain_size = compact and 14 or 17
+    local top_pad = compact and 11 or 15
+    local bottom_pad = compact and 10 or 13
+    local content_h = time_size + bar_track_h + icon_box + temp_size + rain_size
+    local free = cols_h - top_pad - bottom_pad - content_h
+    local item_gap = math.max(2, free / 4)
+    local time_y = cols_top + top_pad
+    local bar_y = time_y + time_size + item_gap
+    local icon_y = bar_y + bar_track_h + item_gap
+    local temp_y = icon_y + icon_box + item_gap
+    local rain_y = temp_y + temp_size + item_gap
     for offset = 0, count - 1 do
         local index = first + offset
-        local point_x = plot_x + (offset + 0.5) * step
-        local point_y = temp_y(S.weather.hourly.temp[index])
-        points[index] = {x = point_x, y = point_y}
-        if previous_x then
-            cline(previous_x, previous_y, point_x, point_y, 4, C.ink)
-        end
-        previous_x, previous_y = point_x, point_y
-    end
-    local max_pop = math.max(1, page_max_prob(first, first + count - 1))
-    local baseline = plot_y + plot_h
-    for offset = 0, count - 1 do
-        local index = first + offset
-        local point = points[index]
+        local col_x = x + pad_x + offset * (col_w + col_gap)
+        local cx = col_x + col_w * 0.5
         local selected = index == S.hour_selected
         if selected then
-            ccircle(point.x, point.y, 8, C.ink)
-        else
-            ccircle(point.x, point.y, 6, C.ink)
-            ccircle(point.x, point.y, 3, C.paper)
+            crrect(col_x, cols_top, col_w, cols_h, compact and 18 or 22, C.ink)
         end
-        local label_y = math.max(plot_y, point.y - 28)
-        ctemp_center(point.x, label_y, S.weather.hourly.temp[index],
-            17, true, C.ink, math.max(44, step - 4))
-        local bar_h = 6 + 36 * clamp((S.weather.hourly.prob[index] or 0) / max_pop, 0, 1)
-        local bar_w = math.min(22, step * 0.30)
+        local fg = selected and C.paper or C.ink
+        local muted = selected and C.rule or C.muted
+        local bg = selected and C.ink or C.surface
+        ctext_center(
+            cx,
+            time_y,
+            format_hour_label(S.weather.hourly.time[index], S.weather.utc_offset, index == 1),
+            time_size,
+            true,
+            muted,
+            col_w - 2
+        )
+        local ratio = 0.5
+        if temp_max > temp_min then
+            ratio = clamp((S.weather.hourly.temp[index] - temp_min) / (temp_max - temp_min), 0, 1)
+        end
+        local bar_h = math.max(12, I(bar_track_h * (0.38 + 0.54 * ratio)))
         crrect(
-            point.x - bar_w * 0.5,
-            baseline - bar_h,
+            cx - bar_w * 0.5,
+            bar_y + bar_track_h - bar_h,
             bar_w,
             bar_h,
-            math.min(7, bar_w * 0.35),
-            selected and C.ink or C.rule
+            bar_w * 0.5,
+            selected and C.on_dark or C.line
         )
-    end
-    local cells_y = plot_y + plot_h + 14
-    local cells_h = y + height - cells_y - (show_tip and 42 or 14)
-    local prob_y = cells_y + cells_h - 24
-    local temp_y = prob_y - 36
-    local icon_top = cells_y + 26
-    local icon_bottom = temp_y - 6
-    local icon_space = math.max(24, icon_bottom - icon_top)
-    local icon_y = icon_top + icon_space * 0.5
-    local cell_w = (width - 24) / count
-    for offset = 0, count - 1 do
-        local index = first + offset
-        local cell_x = x + 12 + offset * cell_w
-        local selected = index == S.hour_selected
-        if selected then
-            crrect(cell_x + 2, cells_y, cell_w - 4, cells_h, 13, C.ink)
-        end
-        local cell_fg = selected and C.paper or C.ink
-        local cell_muted = selected and C.rule or C.muted
-        local cell_bg = selected and C.ink or C.paper
-        local kind = weather_kind(S.weather.hourly.code[index])
-        ctext_center(cell_x + cell_w * 0.5, cells_y + 6,
-            format_hour_label(S.weather.hourly.time[index], S.weather.utc_offset, index == 1),
-            14, true, cell_muted, cell_w - 4)
         draw_weather_icon(
-            kind,
-            cell_x + cell_w * 0.5,
-            icon_y,
-            math.min(20, cell_w * 0.22, icon_space * 0.42),
-            cell_fg,
-            cell_bg,
+            weather_kind(S.weather.hourly.code[index]),
+            cx,
+            icon_y + icon_box * 0.5,
+            icon_box * 0.46,
+            fg,
+            bg,
             hourly_is_day(index)
         )
-        ctemp_center(
-            cell_x + cell_w * 0.5,
-            temp_y,
-            S.weather.hourly.temp[index],
-            25,
-            true,
-            cell_fg,
-            cell_w - 2
-        )
+        ctemp_center(cx, temp_y, S.weather.hourly.temp[index], temp_size, true, fg, col_w - 2)
         ctext_center(
-            cell_x + cell_w * 0.5,
-            prob_y,
+            cx,
+            rain_y,
             fmt_percent(S.weather.hourly.prob[index]),
-            13,
+            rain_size,
             true,
-            cell_muted,
-            cell_w - 2
+            muted,
+            col_w - 2
         )
-        add_hit(cell_x, cells_y, cell_w, cells_h, function()
+        add_hit(col_x, cols_top, col_w, cols_h, function()
             ACT.hour_select(index)
         end)
-    end
-    if show_tip then
-        local tip = L("本页最高降水概率 ", "Page peak rain chance ")
-            .. fmt_percent(page_max_prob(first, first + count - 1))
-        ctext(x + 16, y + height - 30, tip, 16, true, C.muted, 0, width - 32)
     end
 end
 
@@ -2512,102 +2850,165 @@ local function hour_detail_metrics(index)
     return {
         {
             label = L("降水", "RAIN"),
-            value = fmt_percent(S.weather.hourly.prob[index]),
+            value = tostring(clamp(I(S.weather.hourly.prob[index] or 0), 0, 100)),
+            unit = "%",
             sub = L("未来 1 小时", "next hour"),
         },
         {
             label = L("风", "WIND"),
             value = fmt_short_num(S.weather.hourly.wind[index], 1),
-            sub = "m/s",
+            unit = "m/s",
+            sub = L("当前风速", "current wind"),
         },
         {
             label = L("云量", "CLOUD"),
-            value = fmt_percent(S.weather.hourly.cloud[index]),
+            value = tostring(clamp(I(S.weather.hourly.cloud[index] or 0), 0, 100)),
+            unit = "%",
             sub = L("总云量", "total cover"),
         },
     }
 end
 
-local function draw_hour_detail_card(x, y, width, height, vertical)
+function draw_hour_metric_tile(x, y, width, height, item, compact)
+    crrect(x, y, width, height, compact and 16 or 18, C.surface)
+    local label_size = compact and 15 or 16
+    local value_size = compact and 32 or 36
+    local unit_size = compact and 16 or 17
+    local sub_size = compact and 14 or 15
+    local label_h = math.ceil(label_size * 1.15)
+    local value_h = math.ceil(value_size * 1.15)
+    local sub_h = math.ceil(sub_size * 1.15)
+    local gap1 = compact and 8 or 10
+    local gap2 = compact and 7 or 9
+    local block_h = label_h + gap1 + value_h + gap2 + sub_h
+    local top = y + (height - block_h) * 0.5
+    local cx = x + width * 0.5
+    ctext_center(cx, top, item.label, label_size, true, C.muted, width - 8)
+    draw_value_unit_center(
+        cx,
+        top + label_h + gap1,
+        item.value,
+        item.unit,
+        value_size,
+        unit_size,
+        C.ink,
+        C.muted,
+        width - 8
+    )
+    ctext_center(
+        cx,
+        top + label_h + gap1 + value_h + gap2,
+        item.sub,
+        sub_size,
+        true,
+        C.muted,
+        width - 8
+    )
+end
+
+function draw_detail_pill(x, center_y, text, size, bg, fg, icon_kind, icon_size, pad_x, pad_y)
+    local text_w_val = text_w(text, size, true)
+    local text_h = math.ceil(size * 1.15)
+    local height = text_h + pad_y * 2
+    local inner_gap = icon_kind and 5 or 0
+    local layout_text_w = text_w_val + math.max(2, I(size * 0.15))
+    local width = pad_x * 2 + layout_text_w + (icon_kind and (icon_size + inner_gap) or 0)
+    local top = center_y - height * 0.5
+    crrect(x, top, width, height, height * 0.5, bg)
+    local tx = x + pad_x
+    if icon_kind then
+        draw_weather_icon(icon_kind, tx + icon_size * 0.5, center_y, icon_size * 0.46, fg, bg, 1)
+        tx = tx + icon_size + inner_gap
+    end
+    ctext(tx, top + (height - text_h) * 0.5, text, size, true, fg, 0, text_w_val + 24)
+    return width, height
+end
+
+local function draw_hour_detail_card(x, y, width, height, compact)
     local index = clamp(S.hour_selected, 1, 24)
     local metrics = hour_detail_metrics(index)
-    card(x, y, width, height, 24, C.paper, true)
-    cring(x, y, width, height, 24, 3, C.ink)
+    crrect(x, y, width, height, compact and 24 or 26, C.paper)
     local time_text = format_hour_label(
         S.weather.hourly.time[index], S.weather.utc_offset, index == 1
     )
     local condition = weather_name(S.weather.hourly.code[index])
-    local feels = L("体感 ", "Feels ") .. fmt_temp(S.weather.hourly.feels[index])
-    if vertical then
-        ctext(x + 22, y + 18, time_text, 58, true, C.ink, 0, width - 44)
-        ctext(x + 22, y + 88, condition, 30, true, C.ink, 0, width - 44)
-        ctext(x + 22, y + 126, feels, 19, true, C.muted, 0, width - 44)
-        for metric_index, item in ipairs(metrics) do
-            local row_y = y + 166 + (metric_index - 1) * 88
-            cline(x + 22, row_y - 8, x + width - 22, row_y - 8, 1, C.rule)
-            ctext(x + 22, row_y + 12, item.label, 15, true, C.muted, 0, width * 0.5)
-            ctext(x + width - 22, row_y + 2, item.value, 34, true, C.ink, 2, width * 0.46)
-            ctext(x + width - 22, row_y + 45, item.sub, 14, true, C.muted, 2, width * 0.46)
+    local feels_text = L("体感 ", "Feels ") .. fmt_temp(S.weather.hourly.feels[index])
+    local kind = weather_kind(S.weather.hourly.code[index])
+    local pad_x = compact and 18 or 24
+    local top_pad = compact and 18 or 22
+    local header_h
+    if compact then
+        if is_zh then
+            header_h = math.ceil(36 * 1.15)
+            local time_w = text_w(time_text, 36, true)
+            local time_advance = time_w + (is_zh and 0 or I(36 * 0.28))
+            local cy = y + top_pad + header_h * 0.5
+            ctext(x + pad_x, y + top_pad, time_text, 36, true, C.ink, 0, time_w + 24)
+            local cond_x = x + pad_x + time_advance + 10
+            local cond_w = draw_detail_pill(
+                cond_x, cy, condition, 18, C.ink, C.paper, kind, 18, 12, 6
+            )
+            draw_detail_pill(cond_x + cond_w + 8, cy, feels_text, 14, C.surface, C.ink, nil, 0, 10, 6)
+        else
+            local row1_h = math.ceil(30 * 1.15)
+            local feels_h = math.ceil(13 * 1.15) + 12
+            header_h = row1_h + 6 + feels_h
+            local cy = y + top_pad + row1_h * 0.5
+            local time_w = text_w(time_text, 30, true)
+            local time_advance = time_w + I(30 * 0.28)
+            ctext(x + pad_x, y + top_pad, time_text, 30, true, C.ink, 0, time_w + 24)
+            draw_detail_pill(
+                x + pad_x + time_advance + 10, cy, condition, 16, C.ink, C.paper, kind, 18, 12, 6
+            )
+            draw_detail_pill(
+                x + pad_x, y + top_pad + row1_h + 6 + feels_h * 0.5,
+                feels_text, 13, C.surface, C.ink, nil, 0, 10, 6
+            )
         end
     else
-        local left_w = width * 0.36
-        local left_top = math.floor((height - 150) * 0.5) + 6
-        ctext(x + 22, y + left_top, time_text, 66, true, C.ink, 0, left_w - 30)
-        ctext(x + 22, y + left_top + 78, condition, 28, true, C.ink, 0, left_w - 30)
-        ctext(x + 22, y + left_top + 116, feels, 18, true, C.muted, 0, left_w - 30)
-        local grid_x = x + left_w
-        local grid_w = width - left_w - 18
-        local cell_w = grid_w / 3
-        local label_y = y + math.floor(height * 0.19)
-        local value_y = y + math.floor(height * 0.40)
-        local sub_y = y + height - 50
+        header_h = math.ceil(42 * 1.15)
+        local cy = y + top_pad + header_h * 0.5
+        local time_w = text_w(time_text, 42, true)
+        local time_advance = time_w + (is_zh and 0 or I(42 * 0.28))
+        ctext(x + pad_x, y + top_pad, time_text, 42, true, C.ink, 0, time_w + 24)
+        local cond_x = x + pad_x + time_advance + 14
+        local cond_w = draw_detail_pill(
+            cond_x, cy, condition, 22, C.ink, C.paper, kind, 23, 16, 8
+        )
+        draw_detail_pill(cond_x + cond_w + 10, cy, feels_text, 17, C.surface, C.ink, nil, 0, 14, 8)
+    end
+    local metrics_top = y + top_pad + header_h + (compact and 14 or 14)
+    local metrics_h = y + height - (compact and 18 or 22) - metrics_top
+    if compact then
+        local gap = 8
+        local tile_h = (metrics_h - gap * 2) / 3
         for metric_index, item in ipairs(metrics) do
-            local cell_x = grid_x + (metric_index - 1) * cell_w
-            if metric_index > 1 then
-                cline(cell_x, y + 28, cell_x, y + height - 28, 1, C.rule)
-            end
-            ctext_center(cell_x + cell_w * 0.5, label_y, item.label,
-                15, true, C.muted, cell_w - 8)
-            ctext_center(cell_x + cell_w * 0.5, value_y, item.value,
-                38, true, C.ink, cell_w - 8)
-            ctext_center(cell_x + cell_w * 0.5, sub_y, item.sub,
-                14, true, C.muted, cell_w - 8)
+            draw_hour_metric_tile(
+                x + pad_x,
+                metrics_top + (metric_index - 1) * (tile_h + gap),
+                width - pad_x * 2,
+                tile_h,
+                item,
+                true
+            )
+        end
+    else
+        local gap = 10
+        local tile_w = (width - pad_x * 2 - gap * 2) / 3
+        for metric_index, item in ipairs(metrics) do
+            draw_hour_metric_tile(
+                x + pad_x + (metric_index - 1) * (tile_w + gap),
+                metrics_top,
+                tile_w,
+                metrics_h,
+                item,
+                false
+            )
         end
     end
 end
 
-local function draw_hourly_portrait()
-    local pad = 28
-    local width = W - pad * 2
-    local y = 24
-    draw_topbar_portrait(L("逐时预报", "Hourly forecast"), "24 HOURS", true)
-    y = y + 64 + 20
-    draw_tabs(pad, y, width, 56, "hourly")
-    y = y + 56 + 18
-    if not S.weather then
-        local footer_y = H - 40
-        draw_empty_content(pad, y, width, math.max(260, footer_y - y - 12))
-        draw_footer(footer_y)
-        return
-    end
-    draw_hour_heading(pad, y, width, 48)
-    y = y + 48 + 16
-    local footer_y = H - 38
-    local bottom_limit = footer_y - 32
-    local gap = 16
-    local info_h = 96
-    local detail_h = 220
-    local chart_h = clamp(
-        bottom_limit - y - gap * 2 - detail_h - info_h,
-        460,
-        540
-    )
-    draw_hour_chart_card(pad, y, width, chart_h, false)
-    y = y + chart_h + gap
-    draw_hour_detail_card(pad, y, width, detail_h, false)
-    y = y + detail_h + gap
-    local first = clamp(hour_page_first(S.hour_page), 1, 24)
-    local count = math.min(hour_per_page(), 25 - first)
+function hour_best_prob(first, count)
     local best_index, best_value = first, -1
     for index = first, first + count - 1 do
         local value = S.weather.hourly.prob[index] or 0
@@ -2615,46 +3016,101 @@ local function draw_hourly_portrait()
             best_index, best_value = index, value
         end
     end
-    thin_card(pad, y, width, info_h, 20, C.surface)
-    local info_cy = y + info_h * 0.5
-    ccircle(pad + 36, info_cy, 21, C.paper)
-    cring(pad + 36 - 21, info_cy - 21, 42, 42, 21, 2, C.ink)
-    ctext_center(pad + 36, info_cy - 15, "i", 26, true, C.ink, 34)
-    ctext(pad + 74, y + 18,
-        L("本页降水概率最高：", "Page high: ") .. format_hour_label(
-            S.weather.hourly.time[best_index], S.weather.utc_offset, false
-        ) .. " · " .. fmt_percent(best_value),
-        21, true, C.ink, 0, width - 96)
-    ctext(pad + 74, y + info_h - 40,
-        L("翻页按钮每页跨 6 小时；点时段列查看详情。", "Each page covers 6 hours; tap an hour for details."),
-        16, true, C.muted, 0, width - 96)
+    return best_index, best_value
+end
+
+function hour_label_spaced(index)
+    if not is_zh then
+        return format_hour_label(S.weather.hourly.time[index], S.weather.utc_offset, false)
+    end
+    local parts = local_parts(local_epoch(S.weather.hourly.time[index]))
+    return string.format("%02d 时", parts.hour)
+end
+
+function draw_hour_info_strip(x, y, width, height, compact)
+    crrect(x, y, width, height, compact and 18 or 20, C.surface)
+    local pad_x = compact and 14 or 18
+    local mark_r = compact and 15 or 17
+    local cy = y + height * 0.5
+    ccircle(x + pad_x + mark_r, cy, mark_r, C.ink)
+    local i_size = compact and 19 or 22
+    ctext_center(
+        x + pad_x + mark_r,
+        cy - i_size * 0.58,
+        "i",
+        i_size,
+        true,
+        C.paper,
+        mark_r * 2 - 2
+    )
+    local first = clamp(hour_page_first(S.hour_page), 1, 24)
+    local count = math.min(hour_per_page(), 25 - first)
+    local best_index, best_value = hour_best_prob(first, count)
+    local strong = L("本页降水概率最高：", "Peak rain: ")
+        .. hour_label_spaced(best_index) .. " · " .. fmt_percent(best_value)
+    local span = L(
+        "每页覆盖 6 小时，点时段列查看详情。",
+        "6 hours per page · tap an hour"
+    )
+    local tx = x + pad_x + mark_r * 2 + (compact and 12 or 14)
+    local strong_size = compact and 16 or 19
+    local span_size = compact and 14 or 16
+    local strong_h = math.ceil(strong_size * 1.2)
+    local span_h = math.ceil(span_size * 1.2)
+    local gap = compact and 3 or 4
+    local top = y + (height - strong_h - gap - span_h) * 0.5
+    local max_text = x + width - pad_x - tx
+    ctext(tx, top, strong, strong_size, true, C.ink, 0, max_text)
+    ctext(tx, top + strong_h + gap, span, span_size, true, C.muted, 0, max_text)
+end
+
+local function draw_hourly_portrait()
+    local pad = PORTRAIT_PAD
+    local width = W - pad * 2
+    draw_topbar_portrait(L("逐时预报", "Hourly forecast"), "24 HOURS", true)
+    local y = 26 + 62 + 8
+    draw_location_row(pad, y, width, 38)
+    y = y + 38 + 14
+    draw_tabs(pad, y, width, 56, "hourly")
+    y = y + 56
+    local footer_y = H - 40
+    if not S.weather then
+        local top = y + 16
+        draw_empty_content(pad, top, width, math.max(240, footer_y - 12 - top))
+        draw_footer(footer_y)
+        return
+    end
+    local heading_y = y + 16 + 16
+    draw_hour_heading(pad, heading_y, width, 46)
+    local chart_y = heading_y + 46 + 30
+    draw_hour_chart_card(pad, chart_y, width, 430, false)
+    local detail_y = chart_y + 430 + 14
+    draw_hour_detail_card(pad, detail_y, width, 270, false)
+    draw_hour_info_strip(pad, detail_y + 270 + 12, width, 66, false)
     draw_footer(footer_y)
 end
 
 local function draw_hourly_landscape()
     local pad = 24
-    draw_topbar_landscape(L("逐时预报", "Hourly forecast"), "24 HOURS", true)
-    local y = 82
-    draw_tabs(pad, y, W - pad * 2, 52, "hourly")
-    y = y + 64
+    draw_topbar_landscape(L("逐时预报", "Hourly forecast"), "24 HOURS", true, "hourly")
+    local content_top = 24 + 56 + 16
+    local footer_y = H - 37
+    local content_bottom = footer_y - 10
+    local content_h = content_bottom - content_top
     if not S.weather then
-        draw_empty_content(pad, y, W - pad * 2, H - y - 40)
+        draw_empty_content(pad, content_top, W - pad * 2, content_h)
+        draw_footer(footer_y)
         return
     end
-    draw_hour_heading(pad, y, W - pad * 2, 42)
-    local content_y = y + 50
-    local content_h = H - content_y - 40
-    local detail_w = 360
-    local chart_w = W - pad * 2 - detail_w - 18
-    draw_hour_chart_card(pad, content_y, chart_w, content_h, true)
-    draw_hour_detail_card(
-        pad + chart_w + 18,
-        content_y,
-        detail_w,
-        content_h,
-        true
-    )
-    draw_footer(H - 28)
+    local detail_w = 330
+    local chart_w = W - pad * 2 - detail_w - 16
+    draw_hour_chart_card(pad, content_top, chart_w, content_h, true)
+    local side_x = pad + chart_w + 16
+    local info_h = 58
+    local detail_h = content_h - info_h - 10
+    draw_hour_detail_card(side_x, content_top, detail_w, detail_h, true)
+    draw_hour_info_strip(side_x, content_top + detail_h + 10, detail_w, info_h, true)
+    draw_footer(footer_y)
 end
 
 local function draw_hourly()
@@ -2680,93 +3136,127 @@ local function week_temperature_range()
     return low, high
 end
 
-local function draw_day_row(x, y, width, height, index, low, high)
+local function draw_day_row(x, y, width, height, index, low, high, compact)
     local selected = index == S.day_selected
-    local fill = selected and C.ink or C.paper
+    local fill = selected and C.ink or C.surface
     local fg = selected and C.paper or C.ink
     local muted = selected and C.rule or C.muted
-    crrect(x, y, width, height, 16, fill)
-    if not selected then
-        cring(x, y, width, height, 16, 2, C.ink)
-    else
-        crrect(x + 4, y + 4, width, height, 16, C.rule)
-        crrect(x, y, width, height, 16, C.ink)
+    crrect(x, y, width, height, compact and 15 or 20, fill)
+    local pad = compact and 13 or 16
+    local gap = compact and 6 or 8
+    local name_col = compact and (is_zh and 68 or 108) or (is_zh and 82 or 112)
+    local cols = compact and {name_col, 34, 0, 70, 58, 42}
+        or {name_col, 44, 0, 84, 68, 48}
+    local fixed = cols[1] + cols[2] + cols[4] + cols[5] + cols[6]
+    cols[3] = width - pad * 2 - fixed - gap * 5
+    local xs = {}
+    local cursor = x + pad
+    for col_index = 1, 6 do
+        xs[col_index] = cursor
+        cursor = cursor + cols[col_index] + gap
     end
-    local day_w = width * 0.18
     local day_name = format_day_short(
         S.weather.daily.time[index], S.weather.utc_offset, index
     )
     local parts = local_parts(local_epoch(S.weather.daily.time[index]))
-    ctext(x + 12, y + 10, day_name, 19, true, fg, 0, day_w - 14)
+    local base_name_size = compact and 19 or 22
+    local name_size = base_name_size
+    local measured_name = text_w(day_name, base_name_size, true)
+    if measured_name > cols[1] then
+        name_size = math.max(
+            compact and 13 or 15,
+            math.floor(base_name_size * cols[1] / measured_name)
+        )
+    end
+    local date_size = compact and 13 or 15
+    local name_gap = compact and 4 or 7
+    local name_top = y + (height - (name_size + name_gap + date_size)) * 0.5
+    ctext(xs[1], name_top, day_name, name_size, true, fg, 0, cols[1])
     ctext(
-        x + 12,
-        y + 35,
+        xs[1],
+        name_top + name_size + name_gap,
         string.format("%02d/%02d", parts.month, parts.day),
-        13,
+        date_size,
         true,
         muted,
         0,
-        day_w - 14
+        cols[1]
     )
-    local icon_cx = x + width * 0.25
     draw_weather_icon(
         weather_kind(S.weather.daily.code[index]),
-        icon_cx,
+        xs[2] + cols[2] * 0.5,
         y + height * 0.5,
-        math.min(20, height * 0.27),
+        compact and 15 or 19,
         fg,
         fill,
         1
     )
+    local cond_size = compact and 18 or 22
     ctext(
-        x + width * 0.31,
-        y + (height - 18 * 1.15) * 0.5,
+        xs[3],
+        y + (height - cond_size) * 0.5,
         weather_name(S.weather.daily.code[index]),
-        18,
+        cond_size,
         true,
         fg,
         0,
-        width * 0.23
+        cols[3]
     )
+    local rain_size = compact and 16 or 19
+    local track_w = compact and 48 or 58
+    local track_h = compact and 6 or 7
+    local rain_gap = compact and 5 or 7
+    local rain_top = y + (height - (rain_size + rain_gap + track_h)) * 0.5
     ctext(
-        x + width * 0.55,
-        y + (height - 15 * 1.15) * 0.5,
-        L("降水 ", "Rain ") .. fmt_percent(S.weather.daily.prob[index]),
-        15,
+        xs[4],
+        rain_top,
+        fmt_percent(S.weather.daily.prob[index]),
+        rain_size,
         true,
-        muted,
+        fg,
         0,
-        width * 0.11
+        cols[4]
     )
-    local track_x = x + width * 0.66
-    local track_w = width * 0.10
-    local track_y = y + height * 0.5
-    cline(track_x, track_y, track_x + track_w, track_y, 4, muted)
-    local span = math.max(0.001, high - low)
-    local left = clamp((S.weather.daily.tmin[index] - low) / span, 0, 1)
-    local right = clamp((S.weather.daily.tmax[index] - low) / span, 0, 1)
-    local fill_x = track_x + left * track_w
-    local fill_w = math.max(10, (right - left) * track_w)
-    crrect(fill_x, track_y - 5, math.min(fill_w, track_x + track_w - fill_x), 10, 5, fg)
+    local track_y = rain_top + rain_size + rain_gap
+    crrect(
+        xs[4],
+        track_y,
+        track_w,
+        track_h,
+        track_h * 0.5,
+        selected and C.muted or C.line
+    )
+    local prob = clamp(S.weather.daily.prob[index] or 0, 0, 100)
+    local fill_w = clamp(I(track_w * prob / 100), 4, track_w)
+    crrect(
+        xs[4],
+        track_y,
+        fill_w,
+        track_h,
+        track_h * 0.5,
+        selected and C.rule or C.muted
+    )
+    local high_size = compact and 27 or 35
     ctext(
-        x + width - 14,
-        y + (height - 25 * 1.15) * 0.5,
+        xs[5] + cols[5],
+        y + (height - high_size) * 0.5,
         fmt_temp(S.weather.daily.tmax[index]),
-        25,
+        high_size,
         true,
         fg,
         2,
-        58
+        cols[5]
     )
+    local low_size = compact and 22 or 29
     ctext(
-        x + width - 76,
-        y + (height - 22 * 1.15) * 0.5,
+        xs[6] + cols[6],
+        y + (height - low_size) * 0.5,
         fmt_temp(S.weather.daily.tmin[index]),
-        22,
+        low_size,
         true,
         muted,
         2,
-        58
+        cols[6]
     )
     add_hit(x, y, width, height, function()
         ACT.day_select(index)
@@ -2784,60 +3274,156 @@ local function day_detail_title(index)
     return short .. " · " .. string.format("%s %d", MONTHS_EN[parts.month] or "?", parts.day)
 end
 
-local function draw_day_detail_card(x, y, width, height)
+local function draw_day_detail_card(x, y, width, height, compact)
     local index = clamp(S.day_selected, 1, 7)
-    local vertical = width < 430
-    card(x, y, width, height, 24, C.paper, true)
-    cring(x, y, width, height, 24, 3, C.ink)
-    ctext(x + 20, y + 14, day_detail_title(index), 29, true, C.ink, 0, width - 120)
-    ctext(
-        x + 20,
-        y + 50,
-        L("数据更新时间 ", "Updated ") .. updated_hm(),
-        15,
-        true,
-        C.muted,
-        0,
-        width - 120
-    )
-    draw_weather_icon(
-        weather_kind(S.weather.daily.code[index]),
-        x + width - 64,
-        y + 58,
-        36,
-        C.ink,
-        C.paper,
-        1
-    )
-    ctext(
-        x + 20,
-        y + 78,
-        fmt_temp(S.weather.daily.tmax[index]),
-        58,
-        true,
-        C.ink,
-        0,
-        width * 0.45
-    )
-    local first_width = text_w(fmt_temp(S.weather.daily.tmax[index]), 58, true)
-    ctext(
-        x + 26 + first_width,
-        y + 106,
-        "/ " .. fmt_temp(S.weather.daily.tmin[index]),
-        24,
-        true,
-        C.muted,
-        0,
-        width * 0.4
-    )
+    crrect(x, y, width, height, compact and 24 or 26, C.paper)
+    local pad_x = compact and 18 or 24
+    local top_pad = compact and 16 or 20
+    local right = x + width - pad_x
+    local title = day_detail_title(index)
+    local data_text = L("数据时间 ", "Updated ") .. updated_hm()
+    local kind = weather_kind(S.weather.daily.code[index])
+    local cond = weather_name(S.weather.daily.code[index])
+    local high = fmt_temp(S.weather.daily.tmax[index])
+    local low = "/ " .. fmt_temp(S.weather.daily.tmin[index])
+    local high_size = compact and 44 or 40
+    local low_size = compact and 25 or 22
+    local high_w = text_w(high, high_size, true)
+    local low_w = text_w(low, low_size, true)
+    local temps_w = high_w + 8 + low_w
+    local header_h
+
+    if compact then
+        local title_size, data_size, cond_size = 24, 14, 17
+        local title_h = math.ceil(title_size * 1.15)
+        local data_gap = 5
+        local data_h = math.ceil(data_size * 1.15)
+        local row1_h = title_h + data_gap + data_h
+        header_h = row1_h + 6 + math.ceil(high_size * 1.15)
+        local icon_size, pill_pad_x, pill_pad_y = 22, 10, 6
+        local text_h = math.ceil(cond_size * 1.15)
+        local pill_h = math.max(icon_size, text_h) + pill_pad_y * 2
+        local pill_w = math.min(
+            width * 0.48,
+            pill_pad_x * 2 + icon_size + 6 + text_w(cond, cond_size, true)
+        )
+        local pill_x = right - pill_w
+        local pill_y = y + top_pad + (row1_h - pill_h) * 0.5
+        crrect(pill_x, pill_y, pill_w, pill_h, pill_h * 0.5, C.ink)
+        draw_weather_icon(
+            kind,
+            pill_x + pill_pad_x + icon_size * 0.5,
+            pill_y + pill_h * 0.5,
+            icon_size * 0.46,
+            C.paper,
+            C.ink,
+            1
+        )
+        ctext(
+            pill_x + pill_pad_x + icon_size + 6,
+            pill_y + (pill_h - text_h) * 0.5,
+            cond,
+            cond_size,
+            true,
+            C.paper,
+            0,
+            pill_w - pill_pad_x * 2 - icon_size - 6
+        )
+        local title_max = pill_x - 12 - (x + pad_x)
+        ctext(x + pad_x, y + top_pad, title, title_size, true, C.ink, 0, title_max)
+        ctext(
+            x + pad_x,
+            y + top_pad + title_h + data_gap,
+            data_text,
+            data_size,
+            true,
+            C.muted,
+            0,
+            title_max
+        )
+        local temps_y = y + top_pad + row1_h + 6
+        ctext(x + pad_x, temps_y, high, high_size, true, C.ink, 0, high_w + 4)
+        ctext(
+            x + pad_x + high_w + 8,
+            temps_y + I((high_size - low_size) * 0.8),
+            low,
+            low_size,
+            true,
+            C.muted,
+            0,
+            low_w + 4
+        )
+    else
+        local title_size, data_size, cond_size = 26, 13, 20
+        local title_h = math.ceil(title_size * 1.15)
+        local data_gap = 7
+        local data_h = math.ceil(data_size * 1.15)
+        local header_block = title_h + data_gap + data_h
+        header_h = header_block
+        local temps_x = right - temps_w
+        local temps_y = y + top_pad + (header_block - high_size) * 0.5
+        ctext(temps_x, temps_y, high, high_size, true, C.ink, 0, high_w + 4)
+        ctext(
+            temps_x + high_w + 8,
+            temps_y + I((high_size - low_size) * 0.8),
+            low,
+            low_size,
+            true,
+            C.muted,
+            0,
+            low_w + 4
+        )
+        local icon_size, pill_pad_x, pill_pad_y = 26, 14, 8
+        local text_h = math.ceil(cond_size * 1.15)
+        local pill_h = math.max(icon_size, text_h) + pill_pad_y * 2
+        local pill_w = math.min(
+            width * 0.4,
+            pill_pad_x * 2 + icon_size + 6 + text_w(cond, cond_size, true)
+        )
+        local pill_x = temps_x - 14 - pill_w
+        local pill_y = y + top_pad + (header_block - pill_h) * 0.5
+        crrect(pill_x, pill_y, pill_w, pill_h, pill_h * 0.5, C.ink)
+        draw_weather_icon(
+            kind,
+            pill_x + pill_pad_x + icon_size * 0.5,
+            pill_y + pill_h * 0.5,
+            icon_size * 0.46,
+            C.paper,
+            C.ink,
+            1
+        )
+        ctext(
+            pill_x + pill_pad_x + icon_size + 6,
+            pill_y + (pill_h - text_h) * 0.5,
+            cond,
+            cond_size,
+            true,
+            C.paper,
+            0,
+            pill_w - pill_pad_x * 2 - icon_size - 6
+        )
+        local title_max = pill_x - 14 - (x + pad_x)
+        ctext(x + pad_x, y + top_pad, title, title_size, true, C.ink, 0, title_max)
+        ctext(
+            x + pad_x,
+            y + top_pad + title_h + data_gap,
+            data_text,
+            data_size,
+            true,
+            C.muted,
+            0,
+            title_max
+        )
+    end
+
     local metrics = {
         {
-            label = L("体感最高 / 最低", "Feels high / low"),
+            label = L("体感", "Feels"),
             value = fmt_temp(S.weather.daily.fmax[index])
                 .. " / " .. fmt_temp(S.weather.daily.fmin[index]),
         },
         {
-            label = L("降水概率", "Rain chance"),
+            label = L("降水", "Rain"),
             value = fmt_percent(S.weather.daily.prob[index]),
         },
         {
@@ -2846,56 +3432,96 @@ local function draw_day_detail_card(x, y, width, height)
                 .. " / " .. format_hm(S.weather.daily.sunset[index], S.weather.utc_offset),
         },
         {
-            label = L("最大风速", "Max wind"),
+            label = L("风速", "Wind"),
             value = fmt_short_num(S.weather.daily.wind[index], 1) .. " m/s",
         },
         {
-            label = L("紫外线最高", "Max UV"),
+            label = L("紫外线", "UV"),
             value = fmt_short_num(S.weather.daily.uv[index], 1),
         },
         {
-            label = L("主导风向", "Dominant wind"),
+            label = L("风向", "Direction"),
             value = wind_direction_text(S.weather.daily.wind_dir[index]),
         },
     }
-    local grid_y = y + 158
-    local columns = vertical and 2 or 3
-    local rows = vertical and 3 or 2
-    local cell_w = (width - 40) / columns
-    local cell_h = math.max(56, (height - 158 - 14) / rows)
-    for metric_index, item in ipairs(metrics) do
-        local column = (metric_index - 1) % columns
-        local row = math.floor((metric_index - 1) / columns)
-        local cell_x = x + 20 + column * cell_w
-        local cell_y = grid_y + row * cell_h
-        if column > 0 then
-            cline(cell_x, cell_y + 4, cell_x, cell_y + cell_h - 4, 1, C.rule)
+    local grid_y = y + top_pad + header_h + 14
+    local grid_h = math.max(100, y + height - top_pad - grid_y)
+    local grid_w = width - pad_x * 2
+    local label_size = 14
+    local value_size = 24
+    local label_h = math.ceil(label_size * 1.15)
+    local value_h = math.ceil(value_size * 1.15)
+    if compact then
+        local gap = 7
+        local cell_w = (grid_w - gap) / 2
+        local cell_h = (grid_h - gap * 2) / 3
+        for metric_index, item in ipairs(metrics) do
+            local column = (metric_index - 1) % 2
+            local row = math.floor((metric_index - 1) / 2)
+            local cell_x = x + pad_x + column * (cell_w + gap)
+            local cell_y = grid_y + row * (cell_h + gap)
+            crrect(cell_x, cell_y, cell_w, cell_h, 15, C.surface)
+            local cx = cell_x + cell_w * 0.5
+            local max_w = cell_w - 10
+            local fitted_size = value_size
+            local full_w = text_w(item.value, fitted_size, true)
+            if full_w > max_w then
+                fitted_size = math.max(16, math.floor(fitted_size * max_w / full_w))
+            end
+            local fitted_h = math.ceil(fitted_size * 1.15)
+            local block_h = label_h + 5 + fitted_h
+            local top = cell_y + (cell_h - block_h) * 0.5
+            ctext_center(cx, top, item.label, label_size, true, C.muted, cell_w - 8)
+            ctext_center(cx, top + label_h + 5, item.value, fitted_size, true, C.ink, max_w + 6)
         end
-        ctext(cell_x + 10, cell_y + 6, item.label, 13, true, C.muted, 0, cell_w - 16)
-        ctext(cell_x + 10, cell_y + 29, item.value, 20, true, C.ink, 0, cell_w - 16)
+    else
+        crrect(x + pad_x, grid_y, grid_w, grid_h, 20, C.surface)
+        local pad_inner_x = 12
+        local pad_inner_y = 6
+        local gap_x = 12
+        local gap_y = 4
+        local cell_w = (grid_w - pad_inner_x * 2 - gap_x * 2) / 3
+        local cell_h = (grid_h - pad_inner_y * 2 - gap_y) / 2
+        for metric_index, item in ipairs(metrics) do
+            local column = (metric_index - 1) % 3
+            local row = math.floor((metric_index - 1) / 3)
+            local cell_x = x + pad_x + pad_inner_x + column * (cell_w + gap_x)
+            local cell_y = grid_y + pad_inner_y + row * (cell_h + gap_y)
+            local cx = cell_x + cell_w * 0.5
+            local max_w = cell_w - 10
+            local fitted_size = value_size
+            local full_w = text_w(item.value, fitted_size, true)
+            if full_w > max_w then
+                fitted_size = math.max(16, math.floor(fitted_size * max_w / full_w))
+            end
+            local fitted_h = math.ceil(fitted_size * 1.15)
+            local block_h = label_h + 6 + fitted_h
+            local top = cell_y + (cell_h - block_h) * 0.5
+            ctext_center(cx, top, item.label, label_size, true, C.muted, cell_w - 8)
+            ctext_center(cx, top + label_h + 6, item.value, fitted_size, true, C.ink, max_w + 6)
+        end
     end
 end
 
 local function draw_daily_portrait()
-    local pad = 28
+    local pad = PORTRAIT_PAD
     local width = W - pad * 2
-    local y = 24
     draw_topbar_portrait(L("7 日预报", "7-day forecast"), "WEEK AHEAD", true)
-    y = y + 64 + 12
+    local y = 26 + 62 + 8
+    draw_location_row(pad, y, width, 38)
+    y = y + 38 + 14
     draw_tabs(pad, y, width, 56, "daily")
-    y = y + 56 + 12
+    y = y + 56
+    local footer_y = H - 40
     if not S.weather then
-        local footer_y = H - 40
-        draw_empty_content(pad, y, width, math.max(260, footer_y - y - 12))
+        local top = y + 16
+        draw_empty_content(pad, top, width, math.max(240, footer_y - 12 - top))
         draw_footer(footer_y)
         return
     end
-    ctext(pad, y, L("未来 7 天", "Next 7 days"), 34, true, C.ink, 0, width * 0.55)
-    ctext(W - pad, y + 12, L("点按日期查看详情", "Tap a day for details"),
-        16, true, C.muted, 2, width * 0.4)
-    local list_y = y + 44
+    local list_y = y + 16
     local low, high = week_temperature_range()
-    local row_h = 72
+    local row_h = 82
     local gap = 6
     for index = 1, 7 do
         draw_day_row(
@@ -2905,49 +3531,53 @@ local function draw_daily_portrait()
             row_h,
             index,
             low,
-            high
+            high,
+            false
         )
     end
-    local detail_y = list_y + 7 * row_h + 6 * gap + 12
-    local detail_h = clamp(H - 48 - detail_y, 252, 340)
-    draw_day_detail_card(pad, detail_y, width, detail_h)
-    draw_footer(H - 38)
+    local detail_y = list_y + 7 * row_h + 6 * gap + 14
+    local detail_h = math.max(250, footer_y - 12 - detail_y)
+    draw_day_detail_card(pad, detail_y, width, detail_h, false)
+    draw_footer(footer_y)
 end
 
 local function draw_daily_landscape()
     local pad = 24
-    draw_topbar_landscape(L("7 日预报", "7-day forecast"), "WEEK AHEAD", true)
-    local y = 82
-    draw_tabs(pad, y, W - pad * 2, 52, "daily")
-    y = y + 64
+    draw_topbar_landscape(L("7 日预报", "7-day forecast"), "WEEK AHEAD", true, "daily")
+    local content_top = 24 + 56 + 16
+    local footer_y = H - 37
+    local content_bottom = footer_y - 10
+    local content_h = content_bottom - content_top
     if not S.weather then
-        draw_empty_content(pad, y, W - pad * 2, H - y - 40)
+        draw_empty_content(pad, content_top, W - pad * 2, content_h)
+        draw_footer(footer_y)
         return
     end
-    local content_h = H - y - 40
-    local detail_w = 360
-    local list_w = W - pad * 2 - detail_w - 18
-    local gap = 6
+    local detail_w = 376
+    local list_w = W - pad * 2 - detail_w - 16
+    local gap = 5
     local row_h = math.floor((content_h - gap * 6) / 7)
     local low, high = week_temperature_range()
     for index = 1, 7 do
         draw_day_row(
             pad,
-            y + (index - 1) * (row_h + gap),
+            content_top + (index - 1) * (row_h + gap),
             list_w,
             row_h,
             index,
             low,
-            high
+            high,
+            true
         )
     end
     draw_day_detail_card(
-        pad + list_w + 18,
-        y,
+        pad + list_w + 16,
+        content_top,
         detail_w,
-        content_h
+        content_h,
+        true
     )
-    draw_footer(H - 28)
+    draw_footer(footer_y)
 end
 
 local function draw_daily()
@@ -2965,7 +3595,7 @@ local function draw_current()
         update_keys()
     end
     hits = {}
-    gfx.clear(C.paper)
+    gfx.clear(C.page)
     if S.screen == "location" then
         draw_location()
     elseif S.screen == "editor" then
@@ -2994,17 +3624,6 @@ local function set_timer(milliseconds)
     if sys.set_timer then
         pcall(sys.set_timer, I(milliseconds))
     end
-end
-
-local function keys_are_visible()
-    if not sys.keys_visible then
-        return true
-    end
-    local ok, value = pcall(sys.keys_visible)
-    if ok and type(value) == "boolean" then
-        return value
-    end
-    return true
 end
 
 local function set_keys_visible(visible)
@@ -3039,11 +3658,12 @@ local function schedule_sleep()
     end
     local now_epoch = local_epoch_from_sys()
     local last_epoch = S.watch.last_attempt_epoch
-    local remaining = SLEEP_REFRESH_SEC
+    local interval = sleep_refresh_sec()
+    local remaining = interval
     if now_epoch and finite(last_epoch) then
-        remaining = last_epoch + SLEEP_REFRESH_SEC - now_epoch
+        remaining = last_epoch + interval - now_epoch
     end
-    local wait_ms = clamp(remaining * 1000, 1000, SLEEP_REFRESH_SEC * 1000)
+    local wait_ms = clamp(remaining * 1000, 1000, interval * 1000)
     set_timer(wait_ms)
     set_doze(true)
 end
@@ -3385,14 +4005,13 @@ local function begin_sleep()
         S.active_tab = S.screen
     end
     S.watch.active = true
-    S.watch.restore_keys = keys_are_visible()
     S.watch.refresh_count = 0
     set_doze(false)
     set_keys_visible(false)
     local now_epoch = local_epoch_from_sys()
     local data_epoch = S.weather and (S.weather.current.time + S.weather.utc_offset) or nil
     if not data_epoch or needs_refresh()
-        or (now_epoch and now_epoch - data_epoch >= SLEEP_REFRESH_SEC) then
+        or (now_epoch and now_epoch - data_epoch >= sleep_refresh_sec()) then
         S.watch.last_attempt_epoch = now_epoch or data_epoch or 0
         start_fetch(true)
     else
@@ -3410,7 +4029,7 @@ local function cancel_sleep()
     S.watch.active = false
     set_timer(0)
     set_doze(false)
-    set_keys_visible(S.watch.restore_keys)
+    set_keys_visible(false)
     update_keys()
     schedule_nonwatch()
     present("full")
@@ -3419,7 +4038,7 @@ end
 local function check_sleep_due()
     local now_epoch = local_epoch_from_sys()
     local last_epoch = S.watch.last_attempt_epoch or 0
-    if not now_epoch or now_epoch - last_epoch < SLEEP_REFRESH_SEC then
+    if not now_epoch or now_epoch - last_epoch < sleep_refresh_sec() then
         return
     end
     S.watch.last_attempt_epoch = now_epoch
@@ -3582,6 +4201,19 @@ end
 
 ACT.cancel_sleep = function()
     cancel_sleep()
+end
+
+ACT.set_sleep_refresh = function(seconds)
+    if not valid_sleep_refresh(seconds) or sleep_refresh_sec() == seconds then
+        return
+    end
+    S.watch.refresh_sec = seconds
+    mark_dirty()
+    persist()
+    if S.watch.active then
+        schedule_sleep()
+    end
+    present("page")
 end
 
 ACT.open_wifi_settings = function()
@@ -3899,7 +4531,6 @@ cleanup_app = function()
     set_timer(0)
     set_doze(false)
     if S.watch.active then
-        set_keys_visible(S.watch.restore_keys)
         S.watch.active = false
     end
     if S.pending_id and net and net.cancel then
@@ -3918,6 +4549,7 @@ cleanup_app = function()
 end
 
 function on_init()
+    set_keys_visible(false)
     refresh_size()
     S.cleaned = false
     S.screen = "home"
@@ -4007,7 +4639,7 @@ function on_wake()
         S.watch.active = false
         set_doze(false)
         set_timer(0)
-        set_keys_visible(S.watch.restore_keys)
+        set_keys_visible(false)
     end
     if S.location and not S.pending_id and not S.waiting_wifi and needs_refresh() then
         start_fetch(true)
