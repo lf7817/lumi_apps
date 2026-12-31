@@ -474,6 +474,7 @@ local function boot(options)
                 x = x,
                 y = y,
                 size = size,
+                color = color or 13,
                 max_width = max_width,
                 measured = text_width(value, size),
             }
@@ -985,41 +986,62 @@ test("landscape home right column bottom aligns with the hero card", function()
     b.env.on_draw()
     local hero_bottom = nil
     local preview_bottom = nil
+    local hero_color = nil
     for _, item in ipairs(b.state.rrects) do
         if item.x == 24 and item.w == 326 and item.h >= 500 then
             hero_bottom = item.y + item.h
+            hero_color = item.color
         elseif item.x == 366 and item.w == 826 and item.y > 300 then
             preview_bottom = item.y + item.h
         end
     end
     check(hero_bottom ~= nil, "hero card is drawn")
+    check(hero_color == 187, "landscape hero uses the light-gray fill")
     check(preview_bottom ~= nil, "hourly preview card is drawn")
     check(preview_bottom == hero_bottom,
         "right column bottom aligns with the hero card bottom")
     b.env.on_exit()
 end)
 
-test("landscape hero moves the weather icon below long temperatures", function()
+test("landscape hero keeps the three-row weather layout aligned", function()
     local b = boot_ready()
     b.set_panel(1216, 684, false)
     b.api.actions.go_screen("home")
     b.state.text_infos = {}
     b.state.circles = {}
+    b.state.rrects = {}
     b.env.on_draw()
-    local degree, sun
+    local degree, sun, range, feels
     for _, item in ipairs(b.state.text_infos) do
-        if item.size == 82 and item.text == "°" then
+        if item.text == "°" and item.size >= 48 and item.size <= 82 then
             degree = item
+        elseif item.size == 21 and item.text:find("最高", 1, true) then
+            range = item
+        elseif item.size == 17 and item.text:find("体感", 1, true) then
+            feels = item
         end
     end
     for _, item in ipairs(b.state.circles) do
-        if item.cx < 350 and item.color == 255 and item.r >= 27 and item.r <= 29 then
+        if item.cx < 350 and item.color == 13 and item.r >= 27 and item.r <= 29 then
             sun = item
         end
     end
-    check(degree ~= nil and sun ~= nil, "landscape hero temperature and weather icon render")
-    check(degree.y + degree.size <= sun.cy - 49,
-        "negative temperature keeps the weather icon clear of the degree sign")
+    local condition_pill
+    for _, item in ipairs(b.state.rrects) do
+        if item.color == 13 and item.radius == 24 and item.h == 47 then
+            condition_pill = item
+        end
+    end
+    check(degree ~= nil and sun ~= nil,
+        "landscape hero temperature and weather icon render")
+    check(range ~= nil and feels ~= nil, "landscape bottom row renders")
+    check(condition_pill ~= nil, "landscape condition uses the black pill")
+    check(math.abs((range.y + 21 * 0.575) - (feels.y + 17 * 0.575)) <= 1.5,
+        "landscape range and feels pills share the same center line")
+    check(condition_pill.y > sun.cy,
+        "condition pill sits below the weather icon")
+    check(math.abs(condition_pill.x + condition_pill.w * 0.5 - sun.cx) <= 2,
+        "condition pill is centered under the weather icon")
     b.env.on_exit()
 end)
 
@@ -1029,32 +1051,62 @@ test("portrait hero keeps breathing room around the temperature", function()
     b.api.actions.go_screen("home")
     b.state.text_infos = {}
     b.state.rrects = {}
+    b.state.circles = {}
     b.env.on_draw()
-    local number, degree, condition, date, hero
+    local number, degree, condition, date, hero, feel_text, range_text
     for _, item in ipairs(b.state.text_infos) do
         if item.size == 156 and item.text:match("^%-?%d+$") then
             number = item
         elseif item.size == 80 and item.text == "°" then
             degree = item
-        elseif item.size == 36 and item.text == "晴朗" then
+        elseif item.size == 32 and item.text == "晴朗" then
             condition = item
         elseif item.size == 22 and item.text:find("月", 1, true) then
             date = item
+        elseif item.size == 18 and item.text:find("体感", 1, true) then
+            feel_text = item
+        elseif item.size == 24 and item.text:find("最高", 1, true) then
+            range_text = item
         end
     end
+    local condition_pill, feel_pill
     for _, item in ipairs(b.state.rrects) do
-        if item.x == 26 and item.w == 632 and item.h == 318 and item.radius == 28 then
+        if item.x == 26 and item.w == 632 and item.h == 286 and item.radius == 28 then
             hero = item
+        elseif item.color == 13 and item.radius == 25 and item.h == 49 then
+            condition_pill = item
+        elseif item.color == 204 and item.radius == 17 and item.h == 34 then
+            feel_pill = item
+        end
+    end
+    local sun
+    for _, item in ipairs(b.state.circles) do
+        if item.cx > 500 and item.color == 13 and item.r >= 28 and item.r <= 30 then
+            sun = item
         end
     end
     check(number ~= nil and degree ~= nil and condition ~= nil and date ~= nil,
         "hero date, temperature, degree and condition are drawn")
+    check(feel_text ~= nil and range_text ~= nil,
+        "hero range and feels labels are drawn")
     check(hero ~= nil, "portrait hero uses the compact card size")
+    check(hero.color == 187, "portrait hero uses the light-gray fill")
+    check(condition_pill ~= nil, "hero condition uses the black pill")
+    check(feel_pill ~= nil and sun ~= nil, "hero feels pill and weather icon are drawn")
+    check(condition_pill.y - (sun.cy + 50) >= 12,
+        "weather icon leaves clear space above the condition pill")
+    check(feel_pill.y - (condition_pill.y + condition_pill.h) >= 10,
+        "condition pill leaves clear space above the feels pill")
+    check(number.color == 13 and degree.color == 13 and condition.color == 255,
+        "hero temperature and degree use ink while the pill text uses paper")
+    check(date.color == 87, "hero date uses the muted color")
     check(degree.x >= number.x + number.measured, "degree sign stays right of the number")
     check(date.y + date.size + 6 <= number.y,
         "date leaves clear space above the temperature")
-    check(number.y + number.size + 12 <= condition.y,
-        "temperature leaves clear space above the condition")
+    check(number.y + number.size + 8 <= range_text.y,
+        "temperature leaves clear space above the range line")
+    check(math.abs((feel_text.y + 18 * 0.575) - (range_text.y + 24 * 0.575)) <= 1.5,
+        "portrait range and feels labels share the same center line")
     b.env.on_exit()
 end)
 

@@ -39,6 +39,7 @@ local C = {
     paper = G.PAPER,
     surface = G.SURFACE,
     rule = G.RULE,
+    hero = G.RULE,
     line = G.LINE,
     muted = G.MUTED,
     ink = G.INK,
@@ -1395,41 +1396,60 @@ function draw_hourly_preview_landscape(x, y, width, height)
 end
 
 local function draw_hero_portrait(x, y, width, height)
-    crrect(x, y, width, height, 28, C.ink)
+    crrect(x, y, width, height, 28, C.hero)
     local current = S.weather.current
     ctext(x + 28, y + 24, format_date_line(current.time, S.weather.utc_offset),
-        22, true, C.on_dark, 0, width * 0.62)
+        22, true, C.muted, 0, width * 0.62)
     local number = fmt_temp(current.temp):gsub("°$", "")
-    ctext(x + 26, y + 66, number, 156, true, C.paper, 0, width * 0.60)
+    ctext(x + 26, y + 72, number, 156, true, C.ink, 0, width * 0.60)
     local number_w = text_w(number, 156, true)
-    ctext(x + 26 + number_w + 2, y + 62, "°", 80, true, C.paper, 0, 100)
-    ctext(x + 28, y + 238, weather_name(current.code), 36, true, C.paper, 0, width * 0.52)
+    ctext(x + 26 + number_w + 2, y + 68, "°", 80, true, C.ink, 0, 100)
+    local condition = weather_name(current.code)
+    local condition_size = 32
+    local condition_w = 32 + text_w(condition, condition_size, true)
+        + math.max(2, I(condition_size * 0.15))
+    local condition_x = math.min(
+        x + width - 24 - condition_w,
+        x + width - 80 - condition_w * 0.5
+    )
+    draw_detail_pill(
+        condition_x,
+        y + 205,
+        condition,
+        condition_size,
+        C.ink,
+        C.paper,
+        nil,
+        0,
+        16,
+        6
+    )
     local hi, low = hero_today_range()
     ctext(
         x + 28,
-        y + 282,
+        y + 247,
         L("最高 ", "High ") .. hi .. L(" · 最低 ", " · Low ") .. low,
         24,
         true,
-        C.on_dark,
+        C.muted,
         0,
         width * 0.56
     )
     draw_weather_icon(
         weather_kind(current.code),
         x + width - 30 - 50,
-        y + 80 + 50,
+        y + 66 + 50,
         50,
-        C.paper,
         C.ink,
+        C.hero,
         current.is_day >= 1 and 1 or 0
     )
     local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
     local pill_h = 34
     local pill_w = math.min(width * 0.42, math.ceil(text_w(feels_text, 18, true)) + 32)
     local pill_x = x + width - 28 - pill_w
-    local pill_y = y + 258
-    crrect(pill_x, pill_y, pill_w, pill_h, 17, C.on_dark)
+    local pill_y = y + 243
+    crrect(pill_x, pill_y, pill_w, pill_h, 17, C.surface)
     ctext_center(
         pill_x + pill_w * 0.5,
         pill_y + (pill_h - 18 * 1.15) * 0.5,
@@ -1444,7 +1464,7 @@ end
 local function draw_home_metrics(x, y, width)
     local gap = 14
     local card_w = (width - gap) / 2
-    local card_h = 148
+    local card_h = 156
     local current = S.weather.current
     draw_metric_card(
         x, y, card_w, card_h,
@@ -1565,8 +1585,8 @@ local function draw_home_portrait()
         return
     end
     y = y + 16
-    draw_hero_portrait(pad, y, width, 318)
-    y = y + 318 + 14
+    draw_hero_portrait(pad, y, width, 286)
+    y = y + 286 + 14
     local metrics_h = draw_home_metrics(pad, y, width)
     y = y + metrics_h + 14
     draw_hourly_preview(pad, y, width, math.max(210, footer_y - 12 - y))
@@ -1597,49 +1617,85 @@ local function draw_home_landscape()
         return
     end
     local hero_x, hero_y, hero_h = pad, main_y, main_h
-    crrect(hero_x, hero_y, left_w, hero_h, 26, C.ink)
+    crrect(hero_x, hero_y, left_w, hero_h, 26, C.hero)
     local current = S.weather.current
     ctext(hero_x + 22, hero_y + 18, format_date_line(current.time, S.weather.utc_offset),
-        19, true, C.on_dark, 0, left_w - 44)
+        19, true, C.muted, 0, left_w - 44)
+    local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
+    local feel_h = 33
+    local feel_w = math.ceil(text_w(feels_text, 17, true)) + 28
+    local feel_x = hero_x + left_w - 20 - feel_w
+    local feel_y = hero_y + hero_h - 18 - feel_h
+    local feel_center_y = feel_y + feel_h * 0.5
+    local date_h = math.ceil(19 * 1.15)
+    local main_top = hero_y + 18 + date_h + 14
+    local main_center_y = (main_top + feel_y - 14) * 0.5
+
     local number = fmt_temp(current.temp):gsub("°$", "")
-    local temp_size = #number >= 3 and 146 or 158
-    local degree_size = #number >= 3 and 76 or 82
-    ctext(hero_x + 20, hero_y + 122, number, temp_size, true, C.paper, 0, left_w - 40)
-    local number_w = text_w(number, temp_size, true)
-    ctext(hero_x + 20 + number_w + 2, hero_y + 118, "°",
-        degree_size, true, C.paper, 0, 90)
     local icon_size = 98
-    local icon_x = hero_x + left_w - 22 - icon_size
-    local fits_beside = hero_x + 20 + number_w + 2 + degree_size * 0.35 <= icon_x - 8
-    local icon_top = fits_beside and 106 or hero_h - 128 - icon_size
+    local available_w = left_w - 20 - 22 - icon_size - 14
+    local temp_size = 158
+    local degree_size = 82
+    local number_w = text_w(number, temp_size, true)
+    local wanted_w = number_w + 2 + degree_size * 0.35
+    if wanted_w > available_w then
+        temp_size = math.max(90, math.floor(temp_size * available_w / wanted_w))
+        degree_size = math.max(48, math.floor(82 * temp_size / 158))
+        number_w = text_w(number, temp_size, true)
+    end
+    local temp_h = math.ceil(temp_size * 1.15)
+    local temp_y = math.floor(main_center_y - temp_h * 0.5)
+    ctext(hero_x + 20, temp_y, number, temp_size, true, C.ink, 0, available_w)
+    ctext(hero_x + 20 + number_w + 2, temp_y - 4, "°",
+        degree_size, true, C.ink, 0, 90)
+
+    local condition = weather_name(current.code)
+    local condition_size = 28
+    local condition_w = 26 + text_w(condition, condition_size, true)
+        + math.max(2, I(condition_size * 0.15))
+    local condition_h = math.ceil(condition_size * 1.15) + 14
+    local icon_gap = 10
+    local icon_stack_h = icon_size + icon_gap + condition_h
+    local icon_top = math.floor(main_center_y - icon_stack_h * 0.5)
+    local icon_cx = hero_x + left_w - 22 - icon_size * 0.5
     draw_weather_icon(
         weather_kind(current.code),
-        icon_x + icon_size * 0.5,
-        hero_y + icon_top + icon_size * 0.5,
+        icon_cx,
+        icon_top + icon_size * 0.5,
         icon_size * 0.5,
-        C.paper,
         C.ink,
+        C.hero,
         current.is_day >= 1 and 1 or 0
     )
-    ctext(hero_x + 22, hero_y + hero_h - 114, weather_name(current.code),
-        30, true, C.paper, 0, 220)
+    local condition_x = math.min(
+        icon_cx - condition_w * 0.5,
+        hero_x + left_w - 22 - condition_w
+    )
+    draw_detail_pill(
+        condition_x,
+        icon_top + icon_size + icon_gap + condition_h * 0.5,
+        condition,
+        condition_size,
+        C.ink,
+        C.paper,
+        nil,
+        0,
+        13,
+        7
+    )
+
     local hi, low = hero_today_range()
     ctext(
         hero_x + 22,
-        hero_y + hero_h - 65,
+        feel_center_y - 21 * 0.575,
         L("最高 ", "High ") .. hi .. L(" · 最低 ", "Low ") .. low,
         21,
         true,
-        C.on_dark,
+        C.muted,
         0,
-        left_w - 44
+        math.max(20, feel_x - 10 - (hero_x + 22))
     )
-    local feels_text = L("体感 ", "Feels ") .. fmt_temp(current.feels)
-    local feel_w = math.ceil(text_w(feels_text, 17, true)) + 28
-    local feel_h = 33
-    local feel_x = hero_x + left_w - 20 - feel_w
-    local feel_y = hero_y + hero_h - 80 - feel_h
-    crrect(feel_x, feel_y, feel_w, feel_h, 16, C.on_dark)
+    crrect(feel_x, feel_y, feel_w, feel_h, 16, C.surface)
     ctext_center(feel_x + feel_w * 0.5, feel_y + (feel_h - 17 * 1.15) * 0.5,
         feels_text, 17, true, C.ink, feel_w - 8)
 
