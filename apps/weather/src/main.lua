@@ -128,6 +128,7 @@ local S = {
     },
     hour_page = 0,
     hour_selected = 1,
+    chart_mode = "line",
     day_selected = 1,
     notice = nil,
     cleaned = false,
@@ -138,6 +139,17 @@ local function sleep_refresh_sec()
         return S.watch.refresh_sec
     end
     return DEFAULT_SLEEP_REFRESH_SEC
+end
+
+function valid_chart_mode(value)
+    return value == "line" or value == "bars"
+end
+
+function chart_mode()
+    if valid_chart_mode(S.chart_mode) then
+        return S.chart_mode
+    end
+    return "line"
 end
 
 function sleep_option_label(seconds)
@@ -554,6 +566,7 @@ local function encode_save()
         payload.weather = S.weather
     end
     payload.sleep_refresh = sleep_refresh_sec()
+    payload.chart_mode = chart_mode()
     local ok, raw = pcall(json.encode, payload)
     if not ok or type(raw) ~= "string" then
         return nil
@@ -625,6 +638,9 @@ local function load_save()
     end
     if valid_sleep_refresh(data.sleep_refresh) then
         S.watch.refresh_sec = data.sleep_refresh
+    end
+    if valid_chart_mode(data.chart_mode) then
+        S.chart_mode = data.chart_mode
     end
 end
 
@@ -1267,11 +1283,11 @@ end
 function draw_mini_hour(cell_x, cell_y, cell_w, cell_h, index, compact)
     local selected = index == 1
     if selected then
-        crrect(cell_x, cell_y, cell_w, cell_h, compact and 15 or 18, C.ink)
+        crrect(cell_x, cell_y, cell_w, cell_h, compact and 15 or 18, C.surface)
     end
-    local fg = selected and C.paper or C.ink
-    local muted = selected and C.rule or C.muted
-    local bg = selected and C.ink or C.paper
+    local fg = C.ink
+    local bg = selected and C.surface or C.paper
+    local time_color = selected and C.ink or C.muted
     local time_size = compact and 15 or 17
     local icon_box = compact and 30 or 38
     local temp_size = compact and 27 or 32
@@ -1288,7 +1304,7 @@ function draw_mini_hour(cell_x, cell_y, cell_w, cell_h, index, compact)
         format_hour_label(S.weather.hourly.time[index], S.weather.utc_offset, index == 1),
         time_size,
         true,
-        muted,
+        time_color,
         cell_w - 2
     )
     local icon_top = top + time_size + gap1
@@ -1309,7 +1325,7 @@ function draw_mini_hour(cell_x, cell_y, cell_w, cell_h, index, compact)
         fmt_percent(S.weather.hourly.prob[index]),
         rain_size,
         true,
-        muted,
+        C.muted,
         cell_w - 2
     )
 end
@@ -2213,7 +2229,10 @@ local function draw_sleep_settings_card(x, y, width, height, compact)
     ctext(
         ix + st_pad,
         st_top + strong_h + sub_gap,
-        L("触摸或物理键暂停，按电源键唤醒", "Touch or keys pause; Power wakes"),
+        L(
+            "触摸或物理键暂停，按电源键唤醒并退出休眠",
+            "Touch/keys pause; Power wakes & exits"
+        ),
         sub_size,
         true,
         C.muted,
@@ -2690,36 +2709,82 @@ local function draw_hour_heading(x, y, width, height)
     end)
 end
 
+function chart_switch_layout(compact)
+    local font = compact and 13 or 14
+    local pad = compact and 10 or 11
+    local gap = 2
+    local track_pad = 3
+    local height = compact and 32 or 34
+    local cell_h = height - track_pad * 2
+    local bars_label = L("柱状", "Bars")
+    local line_label = L("折线", "Line")
+    local w1 = math.ceil(text_w(bars_label, font, true)) + pad * 2
+    local w2 = math.ceil(text_w(line_label, font, true)) + pad * 2
+    return {
+        font = font,
+        gap = gap,
+        track_pad = track_pad,
+        height = height,
+        cell_h = cell_h,
+        radius = compact and 12 or 13,
+        cell_radius = compact and 9 or 10,
+        bars_label = bars_label,
+        line_label = line_label,
+        w1 = w1,
+        w2 = w2,
+        width = track_pad * 2 + w1 + w2 + gap,
+    }
+end
+
+function draw_chart_switch(x, y, compact)
+    local m = chart_switch_layout(compact)
+    crrect(x, y, m.width, m.height, m.radius, C.paper)
+    local active_mode = chart_mode()
+    local cx = x + m.track_pad
+    local items = {
+        {id = "bars", label = m.bars_label, width = m.w1},
+        {id = "line", label = m.line_label, width = m.w2},
+    }
+    for _, item in ipairs(items) do
+        local active = item.id == active_mode
+        if active then
+            crrect(cx, y + m.track_pad, item.width, m.cell_h, m.cell_radius, C.ink)
+        end
+        ctext_center(
+            cx + item.width * 0.5,
+            y + m.track_pad + (m.cell_h - m.font * 1.15) * 0.5,
+            item.label,
+            m.font,
+            true,
+            active and C.paper or C.muted,
+            item.width - 4
+        )
+        local mode_id = item.id
+        add_hit(cx, y, item.width, m.height, function()
+            ACT.set_chart_mode(mode_id)
+        end)
+        cx = cx + item.width + m.gap
+    end
+    return m.width, m.height
+end
+
 local function draw_hour_chart_card(x, y, width, height, compact)
     crrect(x, y, width, height, compact and 26 or 30, C.surface)
     local pad_x = compact and 17 or 20
     local pad_top = compact and 16 or 22
     local pad_bottom = compact and 14 or 20
+    local header_h = compact and 32 or 34
     local h3_size = compact and 22 or 26
     local hint_size = compact and 14 or 17
-    ctext(
-        x + pad_x,
-        y + pad_top,
-        L("气温与降水概率", "Temperature and rain"),
-        h3_size,
-        true,
-        C.ink,
-        0,
-        width - pad_x * 2 - (compact and 336 or 86)
-    )
+    local switch_m = chart_switch_layout(compact)
+    local toggle_x = x + width - pad_x - switch_m.width
+    draw_chart_switch(toggle_x, y + pad_top, compact)
     local hint_text = L("点按时段查看", "Tap an hour")
-    local hint_w = math.min(width * 0.36, math.ceil(text_w(hint_text, hint_size, true)) + 8)
-    local hint_x = x + width - pad_x
-    ctext(
-        hint_x,
-        y + pad_top + (compact and 1 or 2),
-        hint_text,
-        hint_size,
-        true,
-        C.muted,
-        2,
-        hint_w
-    )
+    local hint_w = math.min(width * 0.30, math.ceil(text_w(hint_text, hint_size, true)) + 8)
+    local hint_x = toggle_x - (compact and 12 or 14)
+    local hint_y = y + pad_top + (header_h - hint_size * 1.15) * 0.5
+    ctext(hint_x, hint_y, hint_text, hint_size, true, C.muted, 2, hint_w)
+    local title_max = hint_x - hint_w - 16 - (x + pad_x)
     if compact then
         local arrow = 32
         local label_size = 14
@@ -2728,15 +2793,14 @@ local function draw_hour_chart_card(x, y, width, height, compact)
         local right_x = hint_x - hint_w - 12 - arrow
         local label_x = right_x - 6 - label_w
         local left_x = label_x - 6 - arrow
-        local arrow_y = y + pad_top - 3
+        local arrow_y = y + pad_top + (header_h - arrow) * 0.5
         local glyph_top = arrow_y + (arrow - 20 * 1.15) * 0.5
         crrect(left_x, arrow_y, arrow, arrow, 10, C.paper)
         ctext_center(left_x + arrow * 0.5, glyph_top, "‹", 20, true, C.ink, arrow - 4)
         add_hit(left_x, arrow_y, arrow, arrow, function()
             ACT.hour_page(-1)
         end)
-        local label_top = y + pad_top
-            + (math.ceil(h3_size * 1.15) - math.ceil(label_size * 1.15)) * 0.5
+        local label_top = y + pad_top + (header_h - label_size * 1.15) * 0.5
         ctext_center(
             left_x + arrow + 6 + label_w * 0.5,
             label_top,
@@ -2751,8 +2815,19 @@ local function draw_hour_chart_card(x, y, width, height, compact)
         add_hit(right_x, arrow_y, arrow, arrow, function()
             ACT.hour_page(1)
         end)
+        title_max = left_x - 16 - (x + pad_x)
     end
-    local cols_top = y + (compact and 48 or 62)
+    ctext(
+        x + pad_x,
+        y + pad_top + (header_h - h3_size * 1.15) * 0.5,
+        L("气温与降水概率", "Temperature and rain"),
+        h3_size,
+        true,
+        C.ink,
+        0,
+        math.max(60, title_max)
+    )
+    local cols_top = y + pad_top + header_h + (compact and 10 or 14)
     local cols_bottom = y + height - pad_bottom
     local cols_h = cols_bottom - cols_top
     local col_gap = compact and 5 or 7
@@ -2788,14 +2863,79 @@ local function draw_hour_chart_card(x, y, width, height, compact)
     local icon_y = bar_y + bar_track_h + item_gap
     local temp_y = icon_y + icon_box + item_gap
     local rain_y = temp_y + temp_size + item_gap
+    local points = {}
     for offset = 0, count - 1 do
         local index = first + offset
         local col_x = x + pad_x + offset * (col_w + col_gap)
-        local cx = col_x + col_w * 0.5
         local selected = index == S.hour_selected
         if selected then
             crrect(col_x, cols_top, col_w, cols_h, compact and 18 or 22, C.ink)
         end
+        local ratio = 0.5
+        if temp_max > temp_min then
+            ratio = clamp((S.weather.hourly.temp[index] - temp_min) / (temp_max - temp_min), 0, 1)
+        end
+        local bar_h = math.max(12, I(bar_track_h * (0.38 + 0.54 * ratio)))
+        points[offset + 1] = {
+            x = col_x + col_w * 0.5,
+            y = bar_y + bar_track_h - bar_h,
+            bar_h = bar_h,
+            selected = selected,
+        }
+    end
+
+    if chart_mode() == "bars" then
+        for offset = 1, count do
+            local point = points[offset]
+            crrect(
+                point.x - bar_w * 0.5,
+                point.y,
+                bar_w,
+                point.bar_h,
+                bar_w * 0.5,
+                point.selected and C.on_dark or C.line
+            )
+        end
+    else
+        local line_w = 6
+        local dot_r = compact and 6 or 5.5
+        local selected_dot_r = compact and 8 or 7.5
+        for offset = 1, count - 1 do
+            local a, b = points[offset], points[offset + 1]
+            cline(a.x, a.y, b.x, b.y, line_w, C.ink)
+        end
+        for offset = 1, count do
+            local point = points[offset]
+            ccircle(point.x, point.y, point.selected and selected_dot_r or dot_r, C.ink)
+        end
+        local selected_offset = S.hour_selected - first + 1
+        if selected_offset >= 1 and selected_offset <= count then
+            local sel_left = x + pad_x + (selected_offset - 1) * (col_w + col_gap)
+            local sel_right = sel_left + col_w
+            for offset = 1, count - 1 do
+                local a, b = points[offset], points[offset + 1]
+                local lo = math.min(a.x, b.x)
+                local hi = math.max(a.x, b.x)
+                local c1 = math.max(lo, sel_left)
+                local c2 = math.min(hi, sel_right)
+                if c2 > c1 and b.x ~= a.x then
+                    local function y_at(px)
+                        return a.y + (b.y - a.y) * (px - a.x) / (b.x - a.x)
+                    end
+                    cline(c1, y_at(c1), c2, y_at(c2), line_w, C.paper)
+                end
+            end
+            local selected_point = points[selected_offset]
+            ccircle(selected_point.x, selected_point.y, selected_dot_r, C.paper)
+        end
+    end
+
+    for offset = 0, count - 1 do
+        local index = first + offset
+        local point = points[offset + 1]
+        local col_x = point.x - col_w * 0.5
+        local cx = point.x
+        local selected = point.selected
         local fg = selected and C.paper or C.ink
         local muted = selected and C.rule or C.muted
         local bg = selected and C.ink or C.surface
@@ -2807,19 +2947,6 @@ local function draw_hour_chart_card(x, y, width, height, compact)
             true,
             muted,
             col_w - 2
-        )
-        local ratio = 0.5
-        if temp_max > temp_min then
-            ratio = clamp((S.weather.hourly.temp[index] - temp_min) / (temp_max - temp_min), 0, 1)
-        end
-        local bar_h = math.max(12, I(bar_track_h * (0.38 + 0.54 * ratio)))
-        crrect(
-            cx - bar_w * 0.5,
-            bar_y + bar_track_h - bar_h,
-            bar_w,
-            bar_h,
-            bar_w * 0.5,
-            selected and C.on_dark or C.line
         )
         draw_weather_icon(
             weather_kind(S.weather.hourly.code[index]),
@@ -4213,6 +4340,16 @@ ACT.set_sleep_refresh = function(seconds)
     if S.watch.active then
         schedule_sleep()
     end
+    present("page")
+end
+
+ACT.set_chart_mode = function(mode)
+    if not valid_chart_mode(mode) or chart_mode() == mode then
+        return
+    end
+    S.chart_mode = mode
+    mark_dirty()
+    persist()
     present("page")
 end
 

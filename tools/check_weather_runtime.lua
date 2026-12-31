@@ -1023,6 +1023,33 @@ test("portrait hero keeps breathing room around the temperature", function()
     b.env.on_exit()
 end)
 
+test("forecast preview marks the current hour with a light-gray cell", function()
+    local b = boot_ready()
+    for _, case in ipairs({
+        {panel = {684, 1216, false}, radius = 18, min_x = 26, min_y = 890},
+        {panel = {1216, 684, false}, radius = 15, min_x = 400, min_y = 330},
+    }) do
+        b.set_panel(case.panel[1], case.panel[2], case.panel[3])
+        b.api.actions.go_screen("home")
+        b.state.rrects = {}
+        b.env.on_draw()
+        local light_cell, dark_cell = false, false
+        for _, item in ipairs(b.state.rrects) do
+            if item.x >= case.min_x and item.y >= case.min_y
+                and item.radius == case.radius then
+                if item.color == 204 then
+                    light_cell = true
+                elseif item.color == 13 then
+                    dark_cell = true
+                end
+            end
+        end
+        check(light_cell, "current hour preview cell uses the light surface fill")
+        check(not dark_cell, "current hour preview cell must not use the black fill")
+    end
+    b.env.on_exit()
+end)
+
 test("reverse geocoding fills and caches the city without blocking weather", function()
     local b = boot()
     b.env.on_init()
@@ -1296,8 +1323,8 @@ test("global sleep action keeps the current page and refreshes periodically", fu
         "settings explains that charging prevents sleep")
     check(has_text(b.state.texts, "定时刷新") and has_text(b.state.texts, "每 1 小时更新"),
         "settings shows the refresh interval selector")
-    check(has_text(b.state.texts, "触摸或物理键暂停，按电源键唤醒"),
-        "settings explains wake behavior")
+    check(has_text(b.state.texts, "触摸或物理键暂停，按电源键唤醒并退出休眠"),
+        "settings explains that power wake ends auto-sleep")
     check(has_text(b.state.texts, "数据时间") and has_text(b.state.texts, "下次刷新"),
         "settings shows data and next-refresh times")
 
@@ -1885,7 +1912,8 @@ test("landscape merged top bar switches tabs and pages hours", function()
         end
     end
     table.sort(arrows, function(a, c) return a.x < c.x end)
-    check(#arrows == 2, "landscape hourly chart exposes two compact pager buttons")
+    check(#arrows == 4,
+        "landscape hourly chart exposes two pager buttons and two style buttons")
     b.env.on_touch("up", arrows[2].x + arrows[2].w * 0.5, arrows[2].y + arrows[2].h * 0.5)
     check(b.api.state().hour_page == 1 and b.api.state().hour_selected == 7,
         "compact pager advances to the next six-hour page")
@@ -1909,6 +1937,92 @@ test("system key bar is hidden while physical keys keep working", function()
     check(b.state.request_count == requests_before + 1,
         "right physical key still triggers refresh")
     check(not b.state.keys_visible, "physical keys do not re-show the key bar")
+    b.env.on_exit()
+end)
+
+test("hourly chart style switch toggles bars and line and persists", function()
+    local b = boot_ready()
+    check(b.api.state().chart_mode == "line", "chart starts in line mode")
+    b.set_panel(684, 1216, false)
+    b.api.actions.go_screen("hourly")
+    b.state.texts = {}
+    b.state.rrects = {}
+    b.env.on_draw()
+    check(has_text(b.state.texts, "柱状") and has_text(b.state.texts, "折线"),
+        "chart header exposes both chart styles")
+    local function count_bars(width, radius)
+        local total = 0
+        for _, item in ipairs(b.state.rrects) do
+            if item.w == width and item.radius == radius then
+                total = total + 1
+            end
+        end
+        return total
+    end
+    check(count_bars(14, 7) == 0, "line mode draws no temperature bars")
+    local switches = {}
+    for _, item in ipairs(b.api.hits()) do
+        if item.h == 34 and item.y >= 320 and item.y <= 370 then
+            switches[#switches + 1] = item
+        end
+    end
+    table.sort(switches, function(a, c) return a.x < c.x end)
+    check(#switches == 2, "portrait chart exposes two style buttons")
+    b.env.on_touch(
+        "up",
+        switches[1].x + switches[1].w * 0.5,
+        switches[1].y + switches[1].h * 0.5
+    )
+    check(b.api.state().chart_mode == "bars", "tapping 柱状 switches to bars")
+    local saved_raw = b.save_text()
+    local saved = b.json.decode(saved_raw)
+    check(saved.chart_mode == "bars", "chart style is persisted")
+    b.state.rrects = {}
+    b.env.on_draw()
+    check(count_bars(14, 7) == 6, "bars mode draws six temperature bars")
+    b.env.on_touch(
+        "up",
+        switches[2].x + switches[2].w * 0.5,
+        switches[2].y + switches[2].h * 0.5
+    )
+    check(b.api.state().chart_mode == "line", "tapping 折线 switches back to line")
+    b.state.rrects = {}
+    b.env.on_draw()
+    check(count_bars(14, 7) == 0, "line mode removes the bars again")
+    b.env.on_touch(
+        "up",
+        switches[1].x + switches[1].w * 0.5,
+        switches[1].y + switches[1].h * 0.5
+    )
+    local restored = boot({files = {["save.json"] = b.save_text()}})
+    check(restored.api.state().chart_mode == "bars",
+        "chart style restores from save.json")
+    local invalid = b.json.decode(b.save_text())
+    invalid.chart_mode = "unknown"
+    local fallback = boot({files = {["save.json"] = b.json.encode(invalid)}})
+    check(fallback.api.state().chart_mode == "line",
+        "unknown chart styles fall back to the line")
+
+    b.set_panel(1216, 684, false)
+    b.api.actions.go_screen("hourly")
+    b.env.on_draw()
+    local compact_switches = {}
+    for _, item in ipairs(b.api.hits()) do
+        if item.h == 32 and item.y >= 100 and item.y <= 150 and item.x > 700 then
+            compact_switches[#compact_switches + 1] = item
+        end
+    end
+    table.sort(compact_switches, function(a, c) return a.x < c.x end)
+    check(#compact_switches == 2, "landscape chart exposes two style buttons")
+    b.state.rrects = {}
+    b.env.on_draw()
+    check(count_bars(11, 6) == 6, "landscape bars mode draws six compact bars")
+    b.env.on_touch(
+        "up",
+        compact_switches[2].x + compact_switches[2].w * 0.5,
+        compact_switches[2].y + compact_switches[2].h * 0.5
+    )
+    check(b.api.state().chart_mode == "line", "landscape switch returns to line mode")
     b.env.on_exit()
 end)
 
