@@ -47,6 +47,17 @@
   height: 100%;
 }
 
+.lumi-simulator .simulator-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lumi-simulator .mobile-chrome {
+  display: none;
+}
+
 .lumi-simulator .sidebar {
   display: flex;
   flex-direction: column;
@@ -649,6 +660,7 @@
 .lumi-simulator .stage {
   position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -1080,54 +1092,299 @@
 
 @media (max-width: 980px) {
   .lumi-simulator {
+    position: fixed;
+    inset: 0;
     height: auto;
-    min-height: 100svh;
-    overflow: visible;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
   .lumi-simulator .app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(680px, 1fr);
-    min-height: 100svh;
-    height: auto;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
   }
 
   .lumi-simulator .sidebar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    height: auto;
-    overflow: visible;
-    border-right: 0;
+    display: none;
+  }
+
+  .lumi-simulator .simulator-workspace {
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .lumi-simulator .mobile-chrome {
+    position: relative;
+    z-index: 8;
+    display: flex;
+    flex: 0 0 auto;
+    background: var(--sim-panel);
+  }
+
+  .lumi-simulator .mobile-header {
+    padding:
+      calc(10px + env(safe-area-inset-top))
+      max(14px, calc((100% - 560px) / 2))
+      9px;
     border-bottom: 1px solid var(--sim-panel-line);
   }
 
-  .lumi-simulator .brand {
-    grid-column: 1 / -1;
+  .lumi-simulator .mobile-app-picker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 46px;
+    padding: 0 12px 0 8px;
+    border: 1px solid var(--sim-panel-line);
+    border-radius: 14px;
+    background:
+      linear-gradient(
+        180deg,
+        rgb(255 255 255 / 0.045),
+        transparent 72%
+      ),
+      var(--sim-panel-raised);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.045),
+      0 8px 24px rgb(0 0 0 / 0.16);
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
   }
 
-  .lumi-simulator .log-panel {
-    min-height: 180px;
+  .lumi-simulator .mobile-app-picker:focus-within {
+    border-color: var(--sim-accent);
+    box-shadow:
+      0 0 0 3px rgb(182 211 155 / 0.13),
+      inset 0 1px 0 rgb(255 255 255 / 0.045);
   }
 
-  .lumi-simulator .sidebar-footer {
-    grid-column: 1 / -1;
+  .lumi-simulator .mobile-app-icon {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    overflow: hidden;
+    border: 1px solid #474b41;
+    border-radius: 9px;
+    background: #171a15;
+    color: var(--sim-accent);
+    font-family: var(--sim-mono);
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .lumi-simulator .mobile-app-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .lumi-simulator .mobile-app-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--sim-text);
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lumi-simulator .mobile-app-chevron {
+    flex: 0 0 auto;
+    color: var(--sim-muted);
+  }
+
+  .lumi-simulator .mobile-app-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .lumi-simulator .mobile-app-select:disabled {
+    cursor: default;
+  }
+
+  .lumi-simulator .mobile-dock {
+    align-items: center;
+    gap: 8px;
+    padding:
+      8px
+      max(14px, calc((100% - 560px) / 2))
+      calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--sim-panel-line);
+  }
+
+  .lumi-simulator .mobile-orientation {
+    display: grid;
+    flex: 1;
+    grid-template-columns: 1fr 1fr;
+    min-width: 0;
+    padding: 3px;
+    border: 1px solid #252820;
+    border-radius: 14px;
+    background: #11130f;
+  }
+
+  .lumi-simulator .mobile-orientation button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 42px;
+    min-width: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: var(--sim-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background 120ms ease,
+      color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .lumi-simulator .mobile-orientation button.active {
+    background: #30342c;
+    color: var(--sim-text);
+    box-shadow:
+      0 2px 9px rgb(0 0 0 / 0.24),
+      inset 0 1px 0 rgb(255 255 255 / 0.05);
+  }
+
+  .lumi-simulator .mobile-clear-data {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 48px;
+    padding: 0 13px;
+    border: 1px solid rgb(228 138 126 / 0.26);
+    border-radius: 14px;
+    background: rgb(228 138 126 / 0.075);
+    color: #d9a29a;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      background 120ms ease;
+  }
+
+  .lumi-simulator .mobile-clear-data:disabled {
+    cursor: default;
+    opacity: 0.42;
+  }
+
+  .lumi-simulator .mobile-orientation button:focus-visible,
+  .lumi-simulator .mobile-clear-data:focus-visible {
+    outline: 2px solid var(--sim-accent);
+    outline-offset: 2px;
   }
 
   .lumi-simulator .stage {
-    min-height: 680px;
+    flex: 1;
+    min-height: 0;
+    padding: 6px 10px 4px;
+  }
+
+  .lumi-simulator .stage-topbar,
+  .lumi-simulator .stage-footer {
+    display: none;
+  }
+
+  .lumi-simulator .device-wrap {
+    padding: 0;
+  }
+
+  .lumi-simulator .refresh-canvas {
+    display: none;
+  }
+
+  .lumi-simulator .device-shell {
+    padding: 8px;
+    border-radius: 25px;
+    box-shadow:
+      0 18px 46px rgb(0 0 0 / 0.48),
+      0 5px 14px rgb(0 0 0 / 0.34),
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      inset 0 -2px 5px rgb(0 0 0 / 0.35);
+  }
+
+  .lumi-simulator .device-bezel {
+    padding: 4px;
+    border-radius: 17px;
+  }
+
+  .lumi-simulator .toast {
+    bottom: 14px;
+    max-width: calc(100% - 36px);
   }
 }
 
-@media (max-width: 640px) {
-  .lumi-simulator .sidebar {
-    grid-template-columns: 1fr;
+@media (max-width: 980px) and (orientation: landscape) and (max-height: 540px) {
+  .lumi-simulator .mobile-header {
+    padding:
+      6px
+      max(12px, calc((100% - 560px) / 2))
+      5px;
+  }
+
+  .lumi-simulator .mobile-app-picker {
+    height: 38px;
+    border-radius: 12px;
+  }
+
+  .lumi-simulator .mobile-app-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .lumi-simulator .mobile-dock {
+    gap: 7px;
+    padding:
+      5px
+      max(12px, calc((100% - 560px) / 2));
+  }
+
+  .lumi-simulator .mobile-orientation button {
+    height: 36px;
+  }
+
+  .lumi-simulator .mobile-clear-data {
+    height: 42px;
+    padding: 0 11px;
   }
 
   .lumi-simulator .stage {
-    padding: 12px 10px 10px;
+    padding: 2px 8px;
   }
 
-  .lumi-simulator .runtime-pills {
-    display: none;
+  .lumi-simulator .device-shell {
+    padding: 6px;
+    border-radius: 21px;
+  }
+
+  .lumi-simulator .device-bezel {
+    padding: 3px;
+    border-radius: 15px;
   }
 }
