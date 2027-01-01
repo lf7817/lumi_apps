@@ -102,8 +102,26 @@ class RenderAppPreviewTest(unittest.TestCase):
         rendered = preview.build_html(payload, "测试预览")
         self.assertIn("测试预览", rendered)
         self.assertIn("drawSystemBar", rendered)
+        self.assertIn("applyGrayResponse", rendered)
         self.assertNotIn("__PREVIEW_DATA__", rendered)
         self.assertIn("<\\/script>", rendered)
+        self.assertIn('"eink_calibration":true', rendered)
+        self.assertIn('"eink_response":[[0,44]', rendered)
+        self.assertIn('"legacy_response":[[0,0]', rendered)
+        self.assertNotIn("contrast(1.05)", rendered)
+        self.assertNotIn("grayscale(1)", rendered)
+
+    def test_payload_defaults_to_eink_calibration_and_can_disable_it(self) -> None:
+        calibrated = preview.build_payload([])
+        self.assertTrue(calibrated["eink_calibration"])
+        self.assertEqual(calibrated["eink_response"][0], [0, 44])
+        self.assertEqual(calibrated["eink_response"][-1], [255, 220])
+        self.assertEqual(calibrated["legacy_response"][0], [0, 0])
+
+        legacy = preview.build_payload([], eink_calibration=False)
+        self.assertFalse(legacy["eink_calibration"])
+        rendered = preview.build_html(legacy, "旧版")
+        self.assertIn('"eink_calibration":false', rendered)
 
     @unittest.skipUnless(shutil.which("texlua"), "texlua is not installed")
     def test_runtime_captures_startup_and_key_command(self) -> None:

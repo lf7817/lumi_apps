@@ -174,7 +174,7 @@
     <p>
       页面由 <code>tools/render_app_preview.py</code> 调用
       <code>tools/simulator_runtime.lua</code> 采集真实绘制指令，再通过 Canvas
-      重放生成。它是模拟器渲染预览，不是真机截图。
+      重放生成，并在最终显示层默认套用真机 16 级墨水屏灰阶响应。它是模拟器渲染预览，不是真机截图。
     </p>
     <div class="summary" id="summary"></div>
   </header>
@@ -182,32 +182,74 @@
   <script id="preview-data" type="application/json">__PREVIEW_DATA__</script>
   <script>
     const DATA = JSON.parse(document.getElementById("preview-data").textContent);
-    const GRAY_STOPS = [
-      [0, 0], [13, 38], [87, 102], [153, 166],
-      [170, 185], [187, 216], [204, 232], [255, 255],
-    ];
+    const EINK_CALIBRATED = DATA.eink_calibration !== false;
     const FONT_FAMILY =
       '"Hiragino Sans GB","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif';
     const imageCache = new Map();
 
-    function colorFor(value) {
+    function buildLut(response) {
+      const lut = new Uint8Array(256);
+      if (!Array.isArray(response) || response.length < 2) {
+        for (let value = 0; value < 256; value += 1) {
+          lut[value] = value;
+        }
+        return lut;
+      }
+      for (let value = 0; value < 256; value += 1) {
+        let mapped = value;
+        for (let index = 1; index < response.length; index += 1) {
+          const [leftValue, leftGray] = response[index - 1];
+          const [rightValue, rightGray] = response[index];
+          if (value <= rightValue) {
+            const ratio = rightValue === leftValue
+              ? 0
+              : (value - leftValue) / (rightValue - leftValue);
+            mapped = leftGray + (rightGray - leftGray) * ratio;
+            break;
+          }
+        }
+        lut[value] = Math.round(mapped);
+      }
+      return lut;
+    }
+
+    const EINK_LUT = buildLut(DATA.eink_response);
+    const LEGACY_LUT = buildLut(DATA.legacy_response);
+    const ACTIVE_LUT = EINK_CALIBRATED ? EINK_LUT : LEGACY_LUT;
+    const EINK_PAPER_GRAY = EINK_LUT[255] ?? 255;
+    const EINK_INK_GRAY = EINK_LUT[13] ?? 13;
+    const EINK_INK_COLOR = `rgb(${EINK_INK_GRAY},${EINK_INK_GRAY},${EINK_INK_GRAY})`;
+    const PAPER_COLOR = EINK_CALIBRATED
+      ? `rgb(${EINK_PAPER_GRAY},${EINK_PAPER_GRAY},${EINK_PAPER_GRAY})`
+      : "rgb(255,255,255)";
+
+    function rawColorFor(value) {
       const number = Number(value);
       const raw = Number.isFinite(number)
         ? Math.max(0, Math.min(255, Math.round(number)))
         : 13;
-      let gray = raw;
-      for (let index = 1; index < GRAY_STOPS.length; index += 1) {
-        const [leftValue, leftGray] = GRAY_STOPS[index - 1];
-        const [rightValue, rightGray] = GRAY_STOPS[index];
-        if (raw <= rightValue) {
-          const ratio = rightValue === leftValue
-            ? 0
-            : (raw - leftValue) / (rightValue - leftValue);
-          gray = leftGray + (rightGray - leftGray) * ratio;
-          break;
-        }
+      return `rgb(${raw},${raw},${raw})`;
+    }
+
+    function applyGrayResponse(ctx, width, height, lut) {
+      const image = ctx.getImageData(0, 0, width, height);
+      const data = image.data;
+      for (let index = 0; index < data.length; index += 4) {
+        const luminance =
+          data[index] * 0.299 +
+          data[index + 1] * 0.587 +
+          data[index + 2] * 0.114;
+        const normalized = Math.max(
+          0,
+          Math.min(255, Math.round(luminance)),
+        );
+        const gray = lut[normalized];
+        data[index] = gray;
+        data[index + 1] = gray;
+        data[index + 2] = gray;
+        data[index + 3] = 255;
       }
-      return `rgb(${gray},${gray},${gray})`;
+      ctx.putImageData(image, 0, 0);
     }
 
     function normalizeRect(item, width, height) {
@@ -263,7 +305,7 @@
       ctx.save();
       ctx.font = `400 ${size}px ${FONT_FAMILY}`;
       ctx.textBaseline = "middle";
-      ctx.fillStyle = colorFor(item.color);
+      ctx.fillStyle = rawColorFor(item.color);
       ctx.textAlign = align === 1 ? "center" : align === 2 ? "right" : "left";
       if (Number.isFinite(maxWidth) && maxWidth > 0) {
         let fitted = "";
@@ -297,7 +339,7 @@
       const y = Number(item.y) || 0;
       const size = Math.max(1, Number(item.size) || 24);
       const stroke = Math.max(1, Number(item.stroke) || 2);
-      const color = colorFor(item.color);
+      const color = rawColorFor(item.color);
       const unit = size / 24;
       ctx.save();
       ctx.translate(x, y);
@@ -512,7 +554,6 @@
         ctx.rect(rect.x, rect.y, rect.w, rect.h);
         ctx.clip();
       }
-      ctx.filter = "grayscale(1) contrast(1.05)";
       ctx.drawImage(image, targetX, targetY, targetWidth, targetHeight);
       ctx.restore();
     }
@@ -539,16 +580,16 @@
       const op = item.op;
       if (op === "clear") {
         ctx.save();
-        ctx.fillStyle = colorFor(item.color ?? 255);
+        ctx.fillStyle = rawColorFor(item.color ?? 255);
         ctx.fillRect(0, 0, width, height);
         ctx.restore();
       } else if (op === "fill") {
         const rect = normalizeRect(item, width, height);
-        ctx.fillStyle = colorFor(item.color);
+        ctx.fillStyle = rawColorFor(item.color);
         ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
       } else if (op === "rrect") {
         const rect = normalizeRect(item, width, height);
-        ctx.fillStyle = colorFor(item.color);
+        ctx.fillStyle = rawColorFor(item.color);
         roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, item.r);
         ctx.fill();
       } else if (op === "ring") {
@@ -557,7 +598,7 @@
         if (stroke > 0 && rect.w > 0 && rect.h > 0) {
           const inset = Math.min(stroke / 2, rect.w / 2, rect.h / 2);
           ctx.save();
-          ctx.strokeStyle = colorFor(item.color);
+          ctx.strokeStyle = rawColorFor(item.color);
           ctx.lineWidth = stroke;
           roundRectPath(
             ctx,
@@ -575,12 +616,12 @@
         if (radius > 0) {
           ctx.beginPath();
           ctx.arc(Number(item.cx) || 0, Number(item.cy) || 0, radius, 0, Math.PI * 2);
-          ctx.fillStyle = colorFor(item.color);
+          ctx.fillStyle = rawColorFor(item.color);
           ctx.fill();
         }
       } else if (op === "line") {
         ctx.save();
-        ctx.strokeStyle = colorFor(item.color);
+        ctx.strokeStyle = rawColorFor(item.color);
         ctx.lineWidth = Math.max(0.5, Number(item.stroke) || 1);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
@@ -635,9 +676,13 @@
         rawKeys[1] == null || rawKeys[1] === "" ? "右键" : String(rawKeys[1]),
       ];
       const empty = [rawKeys[0] == null || rawKeys[0] === "", false, rawKeys[1] == null || rawKeys[1] === ""];
-      const stroke = "rgba(28,28,25,.82)";
-      const ink = "#2a2a26";
-      const mutedInk = "rgba(42,42,38,.38)";
+      const stroke = EINK_CALIBRATED
+        ? `rgba(${EINK_INK_GRAY},${EINK_INK_GRAY},${EINK_INK_GRAY},.82)`
+        : "rgba(28,28,25,.82)";
+      const ink = EINK_CALIBRATED ? EINK_INK_COLOR : "#2a2a26";
+      const mutedInk = EINK_CALIBRATED
+        ? `rgba(${EINK_INK_GRAY},${EINK_INK_GRAY},${EINK_INK_GRAY},.38)`
+        : "rgba(42,42,38,.38)";
       const horizontalTotal = 120 * 3 + 95 * 2;
       const verticalTotal = 120 * 3 + 95 * 2;
       ctx.save();
@@ -693,13 +738,19 @@
       offscreen.width = viewportWidth;
       offscreen.height = viewportHeight;
       const appCtx = offscreen.getContext("2d");
-      appCtx.fillStyle = colorFor(255);
+      appCtx.fillStyle = rawColorFor(255);
       appCtx.fillRect(0, 0, viewportWidth, viewportHeight);
       for (const op of scene.ops || []) {
         await drawOp(appCtx, op, viewportWidth, viewportHeight);
       }
+      applyGrayResponse(
+        appCtx,
+        viewportWidth,
+        viewportHeight,
+        ACTIVE_LUT,
+      );
       const ctx = canvas.getContext("2d");
-      ctx.fillStyle = colorFor(255);
+      ctx.fillStyle = PAPER_COLOR;
       ctx.fillRect(0, 0, panelWidth, panelHeight);
       const offsetX = screen.bar === "left" ? Math.max(0, Number(screen.bar_size) || 0) : 0;
       ctx.drawImage(offscreen, offsetX, 0);
@@ -732,6 +783,11 @@
         el("span", "", `${totals.apps} 个应用`),
         el("span", "", `${totals.scenes} 个画面`),
         el("span", "", "Lua 模拟器绘制指令重放"),
+        el(
+          "span",
+          "",
+          EINK_CALIBRATED ? "真机墨水屏灰阶校准" : "旧版灰阶响应",
+        ),
       );
       const root = document.getElementById("apps");
       for (const app of DATA.apps) {

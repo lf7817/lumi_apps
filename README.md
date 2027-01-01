@@ -93,6 +93,7 @@ lumi_apps/
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
     render_app_preview.py # 通用 App 预览生成器：采集绘制指令并输出 HTML
     app_preview_template.html # 通用预览页面的 Canvas 渲染模板
+    eink_palette.py       # Python 预览与设计工具共用的墨水屏灰阶响应
     preview_scenarios/     # 可选的 App 交互场景与预置数据
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
@@ -123,6 +124,7 @@ lumi_apps/
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与自动休眠调度回归 |
 | [`tools/render_app_preview.py`](tools/render_app_preview.py) | 调用 `simulator_runtime.lua` 采集任意 App 的绘制指令，生成可独立打开的 HTML Canvas 预览页 |
+| [`tools/eink_palette.py`](tools/eink_palette.py) | Python 预览与设计稿生成器共用的真机 16 级墨水屏灰阶响应和 LUT |
 | [`tools/preview_scenarios/`](tools/preview_scenarios/README.md) | 可选的场景 JSON：按 App 保存交互命令、预置文件和网络响应桩 |
 | [`tools/require-probe/`](tools/require-probe/README.md) | 用于目标固件验证 `sys.caps().require`、模块加载、缓存和缺失模块拒绝行为 |
 | [`tools/pack_dap.py`](tools/pack_dap.py) | 按官方 SDK v1 的 `manifest.json + src/` 布局生成运行时 `.dap` |
@@ -498,6 +500,9 @@ python3 tools/render_app_preview.py --list
 - 若存在 `tools/preview_scenarios/<应用目录名>.json` 会自动加载；`--scenario` 可显式
   指定。文件结构、预置文件与离线网络桩见
   [`tools/preview_scenarios/README.md`](tools/preview_scenarios/README.md)。
+- 预览默认在全部绘制指令合成后统一套用 `tools/eink_palette.py` 的真机 16 级灰阶
+  LUT，文字抗锯齿、图片、反色与系统软键一起按最终显示效果校准；纸白约为
+  `#dcdcdc`、常用墨色约为 `#353535`。`--no-eink-calibration` 仅用于对比旧版响应。
 - 该工具需要 `texlua`；生成结果是模拟器渲染预览，不替代真机照片。
 
 ### 界面布局规范
@@ -509,6 +514,9 @@ python3 tools/render_app_preview.py --list
 - 每次布局都读取 `gfx.size()`：软键可见时为 `684×1182 / 1182×684`，隐藏时为 `684×1216 / 1216×684`。
 - 系统软键栏已经由 `gfx.size()` 扣除，不要重复预留 34px；但固定位置的内容必须同时落在四种视口内。
 - 棋盘、分栏、底部操作区等动态区域按当前 `W, H` 计算；提交前覆盖 `684×1182`、`1182×684`、`684×1216`、`1216×684` 四种视口的绘制边界与点击区检查。
+- 新设计稿与预览默认按真机 16 级墨水屏灰阶响应评估最终效果：纸白约
+  `#dcdcdc`、常用墨色约 `#353535`，逻辑黑 `0` 最终约为 `44`。不要用纯白 / 纯黑
+  的理想对比度判断真机层级，也不要把校准后的显示值写回 App 源码或图标资产。
 
 ### Web 站点与模拟器（Bun + React + TanStack Router）
 

@@ -16,6 +16,12 @@ from pathlib import Path
 from typing import Any
 
 
+if __package__:
+    from .eink_palette import EINK_RESPONSE, LEGACY_RESPONSE
+else:
+    from eink_palette import EINK_RESPONSE, LEGACY_RESPONSE
+
+
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME_PATH = ROOT / "tools" / "simulator_runtime.lua"
 TEMPLATE_PATH = ROOT / "tools" / "app_preview_template.html"
@@ -417,13 +423,37 @@ def run_scene(
 
 def build_html(payload: dict[str, Any], title: str) -> str:
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace(
+    document_payload = dict(payload)
+    document_payload.setdefault("eink_calibration", True)
+    document_payload.setdefault(
+        "eink_response", [list(stop) for stop in EINK_RESPONSE]
+    )
+    document_payload.setdefault(
+        "legacy_response", [list(stop) for stop in LEGACY_RESPONSE]
+    )
+    data = json.dumps(
+        document_payload, ensure_ascii=False, separators=(",", ":")
+    ).replace(
         "</", "<\\/"
     )
     return (
         template.replace("__PREVIEW_TITLE__", html.escape(title))
         .replace("__PREVIEW_DATA__", data)
     )
+
+
+def build_payload(
+    previews: list[dict[str, Any]],
+    *,
+    eink_calibration: bool = True,
+) -> dict[str, Any]:
+    return {
+        "title": "Lumi App 预览",
+        "eink_calibration": eink_calibration,
+        "eink_response": [list(stop) for stop in EINK_RESPONSE],
+        "legacy_response": [list(stop) for stop in LEGACY_RESPONSE],
+        "apps": previews,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -447,6 +477,16 @@ def main(argv: list[str] | None = None) -> int:
         help="JSON scenario file; requires selecting exactly one app",
     )
     parser.add_argument("--json", dest="json_output", type=Path)
+    parser.add_argument(
+        "--no-eink-calibration",
+        dest="eink_calibration",
+        action="store_false",
+        help=(
+            "use the legacy grayscale response instead of the default "
+            "calibrated e-ink LUT"
+        ),
+    )
+    parser.set_defaults(eink_calibration=True)
     parser.add_argument("--list", action="store_true", help="list available apps")
     args = parser.parse_args(argv)
 
@@ -501,10 +541,10 @@ def main(argv: list[str] | None = None) -> int:
     except PreviewError as exc:
         parser.error(str(exc))
 
-    payload = {
-        "title": "Lumi App 预览",
-        "apps": previews,
-    }
+    payload = build_payload(
+        previews,
+        eink_calibration=args.eink_calibration,
+    )
     output = args.output if args.output else str(DEFAULT_OUTPUT)
     output_path = Path(output)
     if not output_path.is_absolute():

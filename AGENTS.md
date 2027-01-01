@@ -31,6 +31,7 @@ lumi_apps/
 │   ├── pack_dap.py                 # official-layout DAP packer
 │   ├── pack_apps.sh                # batch/single-app dispatcher for pack_dap.py
 │   ├── simulator_runtime.lua       # shared Lua simulator runtime
+│   ├── eink_palette.py             # shared Python e-ink grayscale response
 │   └── check_*.py|*.lua            # application-specific checks
 ├── types/lumi_sdk.lua
 ├── .luarc.json
@@ -47,6 +48,7 @@ The packer reads `manifest.json + src/` and emits the firmware runtime layout co
 - Keep `docs/dap_developer_guide.md`, `tools/pack_dap.py`, `types/lumi_sdk.lua`, and `.luarc.json` as verbatim copies of the official SDK.
 - Use `tools/pack_dap.py` directly; do not add or maintain a second packaging wrapper.
 - Update `README.md` when application behavior, controls, layout, simulator behavior, or repository conventions change.
+- All simulator, preview, and design renderers default to the real-device 16-level e-ink grayscale response and apply its LUT at the final display layer: paper white is about `#dcdcdc`, common ink is about `#353535`. Python tools must reuse `tools/eink_palette.py`; disable calibration only for an explicit legacy comparison. Evaluate new design drafts against the calibrated final grays, do not treat source `#ffffff` / `#000000` as real-device contrast, and never bake calibrated values into app source colors or icon assets.
 - Do not commit generated `dist/`, `.dap` files, runtime application data, firmware images, extracted firmware sources, `.DS_Store`, or editor artifacts.
 - Keep 2048 behavior unchanged unless it is part of the task.
 
