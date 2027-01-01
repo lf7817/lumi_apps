@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "appId": "lf7817.keyboard-probe",
+  "version": "1.0.0",
+  "name": {
+    "zh-Hans-CN": "中文键盘测试",
+    "zh-Hant-TW": "中文鍵盤測試",
+    "en-US": "Keyboard Probe"
+  },
+  "device": [
+    {
+      "series": "read",
+      "model": "read_0",
+      "edition": 1,
+      "icon": "src/icons/read_0.png"
+    }
+  ],
+  "capabilities": []
+}

@@ -100,6 +100,7 @@ lumi_apps/
     check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
     check_parking_runtime.lua            # 停车码四视口、自动休眠、锁屏捕获与写入失败回归
     check_weather_runtime.lua            # 天气 App 四视口、联网、存档与休眠回归
+    keyboard-probe/                      # 系统软键盘中文输入探针
     require-probe/                       # 1.0.8 沙盒 require 能力探针
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 src/main.lua
     build_parking_icon.py                # 生成停车码 App 的 256×256 图标
@@ -126,6 +127,7 @@ lumi_apps/
 | [`tools/render_app_preview.py`](tools/render_app_preview.py) | 调用 `simulator_runtime.lua` 采集任意 App 的绘制指令，生成可独立打开的 HTML Canvas 预览页 |
 | [`tools/eink_palette.py`](tools/eink_palette.py) | Python 预览与设计稿生成器共用的真机 16 级墨水屏灰阶响应和 LUT |
 | [`tools/preview_scenarios/`](tools/preview_scenarios/README.md) | 可选的场景 JSON：按 App 保存交互命令、预置文件和网络响应桩 |
+| [`tools/keyboard-probe/`](tools/keyboard-probe/README.md) | 用于目标固件验证 `ui.input` 系统键盘能否返回中文文本 |
 | [`tools/require-probe/`](tools/require-probe/README.md) | 用于目标固件验证 `sys.caps().require`、模块加载、缓存和缺失模块拒绝行为 |
 | [`tools/pack_dap.py`](tools/pack_dap.py) | 按官方 SDK v1 的 `manifest.json + src/` 布局生成运行时 `.dap` |
 | [`tools/pack_apps.sh`](tools/pack_apps.sh) | 批量或选择应用调用官方打包器，默认输出到 `dist/`，支持 `-o DIR` |
