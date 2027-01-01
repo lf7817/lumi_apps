@@ -1,3 +1,8 @@
+import {
+  EINK_PAPER_COLOR,
+  mapEinkGray,
+  mapLegacyGray,
+} from "./eink-palette";
 import type { LuaItem } from "./protocol";
 import {
   SHELL_IMAGE_HEIGHT,
@@ -8,16 +13,6 @@ import {
 
 const PAPER_COLOR = 255;
 const INK_COLOR = 13;
-const GRAY_RESPONSE: Array<[number, number]> = [
-  [0, 0],
-  [13, 38],
-  [87, 102],
-  [153, 166],
-  [170, 185],
-  [187, 216],
-  [204, 232],
-  [255, 255],
-];
 
 const FLUSH_COLORS: Record<string, string> = {
   fast: "#20a294",
@@ -41,25 +36,12 @@ interface RefreshRect extends Rect {
   expires: number;
 }
 
-function colorFor(value: unknown): string {
+function rawColorFor(value: unknown): string {
   const number = Number(value);
   const raw = Number.isFinite(number)
     ? Math.max(0, Math.min(255, Math.round(number)))
     : INK_COLOR;
-  let gray = raw;
-  for (let index = 1; index < GRAY_RESPONSE.length; index += 1) {
-    const [leftValue, leftGray] = GRAY_RESPONSE[index - 1]!;
-    const [rightValue, rightGray] = GRAY_RESPONSE[index]!;
-    if (raw <= rightValue) {
-      const ratio =
-        rightValue === leftValue
-          ? 0
-          : (raw - leftValue) / (rightValue - leftValue);
-      gray = leftGray + (rightGray - leftGray) * ratio;
-      break;
-    }
-  }
-  return `rgb(${gray}, ${gray}, ${gray})`;
+  return `rgb(${raw}, ${raw}, ${raw})`;
 }
 
 function normalizeRect(
@@ -141,7 +123,7 @@ function drawText(
   ctx.font = `400 ${size}px ${FONT_FAMILY}`;
   ctx.textBaseline = "middle";
   const drawY = y + size * 0.575;
-  ctx.fillStyle = colorFor(item.color);
+  ctx.fillStyle = rawColorFor(item.color);
   if (align === 1) {
     ctx.textAlign = "center";
   } else if (align === 2) {
@@ -183,7 +165,7 @@ function drawIcon(ctx: CanvasRenderingContext2D, item: LuaItem): void {
   const y = Number(item.y) || 0;
   const size = Math.max(1, Number(item.size) || 24);
   const stroke = Math.max(1, Number(item.stroke) || 2);
-  const color = colorFor(item.color);
+  const color = rawColorFor(item.color);
   const unit = size / 24;
 
   ctx.save();
@@ -427,7 +409,9 @@ function drawIcon(ctx: CanvasRenderingContext2D, item: LuaItem): void {
 
 export class CanvasRenderer {
   private readonly fbCanvas = document.createElement("canvas");
+  private readonly einkCanvas = document.createElement("canvas");
   private readonly fbCtx: CanvasRenderingContext2D;
+  private readonly einkCtx: CanvasRenderingContext2D;
   private readonly displayCtx: CanvasRenderingContext2D;
   private readonly refreshCtx: CanvasRenderingContext2D;
 
@@ -440,6 +424,7 @@ export class CanvasRenderer {
   private scaleValue = 0.75;
   private showRefresh = true;
   private showShell = true;
+  private einkCalibrated = true;
   private refreshRects: RefreshRect[] = [];
   private refreshAnimation = 0;
   private lastRefresh: RefreshRect | null = null;
@@ -453,6 +438,7 @@ export class CanvasRenderer {
     private readonly onLayoutChange: () => void,
   ) {
     this.fbCtx = this.requireContext(this.fbCanvas);
+    this.einkCtx = this.requireContext(this.einkCanvas);
     this.displayCtx = this.requireContext(displayCanvas);
     this.refreshCtx = this.requireContext(refreshCanvas);
     this.configure(684, 1216, 684, 1216, "bottom", 34);
@@ -541,16 +527,25 @@ export class CanvasRenderer {
     }
     this.fbCanvas.width = w;
     this.fbCanvas.height = h;
+    this.einkCanvas.width = w;
+    this.einkCanvas.height = h;
     this.fbCtx.imageSmoothingEnabled = true;
+    this.einkCtx.imageSmoothingEnabled = true;
     this.displayCtx.imageSmoothingEnabled = true;
-    this.fbCtx.fillStyle = colorFor(PAPER_COLOR);
+    this.fbCtx.fillStyle = rawColorFor(PAPER_COLOR);
     this.fbCtx.fillRect(0, 0, w, h);
-    this.displayCtx.fillStyle = colorFor(PAPER_COLOR);
+    this.displayCtx.fillStyle = this.einkCalibrated
+      ? EINK_PAPER_COLOR
+      : rawColorFor(PAPER_COLOR);
     this.displayCtx.fillRect(0, 0, w, h);
     this.refreshCtx.clearRect(0, 0, w, h);
     this.refreshRects = [];
     this.lastRefresh = null;
     this.deviceScreen.classList.toggle("landscape", pw > ph);
+    this.deviceScreen.classList.toggle(
+      "eink-calibrated",
+      this.einkCalibrated,
+    );
     this.updateScale();
     if (changed) {
       this.onLayoutChange();
@@ -682,6 +677,20 @@ export class CanvasRenderer {
     this.updateScale();
   }
 
+  setEinkCalibrated(enabled: boolean): void {
+    if (this.einkCalibrated === enabled) {
+      return;
+    }
+    this.einkCalibrated = enabled;
+    this.deviceScreen.classList.toggle("eink-calibrated", enabled);
+    this.renderRegionToDisplay({
+      x: 0,
+      y: 0,
+      w: this.viewportWidth,
+      h: this.viewportHeight,
+    });
+  }
+
   dispose(): void {
     if (this.refreshAnimation) {
       cancelAnimationFrame(this.refreshAnimation);
@@ -702,16 +711,16 @@ export class CanvasRenderer {
     const op = item.op;
     if (op === "clear") {
       this.fbCtx.save();
-      this.fbCtx.fillStyle = colorFor(item.color);
+      this.fbCtx.fillStyle = rawColorFor(item.color);
       this.fbCtx.fillRect(0, 0, this.viewportWidth, this.viewportHeight);
       this.fbCtx.restore();
     } else if (op === "fill") {
       const rect = this.rectFor(item);
-      this.fbCtx.fillStyle = colorFor(item.color);
+      this.fbCtx.fillStyle = rawColorFor(item.color);
       this.fbCtx.fillRect(rect.x, rect.y, rect.w, rect.h);
     } else if (op === "rrect") {
       const rect = this.rectFor(item);
-      this.fbCtx.fillStyle = colorFor(item.color);
+      this.fbCtx.fillStyle = rawColorFor(item.color);
       roundRectPath(
         this.fbCtx,
         rect.x,
@@ -727,7 +736,7 @@ export class CanvasRenderer {
       if (stroke > 0 && rect.w > 0 && rect.h > 0) {
         const inset = Math.min(stroke / 2, rect.w / 2, rect.h / 2);
         this.fbCtx.save();
-        this.fbCtx.strokeStyle = colorFor(item.color);
+        this.fbCtx.strokeStyle = rawColorFor(item.color);
         this.fbCtx.lineWidth = stroke;
         roundRectPath(
           this.fbCtx,
@@ -751,12 +760,12 @@ export class CanvasRenderer {
           0,
           Math.PI * 2,
         );
-        this.fbCtx.fillStyle = colorFor(item.color);
+        this.fbCtx.fillStyle = rawColorFor(item.color);
         this.fbCtx.fill();
       }
     } else if (op === "line") {
       this.fbCtx.save();
-      this.fbCtx.strokeStyle = colorFor(item.color);
+      this.fbCtx.strokeStyle = rawColorFor(item.color);
       this.fbCtx.lineWidth = Math.max(0.5, Number(item.stroke) || 1);
       this.fbCtx.lineCap = "round";
       this.fbCtx.lineJoin = "round";
@@ -841,7 +850,6 @@ export class CanvasRenderer {
       this.fbCtx.rect(rect.x, rect.y, rect.w, rect.h);
       this.fbCtx.clip();
     }
-    this.fbCtx.filter = "grayscale(1) contrast(1.05)";
     this.fbCtx.imageSmoothingEnabled = true;
     this.fbCtx.drawImage(
       image,
@@ -888,15 +896,11 @@ export class CanvasRenderer {
     this.fbCtx.putImageData(image, rect.x, rect.y);
   }
 
-  private blitToDisplay(rect: Rect, mode: string): void {
+  private renderRegionToDisplay(rect: Rect): void {
     if (rect.w <= 0 || rect.h <= 0) {
       return;
     }
-    this.displayCtx.save();
-    this.displayCtx.beginPath();
-    this.displayCtx.rect(rect.x, rect.y, rect.w, rect.h);
-    this.displayCtx.clip();
-    this.displayCtx.drawImage(
+    this.einkCtx.drawImage(
       this.fbCanvas,
       rect.x,
       rect.y,
@@ -907,7 +911,46 @@ export class CanvasRenderer {
       rect.w,
       rect.h,
     );
+    const image = this.einkCtx.getImageData(rect.x, rect.y, rect.w, rect.h);
+    const data = image.data;
+    for (let index = 0; index < data.length; index += 4) {
+      const luminance =
+        data[index]! * 0.299 +
+        data[index + 1]! * 0.587 +
+        data[index + 2]! * 0.114;
+      const gray = this.einkCalibrated
+        ? mapEinkGray(luminance)
+        : mapLegacyGray(luminance);
+      data[index] = gray;
+      data[index + 1] = gray;
+      data[index + 2] = gray;
+      data[index + 3] = 255;
+    }
+    this.einkCtx.putImageData(image, rect.x, rect.y);
+
+    this.displayCtx.save();
+    this.displayCtx.beginPath();
+    this.displayCtx.rect(rect.x, rect.y, rect.w, rect.h);
+    this.displayCtx.clip();
+    this.displayCtx.drawImage(
+      this.einkCanvas,
+      rect.x,
+      rect.y,
+      rect.w,
+      rect.h,
+      rect.x,
+      rect.y,
+      rect.w,
+      rect.h,
+    );
     this.displayCtx.restore();
+  }
+
+  private blitToDisplay(rect: Rect, mode: string): void {
+    if (rect.w <= 0 || rect.h <= 0) {
+      return;
+    }
+    this.renderRegionToDisplay(rect);
     this.queueRefreshHighlight(rect, mode);
   }
 

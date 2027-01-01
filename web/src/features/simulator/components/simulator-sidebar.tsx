@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SimulatorController } from '../model/simulator-controller'
 import type { SimulatorState } from '../model/types'
+import { SimulatorSettingsToggles } from './simulator-settings'
 
 interface SimulatorSidebarProps {
   controller: SimulatorController
@@ -34,31 +35,6 @@ function AppIcon({
       alt=""
       onError={() => setFailed(true)}
     />
-  )
-}
-
-function ToggleRow({
-  id,
-  label,
-  checked,
-  onChange,
-}: {
-  id: string
-  label: string
-  checked: boolean
-  onChange: (checked: boolean) => void
-}) {
-  return (
-    <label className="toggle-row" htmlFor={id}>
-      <span>{label}</span>
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span className="switch" aria-hidden="true" />
-    </label>
   )
 }
 
@@ -277,29 +253,9 @@ export function SimulatorSidebar({
             清空数据
           </button>
         </div>
-        <ToggleRow
-          id="shellToggle"
-          label="显示机身外壳"
-          checked={state.showShell}
-          onChange={(checked) => controller.setShowShell(checked)}
-        />
-        <ToggleRow
-          id="refreshToggle"
-          label="显示刷新区域"
-          checked={state.showRefresh}
-          onChange={(checked) => controller.setShowRefresh(checked)}
-        />
-        <ToggleRow
-          id="soundToggle"
-          label="模拟提示音"
-          checked={state.soundEnabled}
-          onChange={(checked) => controller.setSoundEnabled(checked)}
-        />
-        <ToggleRow
-          id="wifiToggle"
-          label="模拟 Wi-Fi（直连浏览器网络）"
-          checked={state.wifiEnabled}
-          onChange={(checked) => controller.setWifiEnabled(checked)}
+        <SimulatorSettingsToggles
+          controller={controller}
+          state={state}
         />
         <p className="session-note">
           每个标签页运行独立的 Lua 虚拟机；刷新保留本轮存档，新标签页之间不共享状态。

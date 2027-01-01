@@ -1,4 +1,9 @@
 import shellImageUrl from '../assets/lumi-shell.webp'
+import {
+  EINK_INK_COLOR,
+  EINK_INK_GRAY,
+  EINK_PAPER_COLOR,
+} from '../runtime/eink-palette'
 import type { SimUiState } from '../runtime/protocol'
 import {
   SHELL_IMAGE_HEIGHT,
@@ -10,12 +15,14 @@ import type { SimulatorScreen } from './types'
 
 const SOFTKEY_FONT =
   '"Hiragino Sans GB", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif'
+const EMPTY_SOFTKEY_COLOR = `rgba(${EINK_INK_GRAY}, ${EINK_INK_GRAY}, ${EINK_INK_GRAY}, 0.38)`
 
 export interface ShellCaptureFrame {
   image: HTMLImageElement
   gameCanvas: HTMLCanvasElement
   screen: SimulatorScreen
   luaState: Pick<SimUiState, 'keys' | 'keys_visible'>
+  einkCalibrated: boolean
 }
 
 let shellImagePromise: Promise<HTMLImageElement> | null = null
@@ -135,6 +142,7 @@ function drawSystemBar(
   rect: ShellCaptureLayout['screen'],
   scaleX: number,
   scaleY: number,
+  einkCalibrated: boolean,
 ): void {
   if (!luaState.keys_visible || screen.barSide === 'none') {
     return
@@ -156,6 +164,10 @@ function drawSystemBar(
   const fontSize = 17 * scale
   const borderWidth = 1.5 * scale
   const radius = 16 * scale
+  const inkColor = einkCalibrated ? EINK_INK_COLOR : '#2a2a26'
+  const emptyColor = einkCalibrated
+    ? EMPTY_SOFTKEY_COLOR
+    : 'rgba(42, 42, 38, 0.38)'
   ctx.font = `500 ${fontSize}px ${SOFTKEY_FONT}`
 
   if (screen.barSide === 'bottom') {
@@ -168,9 +180,7 @@ function drawSystemBar(
 
     labels.forEach((label, index) => {
       const x = startX + index * (width + gap)
-      const color = empty[index]
-        ? 'rgba(42, 42, 38, 0.38)'
-        : '#2a2a26'
+      const color = empty[index] ? emptyColor : inkColor
       ctx.save()
       ctx.strokeStyle = color
       ctx.lineWidth = borderWidth
@@ -206,9 +216,7 @@ function drawSystemBar(
 
   labels.forEach((label, index) => {
     const y = startY + index * (height + gap)
-    const color = empty[index]
-      ? 'rgba(42, 42, 38, 0.38)'
-      : '#2a2a26'
+    const color = empty[index] ? emptyColor : inkColor
     ctx.save()
     ctx.strokeStyle = color
     ctx.lineWidth = borderWidth
@@ -273,7 +281,7 @@ export function drawShellCapture(
     screen.radius,
   )
   ctx.clip()
-  ctx.fillStyle = '#ffffff'
+  ctx.fillStyle = frame.einkCalibrated ? EINK_PAPER_COLOR : '#ffffff'
   ctx.fillRect(screen.x, screen.y, screen.width, screen.height)
 
   const scaleX = screen.width / frame.screen.panelWidth
@@ -292,6 +300,7 @@ export function drawShellCapture(
     screen,
     scaleX,
     scaleY,
+    frame.einkCalibrated,
   )
   ctx.restore()
 }

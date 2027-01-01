@@ -56,6 +56,7 @@ export interface SimulatorState {
   soundEnabled: boolean
   showRefresh: boolean
   showShell: boolean
+  einkCalibrated: boolean
   wifiEnabled: boolean
   draggingFile: boolean
   recording: SimulatorRecording

@@ -263,6 +263,7 @@ export class SimulatorController {
   private soundEnabled = true
   private showRefresh = true
   private showShell = true
+  private einkCalibrated = true
   private wifiEnabled = true
   private draggingFile = false
   private screen: SimulatorScreen = initialScreen()
@@ -326,6 +327,7 @@ export class SimulatorController {
     )
     this.renderer.setShowRefresh(this.showRefresh)
     this.renderer.setShellVisible(this.showShell)
+    this.renderer.setEinkCalibrated(this.einkCalibrated)
     this.resizeObserver = new ResizeObserver(() => this.renderer?.updateScale())
     this.resizeObserver.observe(elements.deviceWrap)
 
@@ -389,10 +391,12 @@ export class SimulatorController {
     this.soundEnabled = loadBoolean('lumi-sim-sound', true)
     this.showRefresh = loadBoolean('lumi-sim-refresh', true)
     this.showShell = loadBoolean(SHELL_PREFERENCE_KEY, true)
+    this.einkCalibrated = loadBoolean('lumi-sim-eink', true)
     this.wifiEnabled = loadBoolean('lumi-sim-wifi', true)
     this.audio.setEnabled(this.soundEnabled)
     this.renderer.setShowRefresh(this.showRefresh)
     this.renderer.setShellVisible(this.showShell)
+    this.renderer.setEinkCalibrated(this.einkCalibrated)
     if (this.showShell) {
       void loadShellImage().catch(() => {})
     }
@@ -553,6 +557,19 @@ export class SimulatorController {
     this.publish()
   }
 
+  setEinkCalibrated(enabled: boolean): void {
+    if (this.einkCalibrated === enabled) {
+      return
+    }
+    if (this.recording.status === 'recording') {
+      this.stopRecordingFor('capture-change')
+    }
+    this.einkCalibrated = enabled
+    saveBoolean('lumi-sim-eink', enabled)
+    this.renderer?.setEinkCalibrated(enabled)
+    this.publish()
+  }
+
   setSoundEnabled(enabled: boolean): void {
     this.soundEnabled = enabled
     saveBoolean('lumi-sim-sound', enabled)
@@ -683,6 +700,7 @@ export class SimulatorController {
           gameCanvas: canvas,
           screen: this.screen,
           luaState: this.luaState,
+          einkCalibrated: this.einkCalibrated,
         })
         blob = await canvasToPngBlob(output)
       } else {
@@ -926,6 +944,7 @@ export class SimulatorController {
       soundEnabled: this.soundEnabled,
       showRefresh: this.showRefresh,
       showShell: this.showShell,
+      einkCalibrated: this.einkCalibrated,
       wifiEnabled: this.wifiEnabled,
       draggingFile: this.draggingFile,
       recording: this.recording,
@@ -1007,6 +1026,7 @@ export class SimulatorController {
             gameCanvas: session.sourceCanvas,
             screen: this.screen,
             luaState: this.luaState,
+            einkCalibrated: this.einkCalibrated,
           })
         } else {
           context.drawImage(session.sourceCanvas, 0, 0)
