@@ -205,7 +205,7 @@ def make_commands(
         plate_field = (200, 390)
         label_field = (200, 535)
         p_columns, p_gap, p_grid_x, p_grid_y, p_cell_height = 5, 10, 40, 302, 74
-        s_columns, s_gap, s_grid_x, s_grid_y, s_cell_height = 6, 10, 40, 304, 94
+        s_columns, s_gap, s_grid_x, s_grid_y, s_cell_height = 6, 10, 40, 368, 94
 
     p_cell_width = (width - 80 - p_gap * (p_columns - 1)) // p_columns
     province_index = PROVINCES.index(province)
@@ -678,6 +678,24 @@ def check_simulator():
         ):
             fail("power wake did not exit auto-sleep and restore the controls hint")
 
+        pinyin_commands = sleep_setup + [
+            {"cmd": "touch", "ev": "up", "x": 200, "y": 535},
+            {"cmd": "touch", "ev": "up", "x": 342, "y": 319},
+            {"cmd": "input", "ok": True, "text": "ji"},
+        ]
+        pinyin_objects = run_simulator(data_dir, pinyin_commands)
+        check_text_fit(pinyin_objects, "pinyin picker")
+        pinyin_texts = [
+            item.get("text")
+            for item in pinyin_objects
+            if item.get("op") == "text"
+        ]
+        if "拼音：ji · 第 1 / 4 页 · 共 103 个候选" not in pinyin_texts:
+            fail("pinyin picker did not render the first candidate page")
+        for required in ("输入拼音", "删除末字", "保存", "先生", "女士", "无称谓"):
+            if required not in pinyin_texts:
+                fail(f"pinyin picker missing control: {required}")
+
         landscape_dir = Path(directory) / "landscape"
         landscape_dir.mkdir()
         (landscape_dir / "config.json").write_text(
@@ -735,6 +753,7 @@ def check_package():
                 "payload/icons/read_0.png",
                 "payload/main.lua",
                 "payload/lib/contact.lua",
+                "payload/lib/pinyin.lua",
             }
             if not required <= names:
                 fail(f"DAP missing entries: {sorted(required - names)}")

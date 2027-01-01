@@ -84,6 +84,86 @@
           "y": 590
         }
       ]
+    },
+    {
+      "name": "竖版 · 拼音选字",
+      "orientation": "portrait",
+      "commands": [
+        {
+          "cmd": "timer",
+          "timer_id": 0,
+          "now_ms": 6000
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 10,
+          "y": 10
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 260,
+          "y": 1110
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 200,
+          "y": 535
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 342,
+          "y": 319
+        },
+        {
+          "cmd": "input",
+          "ok": true,
+          "text": "ouyang"
+        }
+      ]
+    },
+    {
+      "name": "横版 · 拼音选字",
+      "orientation": "landscape",
+      "commands": [
+        {
+          "cmd": "timer",
+          "timer_id": 0,
+          "now_ms": 6000
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 10,
+          "y": 10
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 674,
+          "y": 590
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 520,
+          "y": 325
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 400,
+          "y": 195
+        },
+        {
+          "cmd": "input",
+          "ok": true,
+          "text": "ouyang"
+        }
+      ]
     }
   ]
 }

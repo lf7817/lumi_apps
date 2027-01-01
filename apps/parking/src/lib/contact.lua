@@ -8,16 +8,6 @@ local SURNAMES = {
     "彭", "曾", "肖", "田", "董", "袁", "潘", "于", "蒋", "蔡",
     "余", "杜",
 }
-local PINYIN_SURNAMES = {
-    wang = "王", li = "李", zhang = "张", liu = "刘", chen = "陈",
-    yang = "杨", huang = "黄", zhao = "赵", wu = "吴", zhou = "周",
-    xu = "徐", sun = "孙", ma = "马", zhu = "朱", hu = "胡",
-    guo = "郭", he = "何", gao = "高", lin = "林", luo = "罗",
-    zheng = "郑", liang = "梁", xie = "谢", song = "宋", tang = "唐",
-    han = "韩", feng = "冯", deng = "邓", cao = "曹", peng = "彭",
-    zeng = "曾", xiao = "肖", tian = "田", dong = "董", yuan = "袁",
-    pan = "潘", yu = "于", jiang = "蒋", cai = "蔡", du = "杜",
-}
 local PROVINCES = {
     "京", "津", "冀", "晋", "蒙", "辽", "吉", "黑", "沪", "苏", "浙",
     "皖", "闽", "赣", "鲁", "豫", "鄂", "湘", "粤", "桂", "琼", "渝",
@@ -210,7 +200,6 @@ end
 
 
 Contact.surnames = SURNAMES
-Contact.pinyin_surnames = PINYIN_SURNAMES
 Contact.provinces = PROVINCES
 Contact.trim = trim
 Contact.normalize_phone = normalize_phone

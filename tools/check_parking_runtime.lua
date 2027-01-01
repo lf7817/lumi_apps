@@ -2,6 +2,7 @@ local APP_SOURCE = assert(io.open("apps/parking/src/main.lua", "r")):read("a")
 local MODULE_SOURCES = {}
 for name, path in pairs({
     ["lib.contact"] = "apps/parking/src/lib/contact.lua",
+    ["lib.pinyin"] = "apps/parking/src/lib/pinyin.lua",
 }) do
     MODULE_SOURCES[name] = assert(io.open(path, "r")):read("a")
 end
@@ -482,7 +483,7 @@ test("field edits save once and exit does not double-write", function()
     app.call("on_touch", "up", 200, 535)
     check(app.has_text(app.state.ops, "选择称呼"),
         "label field should open the Chinese picker")
-    app.call("on_touch", "up", 290, 351)
+    app.call("on_touch", "up", 290, 415)
     check(app.state.successes == 3, "label should save immediately")
     app.call("on_key", 2)
     check(app.state.successes == 3, "closing edit must not duplicate save")
@@ -504,7 +505,7 @@ test("field edits save once and exit does not double-write", function()
         "plate should be stored")
 end)
 
-test("Chinese labels use in-app presets instead of ui.input", function()
+test("Chinese labels use presets, pinyin candidates and custom text", function()
     local app = make_app()
     app.call("on_init")
     app.call("on_key", 2)
@@ -512,9 +513,11 @@ test("Chinese labels use in-app presets instead of ui.input", function()
     app.call("on_touch", "up", 200, 535)
     check(#app.state.ui_inputs == 1, "picker must not open the system keyboard")
     check(app.has_text(app.state.ops, "选择称呼"), "picker should render")
+    check(app.has_text(app.state.ops, "拼音选字（生僻姓 / 复姓）"),
+        "picker should expose the pinyin entry")
 
     app.call("on_touch", "up", 224, 246)
-    app.call("on_touch", "up", 290, 351)
+    app.call("on_touch", "up", 290, 415)
     check(app.store["config.json"]:find('"label":"张女士"', 1, true),
         "title toggle and surname should compose Chinese text")
     check(#app.state.ui_inputs == 1, "preset selection must stay in-app")
@@ -523,8 +526,15 @@ test("Chinese labels use in-app presets instead of ui.input", function()
     app.call("on_touch", "up", 567, 246)
     check(#app.state.ui_inputs == 2, "custom action should open the ASCII input")
     app.call("on_input", true, "wang")
+    check(app.has_text(app.state.ops, "拼音选字")
+        and app.has_text(app.state.ops, "王"),
+        "pinyin input should show candidate characters")
+    app.call("on_touch", "up", 86, 548)
+    check(app.has_text(app.state.ops, "王女士"),
+        "candidate selection should preview the titled label")
+    app.call("on_touch", "up", 564, 416)
     check(app.store["config.json"]:find('"label":"王女士"', 1, true),
-        "pinyin surname should map to Chinese without an IME")
+        "selected pinyin candidate should save with the title")
 
     app.call("on_touch", "up", 200, 535)
     app.call("on_touch", "up", 98, 246)
@@ -532,6 +542,58 @@ test("Chinese labels use in-app presets instead of ui.input", function()
     app.call("on_input", true, "Tony")
     check(app.store["config.json"]:find('"label":"Tony"', 1, true),
         "ASCII custom label should still be supported")
+end)
+
+test("pinyin picker covers compound and rare surnames with paging", function()
+    local app = make_app()
+    app.call("on_init")
+    app.call("on_key", 2)
+    app.call("on_input", true, "13800000001")
+
+    app.call("on_touch", "up", 200, 535)
+    app.call("on_touch", "up", 342, 319)
+    check(#app.state.ui_inputs == 2,
+        "pinyin action should open the ASCII system keyboard")
+    app.call("on_input", true, "ouyang")
+    check(app.has_text(app.state.ops, "欧阳"),
+        "compound surname should be offered by full pinyin")
+    app.call("on_touch", "up", 86, 548)
+    check(app.has_text(app.state.ops, "欧阳先生"),
+        "compound surname should preview with the current title")
+    app.call("on_touch", "up", 564, 416)
+    check(app.store["config.json"]:find('"label":"欧阳先生"', 1, true),
+        "compound surname should save")
+
+    app.call("on_touch", "up", 200, 535)
+    app.call("on_touch", "up", 342, 319)
+    app.call("on_input", true, "cuan")
+    check(app.has_text(app.state.ops, "爨"),
+        "rare surname should be reachable through pinyin")
+    app.call("on_touch", "up", 596, 548)
+    app.call("on_touch", "up", 545, 343)
+    check(app.has_text(app.state.ops, "爨"),
+        "no-title mode should keep the selected surname")
+    app.call("on_touch", "up", 564, 416)
+    check(app.store["config.json"]:find('"label":"爨"', 1, true),
+        "rare surname without a title should save")
+
+    app.call("on_touch", "up", 200, 535)
+    app.call("on_touch", "up", 342, 319)
+    app.call("on_input", true, "ji")
+    check(app.has_text(app.state.ops, "拼音：ji · 第 1 / 4 页 · 共 103 个候选"),
+        "large candidate groups should be paged")
+    app.call("on_touch", "up", 569, 976)
+    check(app.has_text(app.state.ops, "拼音：ji · 第 2 / 4 页 · 共 103 个候选"),
+        "next page should advance candidates")
+    app.call("on_touch", "up", 115, 976)
+    check(app.has_text(app.state.ops, "拼音：ji · 第 1 / 4 页 · 共 103 个候选"),
+        "previous page should return candidates")
+
+    app.call("on_touch", "up", 67, 71)
+    app.call("on_touch", "up", 342, 319)
+    app.call("on_input", true, "xuan")
+    check(app.has_text(app.state.ops, "禤"),
+        "supplemental rare surname should be offered")
 end)
 
 test("plate picker selects province, validates number and clears", function()
@@ -913,6 +975,43 @@ test("four viewports reject non-integers and stay in bounds", function()
         check(configured_edit.has_text(configured_edit.state.ops, "自动休眠"),
             "configured edit should include the auto-sleep card")
         check_bounds(configured_edit)
+
+        local pinyin_app = make_app({
+            panel_width = viewport.panel_width,
+            panel_height = viewport.panel_height,
+            keys_visible = viewport.keys_visible,
+            store = {
+                ["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}',
+            },
+        })
+        pinyin_app.call("on_init")
+        pinyin_app.set_size(viewport.panel_width, viewport.panel_height)
+        pinyin_app.call("on_draw")
+        pinyin_app.call(
+            "on_touch",
+            "up",
+            viewport.panel_width > viewport.panel_height and 674 or 260,
+            viewport.panel_width > viewport.panel_height and 590 or 1110
+        )
+        pinyin_app.call(
+            "on_touch",
+            "up",
+            viewport.panel_width > viewport.panel_height and 520 or 200,
+            viewport.panel_width > viewport.panel_height and 325 or 535
+        )
+        pinyin_app.call(
+            "on_touch",
+            "up",
+            viewport.panel_width > viewport.panel_height and 400 or 342,
+            viewport.panel_width > viewport.panel_height and 195 or 319
+        )
+        pinyin_app.call("on_input", true, "ji")
+        pinyin_app.state.ops = {}
+        pinyin_app.call("on_draw")
+        check(pinyin_app.has_text(pinyin_app.state.ops,
+            "拼音：ji · 第 1 / 4 页 · 共 103 个候选"),
+            "pinyin picker should render the first candidate page")
+        check_bounds(pinyin_app)
     end
 end)
 

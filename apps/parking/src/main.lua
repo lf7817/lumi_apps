@@ -3,8 +3,8 @@
 local G = gfx.G
 
 local Contact = require("lib.contact")
+local Pinyin = require("lib.pinyin")
 local SURNAMES = Contact.surnames
-local PINYIN_SURNAMES = Contact.pinyin_surnames
 local PROVINCES = Contact.provinces
 local normalize_phone = Contact.normalize_phone
 local normalize_label = Contact.normalize_label
@@ -29,6 +29,13 @@ local lock_capture_ready = false
 local lock_timer_running = false
 local input_field = nil
 local picker_title = "先生"
+local pinyin_state = {
+    buffer = "",
+    title = "先生",
+    query = "",
+    candidates = {},
+    page = 1,
+}
 local plate_province = "京"
 local hits = {}
 local save_dirty = false
@@ -427,6 +434,9 @@ update_keys = function()
     elseif screen == "label" then
         left_label = "返回"
         right_label = "自定义"
+    elseif screen == "pinyin" then
+        left_label = "返回"
+        right_label = "输入"
     elseif screen == "plate" then
         left_label = "返回"
         right_label = "输入号码"
@@ -514,9 +524,9 @@ local function open_custom_label()
     end
     input_field = "label"
     local ok = pcall(ui.input, {
-        title = "拼音姓氏 / 自定义称呼",
+        title = "拼音 / 自定义称呼",
         value = config.label,
-        placeholder = "例如 zhang / Tony / A12345",
+        placeholder = "例如 zhang / ouyang / Tony",
         max_len = 24,
     })
     if not ok then
@@ -532,13 +542,17 @@ local function cancel_label_picker()
     sync_power()
 end
 
-local function finish_label_choice(name)
-    config.label = name ~= "" and (name .. picker_title) or ""
+local function apply_label(value)
+    config.label = value
     rebuild_qr()
     commit_config(true)
     screen = "edit"
     update_keys()
     present("page")
+end
+
+local function finish_label_choice(name)
+    apply_label(name ~= "" and (name .. picker_title) or "")
 end
 
 local function edit_label()
@@ -548,6 +562,139 @@ local function edit_label()
     sync_power()
     update_keys()
     present("page")
+end
+
+local function pinyin_page_size(width, height)
+    return width > height and 32 or 30
+end
+
+local function pinyin_page_count(width, height)
+    local count = #pinyin_state.candidates
+    if count == 0 then
+        return 1
+    end
+    return math.ceil(count / pinyin_page_size(width, height))
+end
+
+local function open_pinyin_input()
+    if not ui or not ui.input then
+        toast("系统输入框不可用")
+        return
+    end
+    input_field = "pinyin"
+    local ok = pcall(ui.input, {
+        title = "输入拼音（一次一个字，复姓可连写）",
+        value = "",
+        placeholder = "例如 zhang / ou / yang / ouyang",
+        max_len = 24,
+    })
+    if not ok then
+        input_field = nil
+        toast("无法打开输入框")
+    end
+end
+
+local function open_pinyin_picker()
+    hide_controls()
+    screen = "pinyin"
+    pinyin_state.buffer = ""
+    pinyin_state.title = picker_title
+    pinyin_state.query = ""
+    pinyin_state.candidates = {}
+    pinyin_state.page = 1
+    update_keys()
+    present("page")
+    open_pinyin_input()
+end
+
+local function cancel_pinyin_picker()
+    screen = "label"
+    update_keys()
+    present("page")
+end
+
+local function show_pinyin_query(text)
+    local candidates, key = Pinyin.lookup(text)
+    pinyin_state.query = key
+    pinyin_state.candidates = candidates
+    pinyin_state.page = 1
+    if #candidates == 0 then
+        toast("未找到拼音：" .. (key ~= "" and key or "空"))
+    end
+    screen = "pinyin"
+    update_keys()
+    present("page")
+end
+
+local function set_pinyin_title(title)
+    local next_value = pinyin_state.buffer .. title
+    if pinyin_state.buffer ~= "" and normalize_label(next_value) == nil then
+        toast("最多 8 个字符，且不超过 24 字节")
+        return
+    end
+    pinyin_state.title = title
+    if title ~= "" then
+        picker_title = title
+    end
+    present("page")
+end
+
+local function choose_pinyin_candidate(candidate)
+    local next_buffer = pinyin_state.buffer .. candidate
+    if normalize_label(next_buffer .. pinyin_state.title) == nil then
+        toast("最多 8 个字符，且不超过 24 字节")
+        return
+    end
+    pinyin_state.buffer = next_buffer
+    pinyin_state.query = ""
+    pinyin_state.candidates = {}
+    pinyin_state.page = 1
+    present("page")
+end
+
+local function delete_pinyin_char()
+    local text = pinyin_state.buffer
+    if text == "" then
+        return
+    end
+    local index = #text
+    while index > 1 do
+        local byte = text:byte(index)
+        if byte < 0x80 or byte >= 0xC0 then
+            break
+        end
+        index = index - 1
+    end
+    pinyin_state.buffer = text:sub(1, index - 1)
+    present("page")
+end
+
+local function save_pinyin_label()
+    local value = pinyin_state.buffer .. pinyin_state.title
+    if value == "" then
+        toast("请先选择汉字")
+        return
+    end
+    if normalize_label(value) == nil then
+        toast("最多 8 个字符，且不超过 24 字节")
+        return
+    end
+    apply_label(value)
+end
+
+local function change_pinyin_page(delta)
+    local width, height = gfx.size()
+    local pages = pinyin_page_count(width, height)
+    local page = pinyin_state.page + delta
+    if page < 1 then
+        page = 1
+    elseif page > pages then
+        page = pages
+    end
+    if page ~= pinyin_state.page then
+        pinyin_state.page = page
+        present("page")
+    end
 end
 
 local function open_plate_input()
@@ -1071,6 +1218,7 @@ local function draw_label_picker(width, height)
         end
     )
     if landscape then
+        draw_picker_button(300, row_y, 200, row_height, "拼音选字", false, open_pinyin_picker)
         draw_picker_button(width - 380, row_y, 170, row_height, "不显示", config.label == "", function()
             finish_label_choice("")
         end)
@@ -1080,12 +1228,21 @@ local function draw_label_picker(width, height)
             finish_label_choice("")
         end)
         draw_picker_button(490, row_y, 154, row_height, "自定义", false, open_custom_label)
+        draw_picker_button(
+            40,
+            290,
+            width - 80,
+            58,
+            "拼音选字（生僻姓 / 复姓）",
+            false,
+            open_pinyin_picker
+        )
     end
 
     local columns = landscape and 7 or 6
     local gap = landscape and 8 or 10
     local grid_x = 40
-    local grid_y = landscape and 240 or 304
+    local grid_y = landscape and 240 or 368
     local cell_width = math.floor((width - 80 - gap * (columns - 1)) / columns)
     local cell_height = landscape and 60 or 94
 
@@ -1121,6 +1278,378 @@ local function draw_label_picker(width, height)
         height - (landscape and 34 or 62),
         "当前：" .. current_label .. " · 点选后会立即保存",
         16,
+        false,
+        G.MUTED,
+        1,
+        width - 80
+    )
+end
+
+local function draw_pinyin_picker(width, height)
+    gfx.clear(G.PAPER)
+    local landscape = width > height
+    local band_height = landscape and 150 or 190
+    local back_y = landscape and 34 or 44
+
+    cfill(0, 0, width, band_height, G.INK)
+    cring(40, back_y, 54, 54, 0, 2, G.PAPER)
+    gfx.icon("back", 53, back_y + 13, 28, 2, G.PAPER)
+    add_hit(40, back_y, 54, 54, cancel_pinyin_picker)
+    ctext(114, back_y - 6, "PINYIN / CHARACTER PICKER", 11, true, G.RULE, 0, width - 150)
+    ctext(
+        114,
+        back_y + (landscape and 12 or 16),
+        "拼音选字",
+        landscape and 34 or 40,
+        true,
+        G.PAPER,
+        0,
+        width - 150
+    )
+    ctext(
+        114,
+        back_y + (landscape and 54 or 68),
+        "输入拼音选任意汉字，可逐字组合复姓或自定义称呼。",
+        landscape and 16 or 18,
+        false,
+        G.SURFACE,
+        0,
+        width - 150
+    )
+
+    local preview = pinyin_state.buffer ~= ""
+        and (pinyin_state.buffer .. pinyin_state.title)
+        or "未选字"
+    local page_size = pinyin_page_size(width, height)
+    local pages = pinyin_page_count(width, height)
+    if pinyin_state.page > pages then
+        pinyin_state.page = pages
+    end
+    local page = pinyin_state.page
+    local total = #pinyin_state.candidates
+    local start_index = (page - 1) * page_size + 1
+    local last_index = math.min(total, start_index + page_size - 1)
+
+    if landscape then
+        local lx = 40
+        local lw = 380
+        crrect(lx, 166, lw, 86, 20, G.SURFACE)
+        cring(lx, 166, lw, 86, 20, 2, G.LINE)
+        ctext(lx + 18, 178, "当前称呼", 14, false, G.MUTED, 0, lw - 36)
+        ctext(lx + 18, 202, preview, 30, true, G.INK, 0, lw - 36)
+
+        local title_width = math.floor((lw - 16) / 3)
+        draw_picker_button(
+            lx,
+            262,
+            title_width,
+            52,
+            "先生",
+            pinyin_state.title == "先生",
+            function()
+                set_pinyin_title("先生")
+            end
+        )
+        draw_picker_button(
+            lx + title_width + 8,
+            262,
+            title_width,
+            52,
+            "女士",
+            pinyin_state.title == "女士",
+            function()
+                set_pinyin_title("女士")
+            end
+        )
+        draw_picker_button(
+            lx + (title_width + 8) * 2,
+            262,
+            title_width,
+            52,
+            "无称谓",
+            pinyin_state.title == "",
+            function()
+                set_pinyin_title("")
+            end
+        )
+
+        draw_picker_button(lx, 326, lw, 56, "输入拼音", true, open_pinyin_input)
+        draw_picker_button(lx, 394, 185, 54, "删除末字", false, delete_pinyin_char)
+        draw_picker_button(lx + 195, 394, 185, 54, "保存", false, save_pinyin_label)
+
+        ctext(lx, 470, "一次输入一个字的拼音；ü 用 v，如 lv / nv。", 15, false, G.MUTED, 0, lw)
+        ctext(lx, 496, "复姓可直接输入 ouyang、sima 等。", 15, false, G.MUTED, 0, lw)
+
+        local rx = 450
+        local rw = width - rx - 40
+        if total > 0 then
+            ctext(
+                rx,
+                166,
+                string.format(
+                    "拼音：%s · 第 %d / %d 页 · 共 %d 个候选",
+                    pinyin_state.query,
+                    page,
+                    pages,
+                    total
+                ),
+                16,
+                false,
+                G.MUTED,
+                0,
+                rw
+            )
+            local columns = 8
+            local gap = 8
+            local cell_width = math.floor((rw - gap * (columns - 1)) / columns)
+            local cell_height = 66
+            for index = start_index, last_index do
+                local offset = index - start_index
+                local column = offset % columns
+                local row = math.floor(offset / columns)
+                local x = rx + column * (cell_width + gap)
+                local y = 204 + row * (cell_height + gap)
+                local candidate = pinyin_state.candidates[index]
+                local size = #candidate > 3 and 22 or 30
+                crrect(x, y, cell_width, cell_height, 14, G.SURFACE)
+                cring(x, y, cell_width, cell_height, 14, 2, G.LINE)
+                ctext(
+                    x + cell_width * 0.5,
+                    y + (cell_height - size * 1.15) * 0.5,
+                    candidate,
+                    size,
+                    true,
+                    G.INK,
+                    1,
+                    cell_width - 8
+                )
+                add_hit(x, y, cell_width, cell_height, function()
+                    choose_pinyin_candidate(candidate)
+                end)
+            end
+            if pages > 1 then
+                draw_picker_button(
+                    rx,
+                    510,
+                    150,
+                    52,
+                    "上一页",
+                    false,
+                    page > 1 and function()
+                        change_pinyin_page(-1)
+                    end or nil
+                )
+                draw_picker_button(
+                    rx + rw - 150,
+                    510,
+                    150,
+                    52,
+                    "下一页",
+                    false,
+                    page < pages and function()
+                        change_pinyin_page(1)
+                    end or nil
+                )
+                ctext(
+                    rx + rw * 0.5,
+                    524,
+                    string.format("%d / %d", page, pages),
+                    18,
+                    true,
+                    G.INK,
+                    1,
+                    160
+                )
+            end
+        else
+            local heading = pinyin_state.query ~= ""
+                and ("没有匹配「" .. pinyin_state.query .. "」的候选字")
+                or "还没有候选字"
+            ctext(rx, 204, heading, 24, true, G.INK, 0, rw)
+            local lines = pinyin_state.query ~= ""
+                and {
+                    "请检查拼音拼写，或一次只输入一个字的拼音。",
+                    "复姓可输入 ouyang / shangguan / sima。",
+                }
+                or {
+                    "1. 点“输入拼音”打开系统键盘",
+                    "2. 输入一个字的拼音，例如 zhang / li / ou / yang",
+                    "3. 复姓可直接输入 ouyang、shangguan、sima",
+                    "4. 点候选字加入称呼，可继续选字或直接保存",
+                    "提示：ü 用 v 表示，例如 lv（吕）、nv（女）。",
+                }
+            local y = 250
+            for _, line in ipairs(lines) do
+                ctext(rx, y, line, 18, false, G.MUTED, 0, rw)
+                y = y + 36
+            end
+        end
+        return
+    end
+
+    local lx = 40
+    local lw = width - 80
+    crrect(lx, 210, lw, 92, 22, G.SURFACE)
+    cring(lx, 210, lw, 92, 22, 2, G.LINE)
+    ctext(lx + 20, 224, "当前称呼", 14, false, G.MUTED, 0, lw - 40)
+    ctext(lx + 20, 250, preview, 34, true, G.INK, 0, lw - 40)
+
+    local title_width = math.floor((lw - 20) / 3)
+    draw_picker_button(
+        lx,
+        316,
+        title_width,
+        54,
+        "先生",
+        pinyin_state.title == "先生",
+        function()
+            set_pinyin_title("先生")
+        end
+    )
+    draw_picker_button(
+        lx + title_width + 10,
+        316,
+        title_width,
+        54,
+        "女士",
+        pinyin_state.title == "女士",
+        function()
+            set_pinyin_title("女士")
+        end
+    )
+    draw_picker_button(
+        lx + (title_width + 10) * 2,
+        316,
+        lw - (title_width + 10) * 2,
+        54,
+        "无称谓",
+        pinyin_state.title == "",
+        function()
+            set_pinyin_title("")
+        end
+    )
+
+    local delete_width = math.floor((lw - 260 - 24) / 2)
+    draw_picker_button(lx, 386, 260, 60, "输入拼音", true, open_pinyin_input)
+    draw_picker_button(lx + 272, 386, delete_width, 60, "删除末字", false, delete_pinyin_char)
+    draw_picker_button(
+        lx + 284 + delete_width,
+        386,
+        lw - 284 - delete_width,
+        60,
+        "保存",
+        false,
+        save_pinyin_label
+    )
+
+    if total > 0 then
+        ctext(
+            lx,
+            474,
+            string.format(
+                "拼音：%s · 第 %d / %d 页 · 共 %d 个候选",
+                pinyin_state.query,
+                page,
+                pages,
+                total
+            ),
+            16,
+            false,
+            G.MUTED,
+            0,
+            lw
+        )
+        local columns = 6
+        local gap = 10
+        local cell_width = math.floor((lw - gap * (columns - 1)) / columns)
+        local cell_height = 76
+        for index = start_index, last_index do
+            local offset = index - start_index
+            local column = offset % columns
+            local row = math.floor(offset / columns)
+            local x = lx + column * (cell_width + gap)
+            local y = 510 + row * (cell_height + gap)
+            local candidate = pinyin_state.candidates[index]
+            local size = #candidate > 3 and 24 or 32
+            crrect(x, y, cell_width, cell_height, 15, G.SURFACE)
+            cring(x, y, cell_width, cell_height, 15, 2, G.LINE)
+            ctext(
+                x + cell_width * 0.5,
+                y + (cell_height - size * 1.15) * 0.5,
+                candidate,
+                size,
+                true,
+                G.INK,
+                1,
+                cell_width - 8
+            )
+            add_hit(x, y, cell_width, cell_height, function()
+                choose_pinyin_candidate(candidate)
+            end)
+        end
+        if pages > 1 then
+            draw_picker_button(
+                lx,
+                948,
+                150,
+                56,
+                "上一页",
+                false,
+                page > 1 and function()
+                    change_pinyin_page(-1)
+                end or nil
+            )
+            draw_picker_button(
+                lx + lw - 150,
+                948,
+                150,
+                56,
+                "下一页",
+                false,
+                page < pages and function()
+                    change_pinyin_page(1)
+                end or nil
+            )
+            ctext(
+                width * 0.5,
+                964,
+                string.format("%d / %d", page, pages),
+                18,
+                true,
+                G.INK,
+                1,
+                200
+            )
+        end
+    else
+        local heading = pinyin_state.query ~= ""
+            and ("没有匹配「" .. pinyin_state.query .. "」的候选字")
+            or "还没有候选字"
+        ctext(lx, 474, heading, 26, true, G.INK, 0, lw)
+        local lines = pinyin_state.query ~= ""
+            and {
+                "请检查拼音拼写，或一次只输入一个字的拼音。",
+                "复姓可输入 ouyang / shangguan / sima。",
+            }
+            or {
+                "1. 点“输入拼音”打开系统键盘",
+                "2. 输入一个字的拼音，例如 zhang / li / ou / yang",
+                "3. 复姓可直接输入 ouyang、shangguan、sima",
+                "4. 点候选字加入称呼，可继续选字或直接保存",
+                "提示：ü 用 v 表示，例如 lv（吕）、nv（女）。",
+            }
+        local y = 530
+        for _, line in ipairs(lines) do
+            ctext(lx, y, line, 20, false, G.MUTED, 0, lw)
+            y = y + 44
+        end
+    end
+
+    ctext(
+        width * 0.5,
+        height - 48,
+        "一次输入一个字的拼音；候选按姓氏优先排序，可逐字组成复姓或自定义称呼。",
+        15,
         false,
         G.MUTED,
         1,
@@ -1291,6 +1820,8 @@ local function render_current()
         draw_card(width, height, false)
     elseif screen == "label" then
         draw_label_picker(width, height)
+    elseif screen == "pinyin" then
+        draw_pinyin_picker(width, height)
     elseif screen == "plate" then
         draw_plate_picker(width, height)
     else
@@ -1423,6 +1954,20 @@ function on_key(key)
     if pending_lock or lock_capture_ready then
         return
     end
+    if screen == "pinyin" then
+        if is_physical_left(key) then
+            if sys.tick then
+                pcall(sys.tick)
+            end
+            cancel_pinyin_picker()
+        elseif is_physical_right(key) then
+            if sys.tick then
+                pcall(sys.tick)
+            end
+            open_pinyin_input()
+        end
+        return
+    end
     if screen == "label" then
         if is_physical_left(key) then
             if sys.tick then
@@ -1542,6 +2087,9 @@ function on_input(ok, text)
             return
         end
         config.plate = plate_province .. remainder
+    elseif field == "pinyin" then
+        show_pinyin_query(text)
+        return
     else
         local normalized = normalize_label(text)
         if normalized == nil then
@@ -1549,11 +2097,13 @@ function on_input(ok, text)
             present("page")
             return
         end
-        local pinyin_surname = normalized ~= ""
-            and PINYIN_SURNAMES[normalized:lower()]
-            or nil
-        if pinyin_surname and screen == "label" then
-            normalized = pinyin_surname .. picker_title
+        if screen == "label" and #normalized >= 2
+            and normalized:match("^[%a' ]+$")
+            and Pinyin.has_syllable(normalized) then
+            pinyin_state.buffer = ""
+            pinyin_state.title = picker_title
+            show_pinyin_query(normalized)
+            return
         end
         config.label = normalized
     end
