@@ -970,12 +970,99 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  min-height: 24px;
+  gap: 12px;
+  min-height: 30px;
   padding: 0 3px;
   color: var(--sim-faint);
   font-family: var(--sim-mono);
   font-size: 10.5px;
+}
+
+.lumi-simulator .stage-metrics {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.lumi-simulator #pointerCoords {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.lumi-simulator #refreshInfo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lumi-simulator .capture-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.lumi-simulator .capture-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #383c34;
+  border-radius: 999px;
+  background: rgb(24 26 22 / 0.82);
+  color: #c5c8be;
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.lumi-simulator .capture-button:hover:not(:disabled) {
+  border-color: rgb(182 211 155 / 0.5);
+  background: rgb(38 43 33 / 0.94);
+  color: #eef0e8;
+}
+
+.lumi-simulator .capture-button:focus-visible {
+  outline: 2px solid var(--sim-accent);
+  outline-offset: 2px;
+}
+
+.lumi-simulator .capture-button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.lumi-simulator .capture-button.recording {
+  border-color: rgb(228 138 126 / 0.55);
+  background: rgb(228 138 126 / 0.12);
+  color: #f1b3aa;
+}
+
+.lumi-simulator .recording-time {
+  font-family: var(--sim-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+}
+
+.lumi-simulator .capture-spin {
+  animation: sim-capture-spin 900ms linear infinite;
+}
+
+@keyframes sim-capture-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .lumi-simulator .toast {
@@ -1250,6 +1337,12 @@
     color: #d9a29a;
   }
 
+  .lumi-simulator .mobile-icon-button.recording {
+    border-color: rgb(228 138 126 / 0.55);
+    background: rgb(228 138 126 / 0.13);
+    color: #f1b3aa;
+  }
+
   .lumi-simulator .mobile-icon-button:disabled {
     cursor: default;
     opacity: 0.42;
@@ -1266,6 +1359,10 @@
   .lumi-simulator .mobile-icon-button:focus-visible {
     outline: 2px solid var(--sim-accent);
     outline-offset: 2px;
+  }
+
+  .lumi-simulator .capture-actions.compact {
+    gap: 8px;
   }
 
   .lumi-simulator .stage {

@@ -2,6 +2,7 @@ import type { RefObject } from 'react'
 import type { SimulatorController } from '../model/simulator-controller'
 import type { SimulatorState } from '../model/types'
 import { useSimulatorTelemetry } from '../model/use-simulator'
+import { SimulatorCaptureControls } from './simulator-capture-controls'
 
 interface SimulatorStageProps {
   controller: SimulatorController
@@ -140,16 +141,19 @@ export function SimulatorStage({
       </div>
 
       <div className="stage-footer">
-        <span id="pointerCoords">
-          {pointer
-            ? `x ${Math.round(pointer.x)} · y ${Math.round(pointer.y)}`
-            : 'x — · y —'}
-        </span>
-        <span id="refreshInfo">
-          {refresh
-            ? `刷新: ${refresh.mode} ${refresh.width}×${refresh.height} @ ${refresh.x},${refresh.y}`
-            : '等待刷新'}
-        </span>
+        <div className="stage-metrics">
+          <span id="pointerCoords">
+            {pointer
+              ? `x ${Math.round(pointer.x)} · y ${Math.round(pointer.y)}`
+              : 'x — · y —'}
+          </span>
+          <span id="refreshInfo">
+            {refresh
+              ? `刷新: ${refresh.mode} ${refresh.width}×${refresh.height} @ ${refresh.x},${refresh.y}`
+              : '等待刷新'}
+          </span>
+        </div>
+        <SimulatorCaptureControls controller={controller} state={state} />
       </div>
 
       {state.toast && (

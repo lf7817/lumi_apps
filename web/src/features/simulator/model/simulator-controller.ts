@@ -15,9 +15,18 @@ import {
 } from '../runtime/protocol'
 import { CanvasRenderer } from '../runtime/renderer'
 import { SimulatorClient } from '../runtime/simulator-client'
+import {
+  createCaptureFilename,
+  downloadBlob,
+  formatRecordingDuration,
+  recordingExtensionForMimeType,
+  selectRecordingMimeType,
+  supportsCanvasRecording,
+} from './game-capture'
 import type {
   SimulatorInputPrompt,
   SimulatorLogEntry,
+  SimulatorRecording,
   SimulatorScreen,
   SimulatorState,
   SimulatorTelemetry,
@@ -50,7 +59,37 @@ interface SnapshotOptions {
   reset?: boolean
 }
 
+type RecordingStopReason = 'user' | 'screen-change' | 'app-change'
+
+interface RecordingSession {
+  recorder: MediaRecorder
+  stream: MediaStream
+  sourceCanvas: HTMLCanvasElement
+  captureCanvas: HTMLCanvasElement
+  captureContext: CanvasRenderingContext2D
+  frameBuffers: [HTMLCanvasElement, HTMLCanvasElement]
+  frameContexts: [CanvasRenderingContext2D, CanvasRenderingContext2D]
+  frameBufferIndex: number
+  frameTrack: CanvasCaptureMediaStreamTrack | null
+  frameTimer: number | null
+  submitTimer: number | null
+  submitDelayTimer: number | null
+  clockTimer: number | null
+  chunks: Blob[]
+  appId: string
+  mimeType: string | null
+  startedAt: number
+  elapsedMs: number
+  width: number
+  height: number
+  stopReason: RecordingStopReason
+  errorMessage: string | null
+  finalized: boolean
+  discarded: boolean
+}
+
 const initialLuaState = defaultUiState()
+const RECORDING_VIDEO_SYNC_DELAY_MS = 20
 
 function initialScreen(): SimulatorScreen {
   return {
@@ -212,6 +251,11 @@ export class SimulatorController {
   private draggingFile = false
   private screen: SimulatorScreen = initialScreen()
   private telemetry: SimulatorTelemetry = { pointer: null, refresh: null }
+  private recording: SimulatorRecording = {
+    status: 'idle',
+    elapsedMs: 0,
+    supported: supportsCanvasRecording(),
+  }
 
   private client: SimulatorClient | null = null
   private renderer: CanvasRenderer | null = null
@@ -232,6 +276,7 @@ export class SimulatorController {
   private inputSequence = 0
   private toastSequence = 0
   private dragDepth = 0
+  private recordingSession: RecordingSession | null = null
 
   private state: SimulatorState = this.createState()
 
@@ -369,6 +414,12 @@ export class SimulatorController {
 
   dispose(): void {
     this.stateEpoch += 1
+    this.discardRecording()
+    this.recording = {
+      status: 'idle',
+      elapsedMs: 0,
+      supported: this.recording.supported,
+    }
     this.client?.dispose()
     this.client = null
     this.audio.dispose()
@@ -563,6 +614,201 @@ export class SimulatorController {
     this.publish()
   }
 
+  captureScreenshot(): void {
+    const canvas = this.viewportElements?.displayCanvas
+    if (!canvas || !this.currentApp || this.connection !== 'online') {
+      this.showToast('请等待应用运行后再截屏')
+      this.publish()
+      return
+    }
+
+    const appId = this.currentApp.id
+    try {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          this.appendLog('error', '截屏失败：浏览器未返回 PNG 数据')
+          this.showToast('截屏失败：浏览器未返回 PNG 数据')
+          this.publish()
+          return
+        }
+        const filename = createCaptureFilename(appId, 'png')
+        downloadBlob(blob, filename)
+        this.appendLog('event', `已保存截屏：${filename}`)
+        this.showToast(`截屏已保存：${filename}`)
+        this.publish()
+      }, 'image/png')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      this.appendLog('error', `截屏失败：${message}`)
+      this.showToast(`截屏失败：${message}`)
+      this.publish()
+    }
+  }
+
+  startRecording(): void {
+    if (this.recording.status !== 'idle') {
+      return
+    }
+    const canvas = this.viewportElements?.displayCanvas
+    if (!canvas || !this.currentApp || this.connection !== 'online') {
+      this.showToast('请等待应用运行后再录屏')
+      this.publish()
+      return
+    }
+    if (this.exited) {
+      this.showToast('应用已退出，请重新运行后再录屏')
+      this.publish()
+      return
+    }
+    if (!supportsCanvasRecording()) {
+      this.recording = {
+        status: 'idle',
+        elapsedMs: 0,
+        supported: false,
+      }
+      this.appendLog('warn', '当前浏览器不支持 Canvas 录屏')
+      this.showToast('当前浏览器不支持游戏区域录屏')
+      this.publish()
+      return
+    }
+
+    let stream: MediaStream | null = null
+    let hasAudio = false
+    try {
+      const mimeType = selectRecordingMimeType((type) =>
+        MediaRecorder.isTypeSupported(type),
+      )
+      const captureCanvas = document.createElement('canvas')
+      captureCanvas.width = canvas.width
+      captureCanvas.height = canvas.height
+      const captureContext = captureCanvas.getContext('2d')
+      if (!captureContext) {
+        throw new Error('无法创建录屏画布')
+      }
+      captureContext.drawImage(canvas, 0, 0)
+      const frameBufferA = document.createElement('canvas')
+      frameBufferA.width = canvas.width
+      frameBufferA.height = canvas.height
+      const frameContextA = frameBufferA.getContext('2d')
+      const frameBufferB = document.createElement('canvas')
+      frameBufferB.width = canvas.width
+      frameBufferB.height = canvas.height
+      const frameContextB = frameBufferB.getContext('2d')
+      if (!frameContextA || !frameContextB) {
+        throw new Error('无法创建录屏缓冲画布')
+      }
+
+      stream = captureCanvas.captureStream(0)
+      let videoTrack = stream.getVideoTracks()[0] as
+        | CanvasCaptureMediaStreamTrack
+        | undefined
+      let frameTrack: CanvasCaptureMediaStreamTrack | null = null
+      if (videoTrack && typeof videoTrack.requestFrame === 'function') {
+        frameTrack = videoTrack
+      } else {
+        for (const track of stream.getTracks()) {
+          track.stop()
+        }
+        stream = captureCanvas.captureStream(30)
+      }
+
+      const audioStream = this.audio.startCapture()
+      const audioTrack = audioStream?.getAudioTracks()[0]
+      if (audioTrack) {
+        stream.addTrack(audioTrack)
+        hasAudio = true
+      } else if (audioStream) {
+        this.audio.stopCapture()
+      }
+
+      const options: MediaRecorderOptions = {
+        videoBitsPerSecond: 6_000_000,
+      }
+      if (mimeType) {
+        options.mimeType = mimeType
+      }
+      const recorder = new MediaRecorder(stream, options)
+      const session: RecordingSession = {
+        recorder,
+        stream,
+        sourceCanvas: canvas,
+        captureCanvas,
+        captureContext,
+        frameBuffers: [frameBufferA, frameBufferB],
+        frameContexts: [frameContextA, frameContextB],
+        frameBufferIndex: 0,
+        frameTrack,
+        frameTimer: null,
+        submitTimer: null,
+        submitDelayTimer: null,
+        clockTimer: null,
+        chunks: [],
+        appId: this.currentApp.id,
+        mimeType,
+        startedAt: Date.now(),
+        elapsedMs: 0,
+        width: canvas.width,
+        height: canvas.height,
+        stopReason: 'user',
+        errorMessage: null,
+        finalized: false,
+        discarded: false,
+      }
+
+      recorder.addEventListener('dataavailable', (event) => {
+        if (event.data.size > 0) {
+          session.chunks.push(event.data)
+        }
+      })
+      recorder.addEventListener('error', (event) => {
+        const error = (event as Event & {
+          error?: { message?: string }
+        }).error
+        this.handleRecorderError(session, error?.message)
+      })
+      recorder.addEventListener('stop', () => {
+        this.finalizeRecording(session)
+      })
+
+      this.recordingSession = session
+      recorder.start(1000)
+      this.recording = {
+        status: 'recording',
+        elapsedMs: 0,
+        supported: true,
+      }
+      this.scheduleRecordingTimers(session)
+      if (hasAudio) {
+        this.appendLog('event', '开始录制游戏区域（含音频轨道）')
+        this.showToast('开始录制游戏区域（含游戏声音）')
+      } else {
+        this.appendLog('warn', '当前浏览器无法捕获游戏声音，录屏将无音轨')
+        this.appendLog('event', '开始录制游戏区域')
+        this.showToast('开始录制游戏区域（无音轨）')
+      }
+      this.publish()
+    } catch (error) {
+      this.audio.stopCapture()
+      for (const track of stream?.getTracks() ?? []) {
+        track.stop()
+      }
+      this.recordingSession = null
+      this.recording = {
+        status: 'idle',
+        elapsedMs: 0,
+        supported: true,
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      this.appendLog('error', `录屏失败：${message}`)
+      this.showToast(`无法开始录屏：${message}`)
+      this.publish()
+    }
+  }
+
+  stopRecording(): void {
+    this.stopRecordingFor('user')
+  }
+
   private createState(): SimulatorState {
     return {
       apps: this.apps,
@@ -578,6 +824,7 @@ export class SimulatorController {
       showRefresh: this.showRefresh,
       wifiEnabled: this.wifiEnabled,
       draggingFile: this.draggingFile,
+      recording: this.recording,
       screen: this.screen,
     }
   }
@@ -641,6 +888,225 @@ export class SimulatorController {
       this.toastTimer = null
     }
     this.toast = null
+  }
+
+  private scheduleRecordingTimers(session: RecordingSession): void {
+    const captureFrame = () => {
+      if (session.finalized || session.recorder.state !== 'recording') {
+        return
+      }
+      try {
+        const context = session.frameContexts[session.frameBufferIndex]!
+        context.drawImage(session.sourceCanvas, 0, 0)
+        session.frameBufferIndex = session.frameBufferIndex === 0 ? 1 : 0
+      } catch {
+        // The MediaRecorder error event provides the user-facing failure.
+      }
+    }
+    const submitFrame = () => {
+      if (session.finalized || session.recorder.state !== 'recording') {
+        return
+      }
+      try {
+        const readyIndex = session.frameBufferIndex === 0 ? 1 : 0
+        session.captureContext.drawImage(
+          session.frameBuffers[readyIndex]!,
+          0,
+          0,
+        )
+        session.frameTrack?.requestFrame()
+      } catch {
+        // The MediaRecorder error event provides the user-facing failure.
+      }
+    }
+    captureFrame()
+    session.frameTimer = window.setInterval(captureFrame, 33)
+    session.submitDelayTimer = window.setTimeout(() => {
+      session.submitDelayTimer = null
+      submitFrame()
+      if (!session.finalized && session.recorder.state === 'recording') {
+        session.submitTimer = window.setInterval(submitFrame, 33)
+      }
+    }, RECORDING_VIDEO_SYNC_DELAY_MS)
+    session.clockTimer = window.setInterval(() => {
+      if (
+        this.recordingSession !== session ||
+        this.recording.status !== 'recording'
+      ) {
+        return
+      }
+      this.recording = {
+        ...this.recording,
+        elapsedMs: Math.max(0, Date.now() - session.startedAt),
+      }
+      this.publish()
+    }, 250)
+  }
+
+  private clearRecordingTimers(session: RecordingSession): void {
+    if (session.frameTimer !== null) {
+      clearInterval(session.frameTimer)
+      session.frameTimer = null
+    }
+    if (session.submitTimer !== null) {
+      clearInterval(session.submitTimer)
+      session.submitTimer = null
+    }
+    if (session.submitDelayTimer !== null) {
+      clearTimeout(session.submitDelayTimer)
+      session.submitDelayTimer = null
+    }
+    if (session.clockTimer !== null) {
+      clearInterval(session.clockTimer)
+      session.clockTimer = null
+    }
+  }
+
+  private stopRecordingFor(reason: RecordingStopReason): void {
+    const session = this.recordingSession
+    if (
+      !session ||
+      session.finalized ||
+      this.recording.status !== 'recording'
+    ) {
+      return
+    }
+    session.stopReason = reason
+    session.elapsedMs = Math.max(0, Date.now() - session.startedAt)
+    this.recording = {
+      status: 'saving',
+      elapsedMs: session.elapsedMs,
+      supported: this.recording.supported,
+    }
+    this.clearRecordingTimers(session)
+    this.publish()
+
+    try {
+      session.recorder.stop()
+    } catch (error) {
+      session.errorMessage =
+        error instanceof Error ? error.message : String(error)
+      this.finalizeRecording(session)
+    }
+  }
+
+  private handleRecorderError(
+    session: RecordingSession,
+    message?: string,
+  ): void {
+    if (session.finalized) {
+      return
+    }
+    session.errorMessage = message || '浏览器录屏中断'
+    this.clearRecordingTimers(session)
+    if (
+      this.recordingSession === session &&
+      this.recording.status === 'recording'
+    ) {
+      session.elapsedMs = Math.max(0, Date.now() - session.startedAt)
+      this.recording = {
+        status: 'saving',
+        elapsedMs: session.elapsedMs,
+        supported: this.recording.supported,
+      }
+      this.publish()
+    }
+    if (session.recorder.state === 'inactive') {
+      this.finalizeRecording(session)
+      return
+    }
+    try {
+      session.recorder.stop()
+    } catch {
+      this.finalizeRecording(session)
+    }
+  }
+
+  private finalizeRecording(session: RecordingSession): void {
+    if (session.finalized) {
+      return
+    }
+    session.finalized = true
+    this.clearRecordingTimers(session)
+    this.audio.stopCapture()
+    for (const track of session.stream.getTracks()) {
+      track.stop()
+    }
+    if (this.recordingSession === session) {
+      this.recordingSession = null
+    }
+    if (session.discarded) {
+      return
+    }
+
+    const elapsedMs =
+      session.elapsedMs > 0
+        ? session.elapsedMs
+        : Math.max(0, Date.now() - session.startedAt)
+    this.recording = {
+      status: 'idle',
+      elapsedMs: 0,
+      supported: this.recording.supported,
+    }
+    if (session.errorMessage) {
+      this.appendLog('error', `录屏失败：${session.errorMessage}`)
+      this.showToast(`录屏失败：${session.errorMessage}`)
+      this.publish()
+      return
+    }
+
+    const mimeType =
+      session.recorder.mimeType || session.mimeType || 'video/webm'
+    const blob = new Blob(session.chunks, { type: mimeType })
+    if (blob.size === 0) {
+      this.appendLog('error', '录屏失败：浏览器未返回视频数据')
+      this.showToast('录屏失败：浏览器未返回视频数据')
+      this.publish()
+      return
+    }
+
+    const extension = recordingExtensionForMimeType(mimeType)
+    const filename = createCaptureFilename(
+      session.appId,
+      extension,
+      new Date(session.startedAt),
+    )
+    downloadBlob(blob, filename)
+    const duration = formatRecordingDuration(elapsedMs)
+    const prefix =
+      session.stopReason === 'screen-change'
+        ? '屏幕已变化，'
+        : session.stopReason === 'app-change'
+          ? '已切换应用，'
+          : ''
+    this.appendLog(
+      'event',
+      `${prefix}录屏已保存：${filename}（${duration}）`,
+    )
+    this.showToast(`${prefix}录屏已保存：${filename}（${duration}）`)
+    this.publish()
+  }
+
+  private discardRecording(): void {
+    const session = this.recordingSession
+    if (!session) {
+      return
+    }
+    session.discarded = true
+    session.finalized = true
+    this.clearRecordingTimers(session)
+    this.audio.stopCapture()
+    for (const track of session.stream.getTracks()) {
+      track.stop()
+    }
+    this.recordingSession = null
+    if (session.recorder.state !== 'inactive') {
+      try {
+        session.recorder.stop()
+      } catch {
+        // The recording stream has already been torn down.
+      }
+    }
   }
 
   private setConnection(connection: SimulatorState['connection']): void {
@@ -874,6 +1340,10 @@ export class SimulatorController {
     if (!app || !this.client) {
       return
     }
+    const previousAppKey = this.currentApp?.key ?? null
+    if (previousAppKey && previousAppKey !== app.key) {
+      this.stopRecordingFor('app-change')
+    }
     this.stateEpoch += 1
     const epoch = this.stateEpoch
     this.currentApp = app
@@ -943,6 +1413,7 @@ export class SimulatorController {
     ) {
       return
     }
+    this.stopRecordingFor('screen-change')
     saveString('lumi-sim-orientation', orientation)
     void this.enqueueEvent({
       cmd: 'resize',
@@ -975,7 +1446,7 @@ export class SimulatorController {
     if (!this.renderer) {
       return
     }
-    this.screen = {
+    const nextScreen: SimulatorScreen = {
       width: this.renderer.width,
       height: this.renderer.height,
       panelWidth: this.renderer.panelWidth,
@@ -984,6 +1455,16 @@ export class SimulatorController {
       barSide: this.renderer.barSide,
       barSize: this.renderer.barSize,
     }
+    const session = this.recordingSession
+    if (
+      session &&
+      this.recording.status === 'recording' &&
+      (nextScreen.width !== session.width ||
+        nextScreen.height !== session.height)
+    ) {
+      this.stopRecordingFor('screen-change')
+    }
+    this.screen = nextScreen
   }
 
   private focusPlayArea(): void {

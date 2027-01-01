@@ -5,6 +5,8 @@ type AudioContextConstructor = typeof AudioContext;
 export class AudioController {
   private enabled = true;
   private context: AudioContext | null = null;
+  private output: GainNode | null = null;
+  private captureDestination: MediaStreamAudioDestinationNode | null = null;
   private readonly activeNodes = new Set<OscillatorNode>();
 
   setEnabled(enabled: boolean): void {
@@ -16,9 +18,49 @@ export class AudioController {
 
   resume(): void {
     const context = this.ensureContext();
-    if (context && context.state === "suspended") {
-      void context.resume().catch(() => {});
+    if (context) {
+      this.resumeContext(context);
     }
+  }
+
+  startCapture(): MediaStream | null {
+    const context = this.ensureContext(true);
+    if (
+      !context ||
+      !this.output ||
+      typeof context.createMediaStreamDestination !== "function"
+    ) {
+      return null;
+    }
+    this.stopCapture();
+    try {
+      const destination = context.createMediaStreamDestination();
+      this.captureDestination = destination;
+      this.output.connect(destination);
+      this.resumeContext(context);
+      return destination.stream;
+    } catch {
+      this.stopCapture();
+      return null;
+    }
+  }
+
+  stopCapture(): void {
+    const destination = this.captureDestination;
+    if (!destination) {
+      return;
+    }
+    if (this.output) {
+      try {
+        this.output.disconnect(destination);
+      } catch {
+        // The capture destination may already be disconnected.
+      }
+    }
+    for (const track of destination.stream.getAudioTracks()) {
+      track.stop();
+    }
+    this.captureDestination = null;
   }
 
   handle(item: LuaItem): void {
@@ -59,14 +101,16 @@ export class AudioController {
 
   dispose(): void {
     this.stop();
+    this.stopCapture();
     if (this.context) {
       void this.context.close().catch(() => {});
       this.context = null;
     }
+    this.output = null;
   }
 
-  private ensureContext(): AudioContext | null {
-    if (!this.enabled) {
+  private ensureContext(allowDisabled = false): AudioContext | null {
+    if (!this.enabled && !allowDisabled) {
       return null;
     }
     const audioWindow = window as typeof window & {
@@ -80,7 +124,17 @@ export class AudioController {
     if (!this.context) {
       this.context = new AudioCtor();
     }
+    if (!this.output) {
+      this.output = this.context.createGain();
+      this.output.connect(this.context.destination);
+    }
     return this.context;
+  }
+
+  private resumeContext(context: AudioContext): void {
+    if (context.state === "suspended") {
+      void context.resume().catch(() => {});
+    }
   }
 
   private scheduleTone(
@@ -89,7 +143,8 @@ export class AudioController {
     durationSeconds: number,
   ): void {
     const context = this.ensureContext();
-    if (!context) {
+    const output = this.output;
+    if (!context || !output) {
       return;
     }
     const oscillator = context.createOscillator();
@@ -103,7 +158,7 @@ export class AudioController {
     gain.gain.setValueAtTime(0.075, Math.max(start + 0.013, end - 0.02));
     gain.gain.exponentialRampToValueAtTime(0.0001, end);
     oscillator.connect(gain);
-    gain.connect(context.destination);
+    gain.connect(output);
     oscillator.start(start);
     oscillator.stop(end + 0.02);
     this.activeNodes.add(oscillator);

@@ -37,6 +37,12 @@ export interface SimulatorToast {
   text: string
 }
 
+export interface SimulatorRecording {
+  status: 'idle' | 'recording' | 'saving'
+  elapsedMs: number
+  supported: boolean
+}
+
 export interface SimulatorState {
   apps: BundledApp[]
   currentApp: BundledApp | null
@@ -51,6 +57,7 @@ export interface SimulatorState {
   showRefresh: boolean
   wifiEnabled: boolean
   draggingFile: boolean
+  recording: SimulatorRecording
   screen: SimulatorScreen
 }
 

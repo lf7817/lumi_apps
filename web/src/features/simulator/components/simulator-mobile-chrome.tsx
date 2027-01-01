@@ -2,6 +2,7 @@ import { ChevronDown, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { SimulatorController } from '../model/simulator-controller'
 import type { SimulatorState } from '../model/types'
+import { SimulatorCaptureControls } from './simulator-capture-controls'
 
 interface SimulatorMobileChromeProps {
   controller: SimulatorController
@@ -65,6 +66,11 @@ export function SimulatorMobileBar({
           ))}
         </select>
       </label>
+      <SimulatorCaptureControls
+        controller={controller}
+        state={state}
+        compact
+      />
       <button
         type="button"
         className="mobile-icon-button"
