@@ -37,9 +37,14 @@ describe("DAP v1 SDK runtime compatibility", () => {
       path.join(repoRoot, "apps", "parking", "src", "lib", "contact.lua"),
       "utf8",
     );
+    const pinyin = readFileSync(
+      path.join(repoRoot, "apps", "parking", "src", "lib", "pinyin.lua"),
+      "utf8",
+    );
     const files = new VirtualFileSystem({
       "/apps/lf7817.parking/payload/main.lua": main,
       "/apps/lf7817.parking/payload/lib/contact.lua": contact,
+      "/apps/lf7817.parking/payload/lib/pinyin.lua": pinyin,
     });
     const session = await LuaSession.create({
       factory: new LuaFactory(wasmPath),
@@ -50,6 +55,7 @@ describe("DAP v1 SDK runtime compatibility", () => {
         main,
         files: {
           "lib/contact.lua": contact,
+          "lib/pinyin.lua": pinyin,
         },
       },
       files,
