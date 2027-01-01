@@ -1,8 +1,10 @@
 import type { RefObject } from 'react'
+import shellImageUrl from '../assets/lumi-shell.webp'
 import type { SimulatorController } from '../model/simulator-controller'
 import type { SimulatorState } from '../model/types'
 import { useSimulatorTelemetry } from '../model/use-simulator'
 import { SimulatorCaptureControls } from './simulator-capture-controls'
+import { SimulatorShellControls } from './simulator-shell-controls'
 
 interface SimulatorStageProps {
   controller: SimulatorController
@@ -30,6 +32,12 @@ export function SimulatorStage({
   const keys = luaState.keys
   const showSystemBar =
     luaState.keys_visible && screen.barSide !== 'none'
+  const shellOrientationClass =
+    state.showShell && screen.landscape
+      ? screen.barSide === 'left'
+        ? ' shell-rotate-left'
+        : ' shell-rotate-right'
+      : ''
   const leftKey = keys[0] == null || keys[0] === '' ? '左键' : String(keys[0])
   const rightKey =
     keys[1] == null || keys[1] === '' ? '右键' : String(keys[1])
@@ -68,7 +76,9 @@ export function SimulatorStage({
       </div>
 
       <div ref={deviceWrapRef} className="device-wrap">
-        <div className="device-shell">
+        <div
+          className={`device-shell${state.showShell ? ' with-image-shell' : ''}${shellOrientationClass}`}
+        >
           <div className="device-bezel">
             <div ref={deviceScreenRef} className="device-screen">
               <canvas
@@ -137,6 +147,17 @@ export function SimulatorStage({
               )}
             </div>
           </div>
+          {state.showShell && (
+            <div className="shell-visual">
+              <img
+                className="shell-image"
+                src={shellImageUrl}
+                alt=""
+                draggable={false}
+              />
+              <SimulatorShellControls controller={controller} />
+            </div>
+          )}
         </div>
       </div>
 

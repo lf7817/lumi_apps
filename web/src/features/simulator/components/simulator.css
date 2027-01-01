@@ -742,6 +742,7 @@
 }
 
 .lumi-simulator .device-shell {
+  --shell-scale: 0.7;
   position: relative;
   padding: 11px;
   border: 1px solid #4a4d46;
@@ -756,11 +757,151 @@
     inset 0 -2px 5px rgb(0 0 0 / 0.35);
 }
 
+.lumi-simulator .device-shell.with-image-shell {
+  --shell-face-width: 500px;
+  --shell-face-height: 818px;
+  --shell-bounds-width: 500px;
+  --shell-bounds-height: 818px;
+  flex: 0 0 auto;
+  width: var(--shell-bounds-width);
+  height: var(--shell-bounds-height);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 26px 48px rgb(0 0 0 / 0.52));
+}
+
+.lumi-simulator .shell-visual {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: var(--shell-face-width);
+  height: var(--shell-face-height);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transform-origin: center;
+}
+
+.lumi-simulator .device-shell.with-image-shell.shell-rotate-right .shell-visual {
+  transform: translate(-50%, -50%) rotate(-90deg);
+}
+
+.lumi-simulator .device-shell.with-image-shell.shell-rotate-left .shell-visual {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.lumi-simulator .shell-image {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+}
+
+.lumi-simulator .device-shell.with-image-shell .device-bezel {
+  position: absolute;
+  z-index: 2;
+  top: 3.2555616%;
+  left: 5.5712937%;
+  width: 87.9131256%;
+  height: 89.7992404%;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.lumi-simulator .device-shell.with-image-shell.shell-rotate-right .device-bezel {
+  top: 6.5155807%;
+  left: 3.2555616%;
+  width: 89.7992404%;
+  height: 87.9131256%;
+}
+
+.lumi-simulator .device-shell.with-image-shell.shell-rotate-left .device-bezel {
+  top: 5.5712937%;
+  left: 6.945198%;
+  width: 89.7992404%;
+  height: 87.9131256%;
+}
+
+.lumi-simulator .device-shell.with-image-shell .device-screen {
+  border-radius: calc(20px * var(--scale));
+  box-shadow:
+    0 0 0 calc(2px * var(--scale)) rgb(116 124 123 / 0.38),
+    0 0 0 calc(5px * var(--scale)) rgb(220 224 223 / 0.94),
+    0 calc(2px * var(--scale)) calc(7px * var(--scale))
+      rgb(92 101 99 / 0.22),
+    inset 0 0 calc(4px * var(--scale)) rgb(255 255 255 / 0.48);
+}
+
 .lumi-simulator .device-bezel {
   padding: 5px;
   border-radius: 21px;
   background: #131411;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.035);
+}
+
+.lumi-simulator .device-controls {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lumi-simulator .shell-key {
+  position: absolute;
+  width: max(44px, 14.164306%);
+  height: max(34px, 5.425936%);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  outline: none;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 100ms ease,
+    box-shadow 100ms ease,
+    transform 80ms ease;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+
+.lumi-simulator .shell-key.left {
+  top: 95.496473%;
+  left: 23.371105%;
+}
+
+.lumi-simulator .shell-key.home {
+  top: 95.604992%;
+  left: 49.622285%;
+}
+
+.lumi-simulator .shell-key.right {
+  top: 95.496473%;
+  left: 75.731823%;
+}
+
+.lumi-simulator .shell-key:hover {
+  background: rgb(255 255 255 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.26);
+}
+
+.lumi-simulator .shell-key:active {
+  background: rgb(65 72 71 / 0.08);
+  box-shadow: inset 0 2px 4px rgb(72 80 78 / 0.18);
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
+.lumi-simulator .shell-key:focus-visible {
+  outline: 2px solid #597950;
+  outline-offset: 2px;
 }
 
 .lumi-simulator .device-screen {

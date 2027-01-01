@@ -278,6 +278,12 @@ export function SimulatorSidebar({
           </button>
         </div>
         <ToggleRow
+          id="shellToggle"
+          label="显示机身外壳"
+          checked={state.showShell}
+          onChange={(checked) => controller.setShowShell(checked)}
+        />
+        <ToggleRow
           id="refreshToggle"
           label="显示刷新区域"
           checked={state.showRefresh}

@@ -1,4 +1,10 @@
 import type { LuaItem } from "./protocol";
+import {
+  SHELL_IMAGE_HEIGHT,
+  SHELL_IMAGE_WIDTH,
+  SHELL_SCREEN_HEIGHT,
+  SHELL_SCREEN_WIDTH,
+} from "./shell-geometry";
 
 const PAPER_COLOR = 255;
 const INK_COLOR = 13;
@@ -433,6 +439,7 @@ export class CanvasRenderer {
   private barSizeValue = 34;
   private scaleValue = 0.75;
   private showRefresh = true;
+  private showShell = true;
   private refreshRects: RefreshRect[] = [];
   private refreshAnimation = 0;
   private lastRefresh: RefreshRect | null = null;
@@ -552,11 +559,33 @@ export class CanvasRenderer {
 
   updateScale(): void {
     const rect = this.deviceWrap.getBoundingClientRect();
-    const availableWidth = Math.max(180, rect.width - 48);
-    const availableHeight = Math.max(240, rect.height - 30);
+    const landscape = this.panelWidthValue > this.panelHeightValue;
+    const availableWidth = Math.max(
+      160,
+      rect.width - (this.showShell ? 16 : 48),
+    );
+    const availableHeight = Math.max(
+      220,
+      rect.height - (this.showShell ? 16 : 30),
+    );
+    let contentWidth = this.panelWidthValue;
+    let contentHeight = this.panelHeightValue;
+    if (this.showShell) {
+      if (landscape) {
+        contentWidth =
+          this.panelWidthValue * (SHELL_IMAGE_HEIGHT / SHELL_SCREEN_HEIGHT);
+        contentHeight =
+          this.panelHeightValue * (SHELL_IMAGE_WIDTH / SHELL_SCREEN_WIDTH);
+      } else {
+        contentWidth =
+          this.panelWidthValue * (SHELL_IMAGE_WIDTH / SHELL_SCREEN_WIDTH);
+        contentHeight =
+          this.panelHeightValue * (SHELL_IMAGE_HEIGHT / SHELL_SCREEN_HEIGHT);
+      }
+    }
     let nextScale = Math.min(
-      availableWidth / this.panelWidthValue,
-      availableHeight / this.panelHeightValue,
+      availableWidth / contentWidth,
+      availableHeight / contentHeight,
       1.5,
     );
     nextScale = Math.max(0.12, nextScale);
@@ -588,6 +617,33 @@ export class CanvasRenderer {
       "--bar-px",
       `${this.barSizeValue * nextScale}px`,
     );
+    const deviceShell = this.deviceScreen.closest(".device-shell");
+    if (deviceShell instanceof HTMLElement) {
+      deviceShell.style.setProperty("--shell-scale", String(nextScale));
+      if (this.showShell) {
+        const imageScale = landscape
+          ? (this.panelWidthValue * nextScale) / SHELL_SCREEN_HEIGHT
+          : (this.panelWidthValue * nextScale) / SHELL_SCREEN_WIDTH;
+        const faceWidth = SHELL_IMAGE_WIDTH * imageScale;
+        const faceHeight = SHELL_IMAGE_HEIGHT * imageScale;
+        deviceShell.style.setProperty(
+          "--shell-face-width",
+          `${faceWidth}px`,
+        );
+        deviceShell.style.setProperty(
+          "--shell-face-height",
+          `${faceHeight}px`,
+        );
+        deviceShell.style.setProperty(
+          "--shell-bounds-width",
+          `${landscape ? faceHeight : faceWidth}px`,
+        );
+        deviceShell.style.setProperty(
+          "--shell-bounds-height",
+          `${landscape ? faceWidth : faceHeight}px`,
+        );
+      }
+    }
   }
 
   logicalPoint(
@@ -616,6 +672,14 @@ export class CanvasRenderer {
       );
       this.refreshRects = [];
     }
+  }
+
+  setShellVisible(show: boolean): void {
+    if (this.showShell === show) {
+      return;
+    }
+    this.showShell = show;
+    this.updateScale();
   }
 
   dispose(): void {

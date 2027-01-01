@@ -14,6 +14,7 @@ import {
   type SimUiState,
 } from '../runtime/protocol'
 import { CanvasRenderer } from '../runtime/renderer'
+import { shellCaptureLayout } from '../runtime/shell-geometry'
 import { SimulatorClient } from '../runtime/simulator-client'
 import {
   createCaptureFilename,
@@ -23,6 +24,7 @@ import {
   selectRecordingMimeType,
   supportsCanvasRecording,
 } from './game-capture'
+import { drawShellCapture, loadShellImage } from './shell-capture'
 import type {
   SimulatorInputPrompt,
   SimulatorLogEntry,
@@ -59,7 +61,11 @@ interface SnapshotOptions {
   reset?: boolean
 }
 
-type RecordingStopReason = 'user' | 'screen-change' | 'app-change'
+type RecordingStopReason =
+  | 'user'
+  | 'screen-change'
+  | 'app-change'
+  | 'capture-change'
 
 interface RecordingSession {
   recorder: MediaRecorder
@@ -75,6 +81,8 @@ interface RecordingSession {
   submitTimer: number | null
   submitDelayTimer: number | null
   clockTimer: number | null
+  captureShell: boolean
+  shellImage: HTMLImageElement | null
   chunks: Blob[]
   appId: string
   mimeType: string | null
@@ -90,6 +98,7 @@ interface RecordingSession {
 
 const initialLuaState = defaultUiState()
 const RECORDING_VIDEO_SYNC_DELAY_MS = 20
+const SHELL_PREFERENCE_KEY = 'lumi-sim-shell-v2'
 
 function initialScreen(): SimulatorScreen {
   return {
@@ -107,6 +116,12 @@ function formatTime(date = new Date()): string {
   return [date.getHours(), date.getMinutes(), date.getSeconds()]
     .map((part) => String(part).padStart(2, '0'))
     .join(':')
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/png')
+  })
 }
 
 function loadBoolean(key: string, fallback: boolean): boolean {
@@ -247,6 +262,7 @@ export class SimulatorController {
   private toast: SimulatorState['toast'] = null
   private soundEnabled = true
   private showRefresh = true
+  private showShell = true
   private wifiEnabled = true
   private draggingFile = false
   private screen: SimulatorScreen = initialScreen()
@@ -277,6 +293,7 @@ export class SimulatorController {
   private toastSequence = 0
   private dragDepth = 0
   private recordingSession: RecordingSession | null = null
+  private recordingStarting = false
 
   private state: SimulatorState = this.createState()
 
@@ -308,6 +325,7 @@ export class SimulatorController {
       () => this.handleRendererLayout(),
     )
     this.renderer.setShowRefresh(this.showRefresh)
+    this.renderer.setShellVisible(this.showShell)
     this.resizeObserver = new ResizeObserver(() => this.renderer?.updateScale())
     this.resizeObserver.observe(elements.deviceWrap)
 
@@ -370,9 +388,14 @@ export class SimulatorController {
 
     this.soundEnabled = loadBoolean('lumi-sim-sound', true)
     this.showRefresh = loadBoolean('lumi-sim-refresh', true)
+    this.showShell = loadBoolean(SHELL_PREFERENCE_KEY, true)
     this.wifiEnabled = loadBoolean('lumi-sim-wifi', true)
     this.audio.setEnabled(this.soundEnabled)
     this.renderer.setShowRefresh(this.showRefresh)
+    this.renderer.setShellVisible(this.showShell)
+    if (this.showShell) {
+      void loadShellImage().catch(() => {})
+    }
     this.syncScreen()
 
     this.sessionId = resolveSessionId()
@@ -514,6 +537,22 @@ export class SimulatorController {
     this.publish()
   }
 
+  setShowShell(enabled: boolean): void {
+    if (this.showShell === enabled) {
+      return
+    }
+    if (this.recording.status === 'recording') {
+      this.stopRecordingFor('capture-change')
+    }
+    this.showShell = enabled
+    saveBoolean(SHELL_PREFERENCE_KEY, enabled)
+    this.renderer?.setShellVisible(enabled)
+    if (enabled) {
+      void loadShellImage().catch(() => {})
+    }
+    this.publish()
+  }
+
   setSoundEnabled(enabled: boolean): void {
     this.soundEnabled = enabled
     saveBoolean('lumi-sim-sound', enabled)
@@ -614,7 +653,7 @@ export class SimulatorController {
     this.publish()
   }
 
-  captureScreenshot(): void {
+  async captureScreenshot(): Promise<void> {
     const canvas = this.viewportElements?.displayCanvas
     if (!canvas || !this.currentApp || this.connection !== 'online') {
       this.showToast('请等待应用运行后再截屏')
@@ -623,20 +662,47 @@ export class SimulatorController {
     }
 
     const appId = this.currentApp.id
+    const includeShell = this.showShell
     try {
-      canvas.toBlob((blob) => {
-        if (!blob) {
-          this.appendLog('error', '截屏失败：浏览器未返回 PNG 数据')
-          this.showToast('截屏失败：浏览器未返回 PNG 数据')
-          this.publish()
-          return
+      let blob: Blob | null
+      if (includeShell) {
+        const image = await loadShellImage()
+        const layout = shellCaptureLayout(
+          this.screen.landscape,
+          this.screen.barSide,
+        )
+        const output = document.createElement('canvas')
+        output.width = layout.width
+        output.height = layout.height
+        const context = output.getContext('2d')
+        if (!context) {
+          throw new Error('无法创建截屏画布')
         }
-        const filename = createCaptureFilename(appId, 'png')
-        downloadBlob(blob, filename)
-        this.appendLog('event', `已保存截屏：${filename}`)
-        this.showToast(`截屏已保存：${filename}`)
+        drawShellCapture(context, {
+          image,
+          gameCanvas: canvas,
+          screen: this.screen,
+          luaState: this.luaState,
+        })
+        blob = await canvasToPngBlob(output)
+      } else {
+        blob = await canvasToPngBlob(canvas)
+      }
+
+      if (!blob) {
+        this.appendLog('error', '截屏失败：浏览器未返回 PNG 数据')
+        this.showToast('截屏失败：浏览器未返回 PNG 数据')
         this.publish()
-      }, 'image/png')
+        return
+      }
+      const filename = createCaptureFilename(appId, 'png')
+      downloadBlob(blob, filename)
+      this.appendLog(
+        'event',
+        `已保存截屏：${filename}${includeShell ? '（含机身外壳）' : ''}`,
+      )
+      this.showToast(`截屏已保存：${filename}`)
+      this.publish()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.appendLog('error', `截屏失败：${message}`)
@@ -645,8 +711,8 @@ export class SimulatorController {
     }
   }
 
-  startRecording(): void {
-    if (this.recording.status !== 'idle') {
+  async startRecording(): Promise<void> {
+    if (this.recording.status !== 'idle' || this.recordingStarting) {
       return
     }
     const canvas = this.viewportElements?.displayCanvas
@@ -672,6 +738,38 @@ export class SimulatorController {
       return
     }
 
+    let shellImage: HTMLImageElement | null = null
+    if (this.showShell) {
+      this.recordingStarting = true
+      try {
+        shellImage = await loadShellImage()
+      } catch (error) {
+        this.recordingStarting = false
+        const message = error instanceof Error ? error.message : String(error)
+        this.appendLog('error', `无法开始录屏：${message}`)
+        this.showToast(`无法开始录屏：${message}`)
+        this.publish()
+        return
+      }
+      this.recordingStarting = false
+      if (
+        this.recording.status !== 'idle' ||
+        this.viewportElements?.displayCanvas !== canvas ||
+        !this.currentApp ||
+        this.connection !== 'online' ||
+        this.exited
+      ) {
+        return
+      }
+    }
+
+    const includeShell = this.showShell && shellImage !== null
+    const shellLayout = shellCaptureLayout(
+      this.screen.landscape,
+      this.screen.barSide,
+    )
+    const outputWidth = includeShell ? shellLayout.width : canvas.width
+    const outputHeight = includeShell ? shellLayout.height : canvas.height
     let stream: MediaStream | null = null
     let hasAudio = false
     try {
@@ -679,20 +777,22 @@ export class SimulatorController {
         MediaRecorder.isTypeSupported(type),
       )
       const captureCanvas = document.createElement('canvas')
-      captureCanvas.width = canvas.width
-      captureCanvas.height = canvas.height
+      captureCanvas.width = outputWidth
+      captureCanvas.height = outputHeight
       const captureContext = captureCanvas.getContext('2d')
       if (!captureContext) {
         throw new Error('无法创建录屏画布')
       }
-      captureContext.drawImage(canvas, 0, 0)
+      if (!includeShell) {
+        captureContext.drawImage(canvas, 0, 0)
+      }
       const frameBufferA = document.createElement('canvas')
-      frameBufferA.width = canvas.width
-      frameBufferA.height = canvas.height
+      frameBufferA.width = outputWidth
+      frameBufferA.height = outputHeight
       const frameContextA = frameBufferA.getContext('2d')
       const frameBufferB = document.createElement('canvas')
-      frameBufferB.width = canvas.width
-      frameBufferB.height = canvas.height
+      frameBufferB.width = outputWidth
+      frameBufferB.height = outputHeight
       const frameContextB = frameBufferB.getContext('2d')
       if (!frameContextA || !frameContextB) {
         throw new Error('无法创建录屏缓冲画布')
@@ -722,7 +822,7 @@ export class SimulatorController {
       }
 
       const options: MediaRecorderOptions = {
-        videoBitsPerSecond: 6_000_000,
+        videoBitsPerSecond: includeShell ? 10_000_000 : 6_000_000,
       }
       if (mimeType) {
         options.mimeType = mimeType
@@ -742,6 +842,8 @@ export class SimulatorController {
         submitTimer: null,
         submitDelayTimer: null,
         clockTimer: null,
+        captureShell: includeShell,
+        shellImage,
         chunks: [],
         appId: this.currentApp.id,
         mimeType,
@@ -778,13 +880,14 @@ export class SimulatorController {
         supported: true,
       }
       this.scheduleRecordingTimers(session)
+      const captureLabel = includeShell ? '机身外壳与游戏画面' : '游戏区域'
       if (hasAudio) {
-        this.appendLog('event', '开始录制游戏区域（含音频轨道）')
-        this.showToast('开始录制游戏区域（含游戏声音）')
+        this.appendLog('event', `开始录制${captureLabel}（含音频轨道）`)
+        this.showToast(`开始录制${captureLabel}（含游戏声音）`)
       } else {
         this.appendLog('warn', '当前浏览器无法捕获游戏声音，录屏将无音轨')
-        this.appendLog('event', '开始录制游戏区域')
-        this.showToast('开始录制游戏区域（无音轨）')
+        this.appendLog('event', `开始录制${captureLabel}`)
+        this.showToast(`开始录制${captureLabel}（无音轨）`)
       }
       this.publish()
     } catch (error) {
@@ -822,6 +925,7 @@ export class SimulatorController {
       toast: this.toast,
       soundEnabled: this.soundEnabled,
       showRefresh: this.showRefresh,
+      showShell: this.showShell,
       wifiEnabled: this.wifiEnabled,
       draggingFile: this.draggingFile,
       recording: this.recording,
@@ -897,7 +1001,16 @@ export class SimulatorController {
       }
       try {
         const context = session.frameContexts[session.frameBufferIndex]!
-        context.drawImage(session.sourceCanvas, 0, 0)
+        if (session.captureShell && session.shellImage) {
+          drawShellCapture(context, {
+            image: session.shellImage,
+            gameCanvas: session.sourceCanvas,
+            screen: this.screen,
+            luaState: this.luaState,
+          })
+        } else {
+          context.drawImage(session.sourceCanvas, 0, 0)
+        }
         session.frameBufferIndex = session.frameBufferIndex === 0 ? 1 : 0
       } catch {
         // The MediaRecorder error event provides the user-facing failure.
@@ -909,6 +1022,12 @@ export class SimulatorController {
       }
       try {
         const readyIndex = session.frameBufferIndex === 0 ? 1 : 0
+        session.captureContext.clearRect(
+          0,
+          0,
+          session.captureCanvas.width,
+          session.captureCanvas.height,
+        )
         session.captureContext.drawImage(
           session.frameBuffers[readyIndex]!,
           0,
@@ -1078,7 +1197,9 @@ export class SimulatorController {
         ? '屏幕已变化，'
         : session.stopReason === 'app-change'
           ? '已切换应用，'
-          : ''
+          : session.stopReason === 'capture-change'
+            ? '外壳显示已变化，'
+            : ''
     this.appendLog(
       'event',
       `${prefix}录屏已保存：${filename}（${duration}）`,

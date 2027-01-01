@@ -55,6 +55,7 @@ export interface SimulatorState {
   toast: SimulatorToast | null
   soundEnabled: boolean
   showRefresh: boolean
+  showShell: boolean
   wifiEnabled: boolean
   draggingFile: boolean
   recording: SimulatorRecording
