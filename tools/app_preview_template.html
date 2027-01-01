@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__PREVIEW_TITLE__</title>
+  <style>
+    :root {
+      --page: #d5d5d0;
+      --panel: #f4f4f1;
+      --ink: #1a1a18;
+      --muted: #62625d;
+      --line: rgba(26, 26, 24, .16);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--page);
+      color: var(--ink);
+      font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+    }
+
+    body {
+      padding: 34px 28px 54px;
+    }
+
+    .page-header,
+    .app-section {
+      max-width: 1450px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+
+    .page-header {
+      margin-bottom: 34px;
+    }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(30px, 4vw, 50px);
+      line-height: 1.05;
+      letter-spacing: -.035em;
+    }
+
+    .page-header p {
+      max-width: 900px;
+      margin: 12px 0 0;
+      color: #50504b;
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    .summary span {
+      padding: 7px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, .62);
+      color: #40403b;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .app-section {
+      margin-top: 30px;
+      padding-top: 26px;
+      border-top: 1px solid var(--line);
+    }
+
+    .app-section:first-of-type {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .app-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .app-head h2 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -.025em;
+    }
+
+    .app-meta {
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .scene-grid {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 24px;
+    }
+
+    .scene-card {
+      min-width: 0;
+    }
+
+    .screen-frame {
+      overflow: hidden;
+      border: 1px solid rgba(20, 20, 18, .24);
+      border-radius: 18px;
+      background: var(--panel);
+      box-shadow: 0 16px 44px rgba(0, 0, 0, .16);
+    }
+
+    canvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      background: #f2f2ef;
+    }
+
+    .scene-name {
+      margin: 10px 4px 0;
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    .scene-meta {
+      margin: 4px 4px 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .scene-error {
+      margin: 6px 4px 0;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: rgba(120, 35, 25, .12);
+      color: #6d241b;
+      font-size: 12px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+
+    @media (max-width: 760px) {
+      body { padding: 24px 14px 40px; }
+      .app-head { display: block; }
+      .app-meta { margin-top: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="page-header">
+    <p class="eyebrow">Lumi App Preview</p>
+    <h1 id="page-title"></h1>
+    <p>
+      页面由 <code>tools/render_app_preview.py</code> 调用
+      <code>tools/simulator_runtime.lua</code> 采集真实绘制指令，再通过 Canvas
+      重放生成。它是模拟器渲染预览，不是真机截图。
+    </p>
+    <div class="summary" id="summary"></div>
+  </header>
+  <main id="apps"></main>
+  <script id="preview-data" type="application/json">__PREVIEW_DATA__</script>
+  <script>
+    const DATA = JSON.parse(document.getElementById("preview-data").textContent);
+    const GRAY_STOPS = [
+      [0, 0], [13, 38], [87, 102], [153, 166],
+      [170, 185], [187, 216], [204, 232], [255, 255],
+    ];
+    const FONT_FAMILY =
+      '"Hiragino Sans GB","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif';
+    const imageCache = new Map();
+
+    function colorFor(value) {
+      const number = Number(value);
+      const raw = Number.isFinite(number)
+        ? Math.max(0, Math.min(255, Math.round(number)))
+        : 13;
+      let gray = raw;
+      for (let index = 1; index < GRAY_STOPS.length; index += 1) {
+        const [leftValue, leftGray] = GRAY_STOPS[index - 1];
+        const [rightValue, rightGray] = GRAY_STOPS[index];
+        if (raw <= rightValue) {
+          const ratio = rightValue === leftValue
+            ? 0
+            : (raw - leftValue) / (rightValue - leftValue);
+          gray = leftGray + (rightGray - leftGray) * ratio;
+          break;
+        }
+      }
+      return `rgb(${gray},${gray},${gray})`;
+    }
+
+    function normalizeRect(item, width, height) {
+      let x = Number(item.x) || 0;
+      let y = Number(item.y) || 0;
+      let w = Number(item.w) || 0;
+      let h = Number(item.h) || 0;
+      if (w < 0) {
+        x += w;
+        w = -w;
+      }
+      if (h < 0) {
+        y += h;
+        h = -h;
+      }
+      const left = Math.max(0, Math.floor(x));
+      const top = Math.max(0, Math.floor(y));
+      const right = Math.min(width, Math.ceil(x + w));
+      const bottom = Math.min(height, Math.ceil(y + h));
+      return {
+        x: left,
+        y: top,
+        w: Math.max(0, right - left),
+        h: Math.max(0, bottom - top),
+      };
+    }
+
+    function roundRectPath(ctx, x, y, w, h, radius) {
+      if (w <= 0 || h <= 0) return;
+      const r = Math.max(0, Math.min(Number(radius) || 0, w / 2, h / 2));
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function drawText(ctx, item) {
+      const x = Number(item.x) || 0;
+      const y = Number(item.y) || 0;
+      const size = Math.max(10, Math.min(260, Number(item.size) || 28));
+      const bold = item.bold === true;
+      const align = Number(item.align) || 0;
+      const maxWidth = item.max_width == null ? null : Number(item.max_width);
+      let text = String(item.text ?? "");
+      if (!text) return;
+      ctx.save();
+      ctx.font = `400 ${size}px ${FONT_FAMILY}`;
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = colorFor(item.color);
+      ctx.textAlign = align === 1 ? "center" : align === 2 ? "right" : "left";
+      if (Number.isFinite(maxWidth) && maxWidth > 0) {
+        let fitted = "";
+        let used = 0;
+        for (const character of Array.from(text)) {
+          const advance = ctx.measureText(character).width;
+          if (used + advance > maxWidth) break;
+          fitted += character;
+          used += advance;
+        }
+        text = fitted;
+        if (!text) {
+          ctx.restore();
+          return;
+        }
+      }
+      const drawY = y + size * 0.575;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = bold
+        ? Math.max(0.8, size * 0.045)
+        : Math.max(0.25, size * 0.01);
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.strokeText(text, x, drawY);
+      ctx.fillText(text, x, drawY);
+      ctx.restore();
+    }
+
+    function drawIcon(ctx, item) {
+      const name = String(item.name || "");
+      const x = Number(item.x) || 0;
+      const y = Number(item.y) || 0;
+      const size = Math.max(1, Number(item.size) || 24);
+      const stroke = Math.max(1, Number(item.stroke) || 2);
+      const color = colorFor(item.color);
+      const unit = size / 24;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(unit, unit);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = stroke / unit;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const line = (x1, y1, x2, y2) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      };
+      const polyline = (points) => {
+        ctx.beginPath();
+        points.forEach(([px, py], index) => {
+          if (index === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.stroke();
+      };
+      const circle = (cx, cy, radius, fill = false) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        if (fill) ctx.fill();
+        else ctx.stroke();
+      };
+
+      if (name === "back") {
+        polyline([[15, 4.5], [7.5, 12], [15, 19.5]]);
+      } else if (name === "chev" || name === "next") {
+        polyline([[9, 4.5], [16.5, 12], [9, 19.5]]);
+      } else if (name === "reset" || name === "refresh") {
+        ctx.beginPath();
+        ctx.arc(12, 12, 7.5, Math.PI * 0.2, Math.PI * 1.72);
+        ctx.stroke();
+        polyline([[15.5, 3.8], [16.3, 7.5], [12.5, 7.2]]);
+      } else if (name === "plus") {
+        line(12, 5, 12, 19);
+        line(5, 12, 19, 12);
+      } else if (name === "minus") {
+        line(5, 12, 19, 12);
+      } else if (name === "close" || name === "x") {
+        line(6, 6, 18, 18);
+        line(18, 6, 6, 18);
+      } else if (name === "check") {
+        polyline([[5, 12.5], [10, 17], [19, 7]]);
+      } else if (name === "play") {
+        ctx.beginPath();
+        ctx.moveTo(8, 5);
+        ctx.lineTo(19, 12);
+        ctx.lineTo(8, 19);
+        ctx.closePath();
+        ctx.fill();
+      } else if (name === "pause") {
+        ctx.fillRect(6.5, 5, 4, 14);
+        ctx.fillRect(13.5, 5, 4, 14);
+      } else if (name === "star") {
+        ctx.beginPath();
+        for (let index = 0; index < 10; index += 1) {
+          const radius = index % 2 === 0 ? 8.6 : 4;
+          const angle = -Math.PI / 2 + (index * Math.PI) / 5;
+          const px = 12 + Math.cos(angle) * radius;
+          const py = 12 + Math.sin(angle) * radius;
+          if (index === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (name === "clock" || name === "timer" || name === "alarm") {
+        if (name === "timer") {
+          line(9, 3.5, 15, 3.5);
+          line(12, 3.5, 12, 6);
+          line(18.5, 6.5, 20.3, 4.7);
+        }
+        if (name === "alarm") {
+          line(4.5, 8, 2.5, 5.5);
+          line(19.5, 8, 21.5, 5.5);
+          line(5, 20, 3, 21.5);
+          line(19, 20, 21, 21.5);
+        }
+        circle(12, name === "timer" ? 13.5 : 12.5, 7.5);
+        polyline([[12, 8], [12, 12.5], [15.5, 14.5]]);
+      } else if (name === "bell") {
+        ctx.beginPath();
+        ctx.moveTo(5, 17);
+        ctx.quadraticCurveTo(7, 15.5, 7, 11);
+        ctx.bezierCurveTo(7, 6.8, 9, 4.5, 12, 4.5);
+        ctx.bezierCurveTo(15, 4.5, 17, 6.8, 17, 11);
+        ctx.quadraticCurveTo(17, 15.5, 19, 17);
+        ctx.closePath();
+        ctx.stroke();
+        line(4, 17, 20, 17);
+        ctx.beginPath();
+        ctx.arc(12, 19.2, 1.8, 0, Math.PI);
+        ctx.stroke();
+      } else if (name === "wifi") {
+        for (const radius of [4, 8.5, 13]) {
+          ctx.beginPath();
+          ctx.arc(12, 18, radius, Math.PI * 1.22, Math.PI * 1.78);
+          ctx.stroke();
+        }
+        circle(12, 18, 1.5, true);
+      } else if (name === "image") {
+        roundRectPath(ctx, 4, 5, 16, 14, 2.5);
+        ctx.stroke();
+        circle(9, 10, 1.7, true);
+        polyline([[5.5, 17], [10, 12.5], [13, 15.5], [15.5, 13], [19, 17]]);
+      } else if (name === "pen") {
+        polyline([[5, 19], [6, 14.5], [16, 4.5], [19.5, 8], [9.5, 18]]);
+        line(14, 6.5, 17.5, 10);
+      } else if (name === "calculator") {
+        roundRectPath(ctx, 5, 3, 14, 18, 2.5);
+        ctx.stroke();
+        line(7.5, 7, 16.5, 7);
+        for (const py of [11.5, 16]) {
+          circle(8, py, 1.2, true);
+          circle(12, py, 1.2, true);
+          circle(16, py, 1.2, true);
+        }
+      } else if (name === "apps") {
+        for (const [px, py] of [[5, 5], [13.5, 5], [5, 13.5], [13.5, 13.5]]) {
+          roundRectPath(ctx, px, py, 5.5, 5.5, 1.4);
+          ctx.stroke();
+        }
+      } else if (name === "gomoku") {
+        line(4, 8, 20, 8);
+        line(4, 12.5, 20, 12.5);
+        line(4, 17, 20, 17);
+        line(8, 4, 8, 20);
+        line(12.5, 4, 12.5, 20);
+        line(17, 4, 17, 20);
+        circle(12.5, 12.5, 2.8, true);
+      } else if (name === "pomodoro" || name === "tomato") {
+        circle(12, 13.5, 7, false);
+        polyline([[9, 7], [12, 9], [15, 7]]);
+        line(12, 4.5, 12, 8);
+      } else if (name === "flipclock") {
+        roundRectPath(ctx, 4, 4, 16, 16, 2.5);
+        ctx.stroke();
+        line(4, 12, 20, 12);
+        line(8, 10.5, 8, 13.5);
+        line(16, 10.5, 16, 13.5);
+      } else if (name === "pixelpad") {
+        for (let row = 0; row < 3; row += 1) {
+          for (let column = 0; column < 3; column += 1) {
+            if ((row + column) % 2 === 0) {
+              ctx.fillRect(5.2 + column * 5, 5.2 + row * 5, 3.6, 3.6);
+            }
+          }
+        }
+      } else if (name === "trash") {
+        line(5, 7, 19, 7);
+        polyline([[9, 7], [9.5, 4.5], [14.5, 4.5], [15, 7]]);
+        polyline([[7, 7], [8, 20], [16, 20], [17, 7]]);
+        line(10, 10.5, 10.5, 16.5);
+        line(14, 10.5, 13.5, 16.5);
+      } else if (name === "lock") {
+        roundRectPath(ctx, 5.5, 10.5, 13, 9.5, 2.3);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(12, 10.5, 4.2, Math.PI, 0);
+        ctx.stroke();
+        circle(12, 15, 1.2, true);
+      } else {
+        roundRectPath(ctx, 5, 5, 14, 14, 3);
+        ctx.stroke();
+        circle(12, 12, 1.8, true);
+      }
+      ctx.restore();
+    }
+
+    function loadImage(source) {
+      if (imageCache.has(source)) return imageCache.get(source);
+      const promise = new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("image load failed"));
+        image.src = source;
+      });
+      imageCache.set(source, promise);
+      return promise;
+    }
+
+    async function drawImageOp(ctx, item, width, height) {
+      const source = String(item.data || "");
+      const rect = normalizeRect(item, width, height);
+      if (!source || rect.w <= 0 || rect.h <= 0) return;
+      let image;
+      try {
+        image = await loadImage(source);
+      } catch {
+        return;
+      }
+      const sourceWidth = image.naturalWidth;
+      const sourceHeight = image.naturalHeight;
+      if (!sourceWidth || !sourceHeight) return;
+      const mode = String(item.fit || "fit");
+      const cover = mode === "fill" || mode === "cover";
+      const scale = cover
+        ? Math.max(rect.w / sourceWidth, rect.h / sourceHeight)
+        : Math.min(rect.w / sourceWidth, rect.h / sourceHeight);
+      const targetWidth = sourceWidth * scale;
+      const targetHeight = sourceHeight * scale;
+      const targetX = rect.x + (rect.w - targetWidth) / 2;
+      const targetY = rect.y + (rect.h - targetHeight) / 2;
+      ctx.save();
+      if (cover) {
+        ctx.beginPath();
+        ctx.rect(rect.x, rect.y, rect.w, rect.h);
+        ctx.clip();
+      }
+      ctx.filter = "grayscale(1) contrast(1.05)";
+      ctx.drawImage(image, targetX, targetY, targetWidth, targetHeight);
+      ctx.restore();
+    }
+
+    function invertRegion(ctx, item, width, height) {
+      const rect = normalizeRect(item, width, height);
+      if (rect.w <= 0 || rect.h <= 0) return;
+      const image = ctx.getImageData(rect.x, rect.y, rect.w, rect.h);
+      for (let index = 0; index < image.data.length; index += 4) {
+        const luminance =
+          image.data[index] * 0.299 +
+          image.data[index + 1] * 0.587 +
+          image.data[index + 2] * 0.114;
+        const value = luminance < 128 ? 255 : 13;
+        image.data[index] = value;
+        image.data[index + 1] = value;
+        image.data[index + 2] = value;
+        image.data[index + 3] = 255;
+      }
+      ctx.putImageData(image, rect.x, rect.y);
+    }
+
+    async function drawOp(ctx, item, width, height) {
+      const op = item.op;
+      if (op === "clear") {
+        ctx.save();
+        ctx.fillStyle = colorFor(item.color ?? 255);
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      } else if (op === "fill") {
+        const rect = normalizeRect(item, width, height);
+        ctx.fillStyle = colorFor(item.color);
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+      } else if (op === "rrect") {
+        const rect = normalizeRect(item, width, height);
+        ctx.fillStyle = colorFor(item.color);
+        roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, item.r);
+        ctx.fill();
+      } else if (op === "ring") {
+        const rect = normalizeRect(item, width, height);
+        const stroke = Math.max(0, Number(item.stroke) || 0);
+        if (stroke > 0 && rect.w > 0 && rect.h > 0) {
+          const inset = Math.min(stroke / 2, rect.w / 2, rect.h / 2);
+          ctx.save();
+          ctx.strokeStyle = colorFor(item.color);
+          ctx.lineWidth = stroke;
+          roundRectPath(
+            ctx,
+            rect.x + inset,
+            rect.y + inset,
+            Math.max(0, rect.w - stroke),
+            Math.max(0, rect.h - stroke),
+            Math.max(0, (Number(item.r) || 0) - inset),
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (op === "circle") {
+        const radius = Math.max(0, Number(item.r) || 0);
+        if (radius > 0) {
+          ctx.beginPath();
+          ctx.arc(Number(item.cx) || 0, Number(item.cy) || 0, radius, 0, Math.PI * 2);
+          ctx.fillStyle = colorFor(item.color);
+          ctx.fill();
+        }
+      } else if (op === "line") {
+        ctx.save();
+        ctx.strokeStyle = colorFor(item.color);
+        ctx.lineWidth = Math.max(0.5, Number(item.stroke) || 1);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(Number(item.x1) || 0, Number(item.y1) || 0);
+        ctx.lineTo(Number(item.x2) || 0, Number(item.y2) || 0);
+        ctx.stroke();
+        ctx.restore();
+      } else if (op === "text") {
+        drawText(ctx, item);
+      } else if (op === "icon") {
+        drawIcon(ctx, item);
+      } else if (op === "image") {
+        await drawImageOp(ctx, item, width, height);
+      } else if (op === "du") {
+        invertRegion(ctx, item, width, height);
+      }
+    }
+
+    function strokeSoftKey(ctx, x, y, width, height, radius, side) {
+      ctx.beginPath();
+      if (side === "right") {
+        ctx.moveTo(x + width, y);
+        ctx.lineTo(x + radius, y);
+        ctx.quadraticCurveTo(x, y, x, y + radius);
+        ctx.lineTo(x, y + height - radius);
+        ctx.quadraticCurveTo(x, y + height, x + radius, y + height);
+        ctx.lineTo(x + width, y + height);
+      } else if (side === "left") {
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + width - radius, y);
+        ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+        ctx.lineTo(x + width, y + height - radius);
+        ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+        ctx.lineTo(x, y + height);
+      } else {
+        roundRectPath(ctx, x, y, width, height, radius);
+      }
+      ctx.stroke();
+    }
+
+    function drawSystemBar(ctx, scene, panelWidth, panelHeight) {
+      const screen = scene.screen || {};
+      const state = scene.state || {};
+      if (state.keys_visible === false || !screen.bar || screen.bar === "none") return;
+      const barSize = Math.max(0, Number(screen.bar_size) || 34);
+      if (barSize <= 0) return;
+      const rawKeys = Array.isArray(state.keys) ? state.keys : [];
+      const labels = [
+        rawKeys[0] == null || rawKeys[0] === "" ? "左键" : String(rawKeys[0]),
+        "首页",
+        rawKeys[1] == null || rawKeys[1] === "" ? "右键" : String(rawKeys[1]),
+      ];
+      const empty = [rawKeys[0] == null || rawKeys[0] === "", false, rawKeys[1] == null || rawKeys[1] === ""];
+      const stroke = "rgba(28,28,25,.82)";
+      const ink = "#2a2a26";
+      const mutedInk = "rgba(42,42,38,.38)";
+      const horizontalTotal = 120 * 3 + 95 * 2;
+      const verticalTotal = 120 * 3 + 95 * 2;
+      ctx.save();
+      ctx.strokeStyle = stroke;
+      ctx.fillStyle = ink;
+      ctx.lineWidth = 1.5;
+      ctx.font = `500 17px ${FONT_FAMILY}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      if (screen.bar === "bottom") {
+        const top = panelHeight - barSize;
+        const startX = (panelWidth - horizontalTotal) / 2;
+        ctx.beginPath();
+        ctx.rect(0, top, panelWidth, barSize);
+        ctx.clip();
+        labels.forEach((label, index) => {
+          const x = startX + index * (120 + 95);
+          strokeSoftKey(ctx, x, top, 120, 56, 16, "bottom");
+          ctx.fillStyle = empty[index] ? mutedInk : ink;
+          ctx.fillText(label, x + 60, top + 16 + 17 * 0.575);
+        });
+      } else {
+        const right = screen.bar === "right";
+        const barX = right ? panelWidth - barSize : 0;
+        const startY = (panelHeight - verticalTotal) / 2;
+        labels.forEach((label, index) => {
+          const y = startY + index * (120 + 95);
+          strokeSoftKey(ctx, barX, y, barSize, 120, 16, right ? "right" : "left");
+          const chars = Array.from(label);
+          const step = 19;
+          const total = chars.length * step - (chars.length > 1 ? 2 : 0);
+          const textTop = y + (120 - total) / 2;
+          const textX = right ? barX + 8 + (barSize - 8) / 2 : (barSize - 8) / 2;
+          ctx.fillStyle = empty[index] ? mutedInk : ink;
+          chars.forEach((character, charIndex) => {
+            ctx.fillText(character, textX, textTop + charIndex * step + 8.5);
+          });
+        });
+      }
+      ctx.restore();
+    }
+
+    async function renderScene(canvas, scene) {
+      const screen = scene.screen || {};
+      const viewportWidth = Math.max(1, Number(screen.width) || Number(scene.width) || 684);
+      const viewportHeight = Math.max(1, Number(screen.height) || Number(scene.height) || 1216);
+      const panelWidth = Math.max(viewportWidth, Number(screen.panel_width) || viewportWidth);
+      const panelHeight = Math.max(viewportHeight, Number(screen.panel_height) || viewportHeight);
+      canvas.width = panelWidth;
+      canvas.height = panelHeight;
+      const offscreen = document.createElement("canvas");
+      offscreen.width = viewportWidth;
+      offscreen.height = viewportHeight;
+      const appCtx = offscreen.getContext("2d");
+      appCtx.fillStyle = colorFor(255);
+      appCtx.fillRect(0, 0, viewportWidth, viewportHeight);
+      for (const op of scene.ops || []) {
+        await drawOp(appCtx, op, viewportWidth, viewportHeight);
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = colorFor(255);
+      ctx.fillRect(0, 0, panelWidth, panelHeight);
+      const offsetX = screen.bar === "left" ? Math.max(0, Number(screen.bar_size) || 0) : 0;
+      ctx.drawImage(offscreen, offsetX, 0);
+      drawSystemBar(ctx, scene, panelWidth, panelHeight);
+      const scale = panelWidth > panelHeight ? 0.52 : 0.5;
+      canvas.style.width = `${Math.round(panelWidth * scale)}px`;
+      canvas.style.aspectRatio = `${panelWidth} / ${panelHeight}`;
+    }
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+
+    async function main() {
+      const title = DATA.title || "Lumi App Preview";
+      document.getElementById("page-title").textContent = title;
+      document.title = title;
+      const totals = DATA.apps.reduce(
+        (value, app) => ({
+          apps: value.apps + 1,
+          scenes: value.scenes + app.scenes.length,
+        }),
+        { apps: 0, scenes: 0 },
+      );
+      const summary = document.getElementById("summary");
+      summary.append(
+        el("span", "", `${totals.apps} 个应用`),
+        el("span", "", `${totals.scenes} 个画面`),
+        el("span", "", "Lua 模拟器绘制指令重放"),
+      );
+      const root = document.getElementById("apps");
+      for (const app of DATA.apps) {
+        const section = el("section", "app-section");
+        section.dataset.app = app.folder;
+        const head = el("div", "app-head");
+        head.append(
+          el("h2", "", app.name),
+          el("div", "app-meta", `${app.folder} · ${app.app_id} · v${app.version}`),
+        );
+        section.append(head);
+        const grid = el("div", "scene-grid");
+        section.append(grid);
+        root.append(section);
+        for (const scene of app.scenes) {
+          const card = el("article", "scene-card");
+          const frame = el("div", "screen-frame");
+          const canvas = el("canvas");
+          frame.append(canvas);
+          card.append(frame);
+          card.append(el("div", "scene-name", scene.name));
+          const screen = scene.screen || {};
+          const panelWidth = screen.panel_width || scene.width;
+          const panelHeight = screen.panel_height || scene.height;
+          const bits = [`${panelWidth}×${panelHeight}`, scene.language];
+          if (scene.commands && scene.commands.length) {
+            bits.push(`${scene.commands.length} 个操作`);
+          }
+          card.append(el("div", "scene-meta", bits.join(" · ")));
+          if (scene.errors && scene.errors.length) {
+            const error = el("div", "scene-error");
+            error.textContent = scene.errors
+              .map((entry) => `${entry.source || "error"}: ${entry.text || ""}`)
+              .join("\n");
+            card.append(error);
+          }
+          grid.append(card);
+          await renderScene(canvas, scene);
+        }
+      }
+    }
+
+    main().catch((error) => {
+      console.error(error);
+      const node = el("pre", "scene-error", `预览渲染失败：\n${error.stack || error}`);
+      document.getElementById("apps").append(node);
+    });
+  </script>
+</body>
+</html>

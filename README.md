@@ -91,6 +91,9 @@ lumi_apps/
   .luarc.json             # Lua 5.4 与 SDK types 的编辑器配置
   tools/
     simulator_runtime.lua # 模拟平台接口的 Lua 运行时
+    render_app_preview.py # 通用 App 预览生成器：采集绘制指令并输出 HTML
+    app_preview_template.html # 通用预览页面的 Canvas 渲染模板
+    preview_scenarios/     # 可选的 App 交互场景与预置数据
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
     check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
@@ -119,6 +122,8 @@ lumi_apps/
 | [`tools/check_parking_runtime.lua`](tools/check_parking_runtime.lua) | 停车码的四视口整数布局、常亮、锁屏捕获、软键映射和写入失败重试回归 |
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与自动休眠调度回归 |
+| [`tools/render_app_preview.py`](tools/render_app_preview.py) | 调用 `simulator_runtime.lua` 采集任意 App 的绘制指令，生成可独立打开的 HTML Canvas 预览页 |
+| [`tools/preview_scenarios/`](tools/preview_scenarios/README.md) | 可选的场景 JSON：按 App 保存交互命令、预置文件和网络响应桩 |
 | [`tools/require-probe/`](tools/require-probe/README.md) | 用于目标固件验证 `sys.caps().require`、模块加载、缓存和缺失模块拒绝行为 |
 | [`tools/pack_dap.py`](tools/pack_dap.py) | 按官方 SDK v1 的 `manifest.json + src/` 布局生成运行时 `.dap` |
 | [`tools/pack_apps.sh`](tools/pack_apps.sh) | 批量或选择应用调用官方打包器，默认输出到 `dist/`，支持 `-o DIR` |
@@ -463,6 +468,37 @@ python3 tools/pack_dap.py apps/myapp -o dist
 - 文件存储、Wi-Fi 联网与异步网络请求、常用模块、`quotes` 新增接口、应用骨架与排错清单
 - 打包、侧载、签名和发布前检查
 - 网络、书库、阅读进度、锁屏、闹钟、输入框与 ZIP 等 SDK 模块
+
+### 通用界面预览
+
+`tools/render_app_preview.py` 复用 `tools/simulator_runtime.lua` 运行任意 App，记录 `gfx`
+的 `clear/fill/rrect/ring/circle/line/text/icon/image` 等绘制指令，再由
+`tools/app_preview_template.html` 在浏览器 Canvas 中重放。输出是单个自包含 HTML，
+不依赖本地服务；画布使用真机面板尺寸，并按运行时状态补画系统软键栏。
+
+```bash
+# 默认遍历 apps/ 下全部 App，各生成竖版与横版启动画面
+python3 tools/render_app_preview.py
+
+# 只生成指定 App，并同时导出原始绘制指令 JSON
+python3 tools/render_app_preview.py 2048 weather \
+  -o dist/app-preview.html --json dist/app-preview.json
+
+# 使用自定义场景文件
+python3 tools/render_app_preview.py 2048 \
+  --scenario tools/preview_scenarios/2048.json
+
+# 查看可选的 App 目录名、appId 与本地化名称
+python3 tools/render_app_preview.py --list
+```
+
+- 默认输出为 `dist/app-preview.html`；`--lang zh|en` 控制界面语言。
+- 每个场景使用独立临时数据目录，并在启动后执行场景里的模拟器命令（`touch`、`key`、
+  `timer`、`net_result` 等），可抓取交互后的页面而不只限启动画面。
+- 若存在 `tools/preview_scenarios/<应用目录名>.json` 会自动加载；`--scenario` 可显式
+  指定。文件结构、预置文件与离线网络桩见
+  [`tools/preview_scenarios/README.md`](tools/preview_scenarios/README.md)。
+- 该工具需要 `texlua`；生成结果是模拟器渲染预览，不替代真机照片。
 
 ### 界面布局规范
 

@@ -1,0 +1,33 @@
+{
+  "app": "2048",
+  "scenes": [
+    {
+      "name": "竖版 · 启动画面",
+      "orientation": "portrait"
+    },
+    {
+      "name": "横版 · 启动画面",
+      "orientation": "landscape"
+    },
+    {
+      "name": "竖版 · 游戏页",
+      "orientation": "portrait",
+      "commands": [
+        {
+          "cmd": "key",
+          "key": 2
+        }
+      ]
+    },
+    {
+      "name": "横版 · 游戏页",
+      "orientation": "landscape",
+      "commands": [
+        {
+          "cmd": "key",
+          "key": 0
+        }
+      ]
+    }
+  ]
+}
