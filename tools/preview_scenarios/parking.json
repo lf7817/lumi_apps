@@ -1,0 +1,43 @@
+{
+  "app": "parking",
+  "files": {
+    "config.json": {
+      "version": 2,
+      "phone": "13800138000",
+      "plate": "苏A12345",
+      "label": "车主"
+    }
+  },
+  "scenes": [
+    {
+      "name": "竖版 · 停车牌",
+      "orientation": "portrait"
+    },
+    {
+      "name": "竖版 · 收起控制",
+      "orientation": "portrait",
+      "commands": [
+        {
+          "cmd": "timer",
+          "timer_id": 0,
+          "now_ms": 6000
+        }
+      ]
+    },
+    {
+      "name": "横版 · 停车牌",
+      "orientation": "landscape"
+    },
+    {
+      "name": "横版 · 收起控制",
+      "orientation": "landscape",
+      "commands": [
+        {
+          "cmd": "timer",
+          "timer_id": 0,
+          "now_ms": 6000
+        }
+      ]
+    }
+  ]
+}

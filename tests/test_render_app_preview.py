@@ -199,6 +199,51 @@ end
         self.assertEqual(texts, ['{"value":7}'])
         self.assertFalse(frame["errors"])
 
+    @unittest.skipUnless(shutil.which("texlua"), "texlua is not installed")
+    def test_bundled_weather_and_parking_scenarios_render(self) -> None:
+        texlua = shutil.which("texlua")
+        assert texlua
+        weather = preview.load_app(ROOT / "apps" / "weather", "zh")
+        weather_scenes, weather_lang = preview.load_scenario(
+            preview.SCENARIO_DIR / "weather.json",
+            weather,
+            "zh",
+        )
+        weather_frame = preview.run_scene(
+            weather,
+            weather_scenes[0],
+            weather_lang,
+            texlua,
+        )
+        weather_texts = [
+            str(item.get("text"))
+            for item in weather_frame["ops"]
+            if item.get("op") == "text"
+        ]
+        self.assertTrue(any("南京" in text for text in weather_texts))
+        self.assertIn("最高 10° · 最低 1°", weather_texts)
+        self.assertFalse(weather_frame["errors"])
+
+        parking = preview.load_app(ROOT / "apps" / "parking", "zh")
+        parking_scenes, parking_lang = preview.load_scenario(
+            preview.SCENARIO_DIR / "parking.json",
+            parking,
+            "zh",
+        )
+        parking_frame = preview.run_scene(
+            parking,
+            parking_scenes[0],
+            parking_lang,
+            texlua,
+        )
+        parking_texts = [
+            str(item.get("text"))
+            for item in parking_frame["ops"]
+            if item.get("op") == "text"
+        ]
+        self.assertIn("苏A·12345", parking_texts)
+        self.assertFalse(parking_frame["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()

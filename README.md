@@ -477,7 +477,7 @@ python3 tools/pack_dap.py apps/myapp -o dist
 不依赖本地服务；画布使用真机面板尺寸，并按运行时状态补画系统软键栏。
 
 ```bash
-# 默认遍历 apps/ 下全部 App，各生成竖版与横版启动画面
+# 默认遍历 apps/ 下全部 App；有场景文件时按场景生成，否则生成横竖版启动画面
 python3 tools/render_app_preview.py
 
 # 只生成指定 App，并同时导出原始绘制指令 JSON
