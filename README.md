@@ -15,7 +15,7 @@
 | [`2048`](apps/2048/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.2048.dap) | 支持 3×3 / 4×4 / 5×5 的数字合成游戏 |
 | [`boxoban`](apps/boxoban/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.boxoban.dap) | 推箱子：Boxoban 数据 12 卷 360 关；“货运档案”界面、纯手势移动、星级评价、残局续玩与卷册进度 |
 | [`magic-tower-classic`](apps/magic-tower-classic/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.magic-tower-classic.dap) | 经典魔塔 V1.12 复刻：24 层剧情、逐步战斗、1 小时隐藏线、三灵杖与血影/魔龙地下层 |
-| [`parking`](apps/parking/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.parking.dap) | 停车码：二维码指向配套拨号网页，常亮值守、一键设为锁屏壁纸 |
+| [`parking`](apps/parking/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.parking.dap) | 停车码：二维码指向配套拨号网页，常亮值守、自动休眠浅睡与一键设为锁屏壁纸 |
 | [`weather`](apps/weather/) | 可用 | [DAP](https://lf7817.github.io/lumi_apps/downloads/lf7817.weather.dap) | Open-Meteo 经纬度天气（默认北京）：当前实况、24 小时逐时、7 日预报与页面自动休眠 |
 
 每个 `apps/<目录名>/` 目录都是官方 SDK 源布局；新增应用时沿用 `manifest.json + src/` 结构即可。安装前直接用官方 `tools/pack_dap.py` 生成 `.dap`，再放到 `/sdcard/apps/`。
@@ -98,7 +98,7 @@ lumi_apps/
     check_classic_magic_tower.py         # 经典魔塔地图哈希、剧情、清单与运行检查
     check_classic_magic_tower_runtime.lua # 经典魔塔 mock 四视口与关键流程回归
     check_parking.py                     # 停车码清单、二维码解码、存档、网页与 DAP 检查
-    check_parking_runtime.lua            # 停车码四视口、锁屏捕获与写入失败回归
+    check_parking_runtime.lua            # 停车码四视口、自动休眠、锁屏捕获与写入失败回归
     check_weather_runtime.lua            # 天气 App 四视口、联网、存档与休眠回归
     require-probe/                       # 1.0.8 沙盒 require 能力探针
     build_classic_magic_tower.py         # 生成压缩后的经典魔塔 src/main.lua
@@ -120,7 +120,7 @@ lumi_apps/
 | [`tools/check_classic_magic_tower.py`](tools/check_classic_magic_tower.py) | 校验经典魔塔 V1.12 的 27 张原始地图哈希、剧情、数值、manifest，并运行四视口 mock 回归 |
 | [`tools/build_classic_magic_tower.py`](tools/build_classic_magic_tower.py) | 从 `tools/magic-tower-classic/main.source.lua` 生成约 142 KB 的 `apps/magic-tower-classic/src/main.lua` |
 | [`tools/check_parking.py`](tools/check_parking.py) | 校验停车码 manifest、i18n、图标、二维码独立解码、保存回环、静态页面和 DAP 内容 |
-| [`tools/check_parking_runtime.lua`](tools/check_parking_runtime.lua) | 停车码的四视口整数布局、常亮、锁屏捕获、软键映射和写入失败重试回归 |
+| [`tools/check_parking_runtime.lua`](tools/check_parking_runtime.lua) | 停车码的四视口整数布局、常亮 / 自动休眠、锁屏捕获、软键映射和写入失败重试回归 |
 | [`tools/check_weather.py`](tools/check_weather.py) | 校验天气 App 的 manifest、i18n、PNG 图标、Lua 语法、运行时回归与 DAP 内容 |
 | [`tools/check_weather_runtime.lua`](tools/check_weather_runtime.lua) | 天气 App 的四视口、Open-Meteo 响应、写入失败重试、存档回环与自动休眠调度回归 |
 | [`tools/render_app_preview.py`](tools/render_app_preview.py) | 调用 `simulator_runtime.lua` 采集任意 App 的绘制指令，生成可独立打开的 HTML Canvas 预览页 |
@@ -412,9 +412,11 @@ https://lf7817.github.io/lumi_apps/parking/?d=BhOAAAAAH___CeW8oOWFiOeUnwgGQTEyMz
 - 设置拆成三个字段：电话必填，车牌号和称呼都选填。电话通过系统输入框填写 7–15 位号码；车牌先点选 31 个省级简称（京、沪、粤等），再输入 5–7 位以字母开头的字母数字；中文称呼不依赖真机 ASCII 键盘，改为应用内点选 42 个常见姓氏与“先生 / 女士”，也支持“不显示”、拼音姓氏（如 `zhang` → 张先生）或自定义英文 / 数字称呼
 - 二维码直接调用 1.0.8 的 `gfx.qr` 绘制；海报与壁纸复用同一 450px 绘制区域，模拟器端同样由官方接口仿真并可反解校验
 - 停车牌采用黑白停车告示牌视觉：竖屏为黑底标题栏、超大二维码与底部三栏票据（车牌 / 称呼 / 电话），横屏为左侧黑底“扫码 / 联系 / 挪车”海报栏、右侧二维码与车牌、称呼、电话信息；手机号在车外展示时脱敏，扫码后的网页显示完整号码
-- 待机状态只保留海报本身，不显示“修改信息 / 设为壁纸”，也隐藏系统软键栏；轻触屏幕或按物理右键才显示悬浮控制层（退出 / 修改信息 / 设为壁纸 / 清除残影），15 秒无操作自动收起。首次进入或从设置返回时短暂显示 5 秒，之后恢复纯净待机
-- 值守时调用 `sys.keep_awake(true)` 与 `sys.doze(false)`，对齐内置翻页桌钟的常亮、不自动锁屏行为；退出与唤醒路径恢复系统状态
-- “设为壁纸”采用两阶段捕获：先关闭控制层并全刷纯海报，等待 1.2 秒确保底部工具条从屏幕上彻底消失；捕获前不弹 Toast，避免“正在准备壁纸”等系统叠层进入锁屏。随后绘制无控制项完整海报并调用 `lock.capture({ activate = true, clear_overlay = true })`，成功后才提示结果；软键可见时按方向补回 34px 系统栏再绘制，避免壁纸带进工具条、提示或白边
+- 待机状态只保留海报本身，不显示“设置 / 设为壁纸”，也隐藏系统软键栏；轻触屏幕或按物理右键才显示悬浮控制层（退出 / 设置 / 设为壁纸 / 清除残影），15 秒无操作自动收起。首次进入或从设置返回时短暂显示 5 秒，之后恢复纯净待机
+- 未开启自动休眠时调用 `sys.keep_awake(true)` 与 `sys.doze(false)`，对齐内置翻页桌钟的常亮、不自动锁屏行为，并继续声明 `POWER.KEEP_AWAKE` 能力
+- 已有可用停车码时，“设置停车牌”页显示自动休眠卡片：写明空闲约 15 秒后进入浅睡、触摸或物理键暂停、按电源键唤醒并退出休眠、插着电源时不会进入休眠；点“自动休眠”直接调用 `sys.doze(true)` 并释放 `keep_awake`，返回纯净停车牌，按钮变为“已开启休眠”并提示“再次点击下方按钮可关闭”；在固件真正进入浅睡前可再次进入设置取消，取消后恢复常亮并停止休眠定时器
+- 自动休眠在停车牌待机时启用 1 小时周期的 `sys.set_timer` 保持宿主可浅睡，不联网也不刷新画面；轻触屏幕或物理键显示控制层并暂停休眠，控制层收起后重新进入待机休眠；编辑 / 选择页与壁纸捕获期间保持唤醒，返回停车牌或捕获完成后按当前状态恢复。电源键通过 `on_wake` 退出自动休眠、关闭 doze、恢复常亮与原停车牌控制层；自动休眠状态不写入存档，重新进入应用后默认回到常亮模式
+- “设为壁纸”采用两阶段捕获：先关闭控制层并全刷纯海报，等待 1.2 秒确保底部工具条从屏幕上彻底消失；捕获前不弹 Toast，避免“正在准备壁纸”等系统叠层进入锁屏。随后绘制无控制项完整海报并调用 `lock.capture({ activate = true, clear_overlay = true })`，成功后才提示结果；软键可见时按方向补回 34px 系统栏再绘制，避免壁纸带进工具条、提示或白边；捕获期间暂停自动休眠，完成后恢复
 - 四个页面均直接使用 `gfx.size()` 和真实像素，适配 `684×1182 / 1182×684`（软键可见）与 `684×1216 / 1216×684`（软键隐藏）；所有 `gfx` 参数统一取整
 - `config.json` 使用版本 2，保存 `phone`、可选的 `plate` 和 `label`；版本 1 旧存档可直接读取并迁移为“无车牌”。字段修改作为显式检查点立即写入一次，写入失败保留脏状态并在退出时重试，干净退出不重复写盘；损坏 JSON、未知版本和非法号码回退到首次设置页，非法车牌只丢弃车牌字段
 - 物理按键语义：待机时左键退出、右键显示控制层；控制层打开时左键收起、右键设为壁纸；设置页左键返回、右键保存生成；退出时恢复进入应用前的系统软键可见状态
@@ -434,7 +436,8 @@ python3 tools/pack_dap.py apps/parking -o dist
 ### 操作方式
 
 - 首次打开先填写电话；“车牌号”进入省份选择页，点省份后输入 `A12345` 或 `AD12345`，也可清除车牌；“称呼”进入中文选择页，先选先生 / 女士，再点姓氏生成“张先生”，或输入拼音姓氏 / 英文 / 数字；点“生成停车牌”或按物理右键进入停车牌
-- 停车牌待机时没有常驻按钮：轻触屏幕或按物理右键显示控制层，再选择退出、修改信息、设为壁纸或清除残影；15 秒不操作自动隐藏。设置为壁纸成功后提示“已设为锁屏壁纸”
+- 停车牌待机时没有常驻按钮：轻触屏幕或按物理右键显示控制层，再选择退出、设置、设为壁纸或清除残影；15 秒不操作自动隐藏。设置为壁纸成功后提示“已设为锁屏壁纸”
+- 在“设置 → 设置停车牌”页的自动休眠卡片中点“自动休眠”，会返回停车牌并保持全屏；固件空闲约 15 秒后浅睡，浅睡时停车牌仍保留在屏幕上，轻触 / 物理键在进入浅睡前暂停休眠，按电源键唤醒并退出休眠。尚未真正浅睡前可再次进入设置点“已开启休眠”取消。自动休眠不影响控制层的“设为壁纸”，捕获时会临时暂停、完成后恢复
 - 首次生成或重新打开已保存的停车牌时，控制层会先展示 5 秒，让操作入口容易被发现；之后保持纯净待机
 - 页面地址默认写死为 `https://lf7817.github.io/lumi_apps/parking/`；如果 fork 后部署到自己的站点，需要同步修改 `apps/parking/src/main.lua` 中的 `PAGE_BASE`
 
@@ -578,7 +581,7 @@ bun run preview
 - Lua 不能扫描或配置 Wi-Fi 网络，需先在系统 Wi-Fi 页面完成配网；`net.request` 在未连接时会立即返回 `nil, "no_wifi"`，不会入队或自动重试。
 - 本地与浏览器模拟器已对齐 684×1216 / 1216×684 屏幕与逻辑坐标系、34px 系统栏对应用视口的扣减、灰阶色值和字宽/字高规则；浏览器模拟器联网经 `fetch` 实现，受 CORS、混合内容和浏览器网络策略限制，中文字体、图标细节、刷新耗时、残影及真机 Wi‑Fi 行为仍有差异，发布前仍需实机验证。
 - 天气简报的自动休眠已在 mock 与真实模拟器运行时中验证 `doze(true)` / 唤醒时 `doze(false)`、设置页入口、当前页保持与每小时请求逻辑；从 `doze` 浅睡中由定时器唤醒联网、不同 Wi‑Fi 功耗档位和长时休眠续航仍需目标真机确认。
-- 停车码二维码已做独立 Version 6 / M 级矩阵解析与 Reed–Solomon 校验；网页拨号依赖手机浏览器对 `tel:` 的限制，微信内置浏览器可能要求转到系统浏览器或先复制号码。`lock.capture` 的壁纸效果与值守续航仍需目标真机复核。
+- 停车码二维码已做独立 Version 6 / M 级矩阵解析与 Reed–Solomon 校验；网页拨号依赖手机浏览器对 `tel:` 的限制，微信内置浏览器可能要求转到系统浏览器或先复制号码。`lock.capture` 的壁纸效果、自动休眠进入 / 退出与每小时定时唤醒续航仍需目标真机复核。
 - 真机 `ui.input` 只提供 QWERTY / ASCII 系统键盘，没有开放拼音候选或中文输入法选项；浏览器模拟器使用 HTML 输入框，能输入中文不代表真机支持。停车码的中文称呼因此使用应用内点选，电话与英文 / 数字自定义仍走系统输入框。
 - 系统手势在实机上的触发与方向受固件和方向影响；2048、推箱子与魔塔·经典都采用系统手势加触摸回退双路径，并保留关键屏幕按钮，发布前需要在真机复核滑动体验。
 - 升级固件后，接口地址或行为可能变化，请重新验证。

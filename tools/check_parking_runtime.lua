@@ -104,6 +104,7 @@ local function make_app(options)
 
     local state = {
         keep_awake = false,
+        doze = false,
         doze_calls = {},
         keys = {nil, nil},
         keys_visible = keys_visible,
@@ -209,6 +210,7 @@ local function make_app(options)
         end,
         doze = function(enabled)
             state.doze_calls[#state.doze_calls + 1] = enabled
+            state.doze = enabled == true
             return true
         end,
         keys = function(left, right)
@@ -421,7 +423,7 @@ test("standby poster is clean and controls auto-hide", function()
     check(app.state.keys_visible == false, "card should use the full panel")
     check(app.state.timer_ms == 1000, "first hint should arm the auto-hide timer")
     app.call("on_draw")
-    check(app.has_text(app.state.ops, "修改信息")
+    check(app.has_text(app.state.ops, "设置")
         and app.has_text(app.state.ops, "设为壁纸"),
         "first launch should briefly show the control tray")
 
@@ -429,7 +431,7 @@ test("standby poster is clean and controls auto-hide", function()
     app.call("on_timer")
     check(app.state.timer_ms == 0, "auto-hide should stop the timer")
     local clean_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
-    check(not app.has_text(clean_ops, "修改信息")
+    check(not app.has_text(clean_ops, "设置")
         and not app.has_text(clean_ops, "设为壁纸"),
         "standby poster must not contain controls")
     check(app.has_text(clean_ops, "扫码联系"), "standby poster should stay visible")
@@ -437,7 +439,7 @@ test("standby poster is clean and controls auto-hide", function()
     app.call("on_touch", "up", 10, 10)
     check(app.state.timer_ms == 1000, "tap should show controls for fifteen seconds")
     local open_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
-    check(app.has_text(open_ops, "修改信息") and app.has_text(open_ops, "设为壁纸"),
+    check(app.has_text(open_ops, "设置") and app.has_text(open_ops, "设为壁纸"),
         "tap should reveal the tray")
 
     app.call("on_touch", "up", 260, 1110)
@@ -615,7 +617,7 @@ test("wallpaper capture uses full panel and pixelpad flow", function()
     check(#app.state.toasts == 0,
         "wallpaper preparation must not add an overlay before capture")
     local clean_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
-    check(not app.has_text(clean_ops, "修改信息")
+    check(not app.has_text(clean_ops, "设置")
         and not app.has_text(clean_ops, "设为壁纸"),
         "the screen must be clean before the capture timer fires")
 
@@ -626,7 +628,7 @@ test("wallpaper capture uses full panel and pixelpad flow", function()
     local capture = app.state.captures[1]
     check(capture.options.activate == true and capture.options.clear_overlay == true,
         "lock.capture options should match Pixel Pad")
-    check(not app.has_text(capture.ops, "修改信息")
+    check(not app.has_text(capture.ops, "设置")
         and not app.has_text(capture.ops, "设为壁纸"),
         "lock poster must not contain controls")
     check(app.has_text(capture.ops, "扫码联系")
@@ -635,7 +637,7 @@ test("wallpaper capture uses full panel and pixelpad flow", function()
     check(app.has_text(capture.ops, "沪A·12345") and app.has_text(capture.ops, "张先生"),
         "portrait lock poster should include plate and label")
     local normal_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
-    check(not app.has_text(normal_ops, "修改信息")
+    check(not app.has_text(normal_ops, "设置")
         and not app.has_text(normal_ops, "设为壁纸"),
         "normal standby should be redrawn without controls after capture")
     check(app.state.toasts[#app.state.toasts] == "已设为锁屏壁纸",
@@ -645,6 +647,141 @@ test("wallpaper capture uses full panel and pixelpad flow", function()
     check(app.state.keys_visible == false, "capture must keep the full-panel layout")
     app.call("on_exit")
     check(app.state.keys_visible == true, "exit should restore system keys")
+end)
+
+test("auto-sleep uses doze, pauses on interaction and exits on power wake", function()
+    local app = make_app({
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}'},
+    })
+    app.call("on_init")
+    app.state.millis = 7000
+    app.call("on_timer")
+    check(app.state.timer_ms == 0, "standby without auto-sleep keeps no timer")
+    check(app.state.keep_awake == true and app.state.doze == false,
+        "standby keeps always-awake until auto-sleep is enabled")
+
+    app.call("on_touch", "up", 10, 10)
+    app.call("on_touch", "up", 260, 1110)
+    check(app.has_text(app.state.ops, "设置停车牌"), "modify opens settings")
+    check(app.has_text(app.state.ops, "自动休眠")
+        and app.has_text(app.state.ops, "空闲约 15 秒后进入浅睡"),
+        "settings includes the auto-sleep card")
+    check(app.has_text(app.state.ops, "触摸或物理键暂停，按电源键唤醒并退出休眠"),
+        "settings explains touch, key and power interactions")
+    check(app.has_text(app.state.ops, "插着电源时不会进入休眠"),
+        "settings explains charging behavior")
+    check(app.has_text(app.state.ops, "未开启"), "auto-sleep starts disabled")
+    check(app.has_text(app.state.ops, "浅睡时屏幕仍保留停车牌"),
+        "settings notes that the poster stays visible")
+
+    app.call("on_touch", "up", 342, 964)
+    check(app.state.timer_ms == 3600000, "auto-sleep arms the hourly sleep timer")
+    check(app.state.doze == true, "auto-sleep enables doze")
+    check(app.state.keep_awake == false, "auto-sleep releases keep_awake")
+    check(app.state.keys_visible == false, "auto-sleep keeps the full-screen canvas")
+    check(app.state.toasts[#app.state.toasts] == "已开启自动休眠",
+        "enabling auto-sleep confirms once")
+    local card_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
+    check(app.has_text(card_ops, "扫码联系")
+        and not app.has_text(card_ops, "设置")
+        and not app.has_text(card_ops, "设为壁纸"),
+        "enabling auto-sleep returns to the clean poster")
+
+    app.call("on_touch", "up", 10, 10)
+    check(app.state.doze == false and app.state.keep_awake == true,
+        "touch pauses doze while controls are visible")
+    check(app.state.timer_ms == 1000, "controls timer replaces the sleep timer")
+    local tray_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
+    check(app.has_text(tray_ops, "设为壁纸"),
+        "auto-sleep keeps the set-wallpaper action")
+    app.call("on_touch", "up", 10, 10)
+    check(app.state.doze == true and app.state.keep_awake == false,
+        "hiding controls resumes doze")
+    check(app.state.timer_ms == 3600000, "resuming doze restores the sleep timer")
+
+    app.state.millis = 7000
+    app.call("on_timer")
+    check(app.state.doze == true and app.state.timer_ms == 3600000,
+        "sleep timer re-arms doze without a screen refresh")
+
+    app.call("on_wake")
+    check(app.state.doze == false and app.state.keep_awake == true,
+        "power wake disables doze and restores keep_awake")
+    check(app.state.timer_ms == 1000, "power wake shows the short control hint")
+    local wake_ops = copy_ops(app.state.ops, last_clear_index(app.state.ops))
+    check(app.has_text(wake_ops, "设置") and app.has_text(wake_ops, "设为壁纸"),
+        "power wake restores controls on the same card")
+    check(app.state.flushes[#app.state.flushes].mode == "page",
+        "power wake repaints the card")
+    app.state.millis = 14000
+    app.call("on_timer")
+    check(app.state.timer_ms == 0 and app.state.keep_awake == true
+        and app.state.doze == false,
+        "power wake exits auto-sleep instead of sleeping again")
+    app.call("on_exit")
+    check(app.state.keys_visible == true, "exit after auto-sleep restores system keys")
+end)
+
+test("auto-sleep can be cancelled from settings before doze starts", function()
+    local settings = make_app({
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}'},
+    })
+    settings.call("on_init")
+    settings.state.millis = 7000
+    settings.call("on_timer")
+    settings.call("on_touch", "up", 10, 10)
+    settings.call("on_touch", "up", 260, 1110)
+    settings.call("on_touch", "up", 342, 964)
+    check(settings.state.doze, "auto-sleep is enabled")
+    settings.call("on_touch", "up", 10, 10)
+    settings.call("on_touch", "up", 260, 1110)
+    check(settings.has_text(settings.state.ops, "已开启"),
+        "settings reflects the enabled sleep state")
+    check(settings.has_text(settings.state.ops, "再次点击下方按钮可关闭"),
+        "settings explains how to cancel before sleep")
+    check(settings.has_text(settings.state.ops, "已开启休眠"),
+        "settings action switches to enabled label")
+    check(settings.state.doze == false and settings.state.keep_awake == true,
+        "opening settings pauses doze")
+    settings.call("on_touch", "up", 342, 964)
+    check(settings.state.doze == false and settings.state.keep_awake == true,
+        "cancelling auto-sleep restores normal operation")
+    check(settings.state.timer_ms == 0, "cancelling auto-sleep stops its timer")
+    check(settings.has_text(settings.state.ops, "未开启")
+        and settings.has_text(settings.state.ops, "自动休眠"),
+        "settings reflects the cancelled state")
+    check(settings.state.toasts[#settings.state.toasts] == "已关闭自动休眠",
+        "cancelling auto-sleep confirms once")
+    settings.call("on_exit")
+end)
+
+test("wallpaper capture pauses auto-sleep and resumes it afterwards", function()
+    local app = make_app({
+        store = {["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}'},
+    })
+    app.call("on_init")
+    app.state.millis = 7000
+    app.call("on_timer")
+    app.call("on_touch", "up", 10, 10)
+    app.call("on_touch", "up", 260, 1110)
+    app.call("on_touch", "up", 342, 964)
+    check(app.state.doze and app.state.timer_ms == 3600000,
+        "auto-sleep is active before wallpaper capture")
+    app.call("on_key", 2)
+    app.call("on_key", 2)
+    check(app.state.doze == false and app.state.keep_awake == true,
+        "wallpaper preparation pauses auto-sleep")
+    check(app.state.timer_ms == 1200, "capture timer replaces the sleep timer")
+    check(#app.state.captures == 0, "capture waits for the clean poster")
+    app.state.millis = 20000
+    app.call("on_timer")
+    check(#app.state.captures == 1, "wallpaper capture completes")
+    check(app.state.toasts[#app.state.toasts] == "已设为锁屏壁纸",
+        "wallpaper capture still reports success")
+    check(app.state.doze == true and app.state.keep_awake == false,
+        "auto-sleep resumes after wallpaper capture")
+    check(app.state.timer_ms == 3600000, "sleep timer resumes after capture")
+    app.call("on_exit")
 end)
 
 test("landscape keys keep physical left/right semantics", function()
@@ -679,7 +816,7 @@ test("landscape keys keep physical left/right semantics", function()
         and right_app.has_text(poster, "联系")
         and right_app.has_text(poster, "挪车"),
         "landscape lock poster should use the full poster composition")
-    check(not right_app.has_text(poster, "修改信息")
+    check(not right_app.has_text(poster, "设置")
         and not right_app.has_text(poster, "设为壁纸"),
         "landscape lock poster must not contain controls")
 end)
@@ -753,6 +890,29 @@ test("four viewports reject non-integers and stay in bounds", function()
             viewport.panel_width > viewport.panel_height and 200 or 390
         )
         check_bounds(plate_picker)
+
+        local configured_edit = make_app({
+            panel_width = viewport.panel_width,
+            panel_height = viewport.panel_height,
+            keys_visible = viewport.keys_visible,
+            store = {
+                ["config.json"] = '{"version":2,"phone":"13800000001","label":"张先生","plate":"沪A12345"}',
+            },
+        })
+        configured_edit.call("on_init")
+        configured_edit.set_size(viewport.panel_width, viewport.panel_height)
+        configured_edit.call("on_draw")
+        configured_edit.call(
+            "on_touch",
+            "up",
+            viewport.panel_width > viewport.panel_height and 674 or 260,
+            viewport.panel_width > viewport.panel_height and 590 or 1110
+        )
+        configured_edit.state.ops = {}
+        configured_edit.call("on_draw")
+        check(configured_edit.has_text(configured_edit.state.ops, "自动休眠"),
+            "configured edit should include the auto-sleep card")
+        check_bounds(configured_edit)
     end
 end)
 

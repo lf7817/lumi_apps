@@ -622,6 +622,62 @@ def check_simulator():
         ):
             fail("exit did not restore keep_awake and system keys")
 
+        sleep_setup = [
+            {"cmd": "timer", "now_ms": 6000},
+            {"cmd": "touch", "ev": "up", "x": 10, "y": 10},
+            {"cmd": "touch", "ev": "up", "x": 260, "y": 1110},
+        ]
+        settings_objects = run_simulator(data_dir, sleep_setup)
+        check_text_fit(settings_objects, "auto-sleep settings")
+        settings_texts = [
+            item.get("text")
+            for item in settings_objects
+            if item.get("op") == "text"
+        ]
+        for required in (
+            "自动休眠",
+            "空闲约 15 秒后进入浅睡",
+            "触摸或物理键暂停，按电源键唤醒并退出休眠",
+            "插着电源时不会进入休眠",
+            "浅睡时屏幕仍保留停车牌",
+        ):
+            if required not in settings_texts:
+                fail(f"parking settings missing auto-sleep copy: {required}")
+
+        sleep_objects = run_simulator(
+            data_dir,
+            sleep_setup + [{"cmd": "touch", "ev": "up", "x": 342, "y": 964}],
+        )
+        sleep_states = [
+            item for item in sleep_objects if item.get("type") == "state"
+        ]
+        if not any(
+            item.get("keep_awake") is False
+            and item.get("timer_ms") == 3600000
+            and item.get("keys_visible") is False
+            for item in sleep_states
+        ):
+            fail("auto-sleep did not request light sleep and arm its timer")
+
+        wake_objects = run_simulator(
+            data_dir,
+            sleep_setup
+            + [
+                {"cmd": "touch", "ev": "up", "x": 342, "y": 964},
+                {"cmd": "wake"},
+            ],
+        )
+        wake_states = [
+            item for item in wake_objects if item.get("type") == "state"
+        ]
+        if not any(
+            item.get("keep_awake") is True
+            and item.get("timer_ms") == 1000
+            and item.get("keys_visible") is False
+            for item in wake_states
+        ):
+            fail("power wake did not exit auto-sleep and restore the controls hint")
+
         landscape_dir = Path(directory) / "landscape"
         landscape_dir.mkdir()
         (landscape_dir / "config.json").write_text(

@@ -38,10 +38,14 @@ local keys_were_visible = true
 local controls_open = false
 local controls_expire_at = 0
 local controls_timer_running = false
+local auto_sleep = false
+local sleep_timer_running = false
 local CONTROLS_IDLE_MS = 15000
 local FIRST_HINT_MS = 5000
 local CAPTURE_DELAY_MS = 1200
+local SLEEP_TICK_MS = 3600000
 local present
+local toggle_auto_sleep
 
 local function round(value)
     return math.floor(value + 0.5)
@@ -195,34 +199,87 @@ local function fit_size(value, max_width, start_size, minimum_size)
     return size
 end
 
-local function stop_controls_timer()
-    if controls_timer_running and sys.set_timer then
+local function set_keep_awake(enabled)
+    if sys.keep_awake then
+        pcall(sys.keep_awake, enabled == true)
+    end
+end
+
+local function set_doze(enabled)
+    if sys.doze then
+        pcall(sys.doze, enabled == true)
+    end
+end
+
+local function stop_all_timers()
+    if (controls_timer_running or lock_timer_running or sleep_timer_running)
+        and sys.set_timer then
         pcall(sys.set_timer, 0)
     end
     controls_timer_running = false
+    lock_timer_running = false
+    sleep_timer_running = false
 end
 
-local function stop_lock_timer()
-    if lock_timer_running and sys.set_timer then
-        pcall(sys.set_timer, 0)
+local function arm_timer(milliseconds, kind)
+    stop_all_timers()
+    if not sys.set_timer then
+        return false
     end
-    lock_timer_running = false
+    local called, result = pcall(sys.set_timer, milliseconds)
+    if not (called and result ~= false) then
+        return false
+    end
+    if kind == "lock" then
+        lock_timer_running = true
+    elseif kind == "sleep" then
+        sleep_timer_running = true
+    else
+        controls_timer_running = true
+    end
+    return true
+end
+
+local function sync_power()
+    if pending_lock or lock_capture_ready then
+        set_doze(false)
+        set_keep_awake(true)
+        return
+    end
+    if controls_open then
+        set_doze(false)
+        set_keep_awake(true)
+        if not controls_timer_running then
+            arm_timer(1000, "controls")
+        end
+        return
+    end
+    if auto_sleep and screen == "card" and sys.doze then
+        set_doze(false)
+        if arm_timer(SLEEP_TICK_MS, "sleep") then
+            set_keep_awake(false)
+            set_doze(true)
+        else
+            set_keep_awake(true)
+            set_doze(false)
+        end
+        return
+    end
+    set_doze(false)
+    stop_all_timers()
+    set_keep_awake(true)
 end
 
 local function hide_controls()
     controls_open = false
-    stop_controls_timer()
+    stop_all_timers()
 end
 
 local function show_controls(duration)
     controls_open = true
     local now = sys.millis and sys.millis() or 0
     controls_expire_at = now + (duration or CONTROLS_IDLE_MS)
-    controls_timer_running = false
-    if sys.set_timer then
-        local called, result = pcall(sys.set_timer, 1000)
-        controls_timer_running = called and result ~= false
-    end
+    sync_power()
 end
 
 local function request_wallpaper()
@@ -240,16 +297,14 @@ local function request_wallpaper()
     hide_controls()
     pending_lock = true
     lock_capture_ready = false
+    set_doze(false)
+    set_keep_awake(true)
     present("full")
-    lock_timer_running = false
-    if sys.set_timer then
-        local called, result = pcall(sys.set_timer, CAPTURE_DELAY_MS)
-        lock_timer_running = called and result ~= false
-    end
-    if not lock_timer_running then
+    if not arm_timer(CAPTURE_DELAY_MS, "lock") then
         pending_lock = false
         lock_capture_ready = true
         present("page")
+        sync_power()
     end
 end
 
@@ -258,6 +313,7 @@ local update_keys
 local function open_edit()
     hide_controls()
     screen = "edit"
+    sync_power()
     update_keys()
     present("page")
 end
@@ -273,6 +329,7 @@ local function clear_ghosting()
     end
     present("full")
     toast("已清除残影")
+    sync_power()
 end
 
 local function draw_edit_icon(x, y, color)
@@ -322,7 +379,7 @@ local function draw_control_tray(width, height)
     local item_width = math.floor((tray_width - padding * 2) / 4)
     local actions = {
         {icon = "back", label = "退出", fn = exit_app},
-        {icon = "edit", label = "修改信息", fn = open_edit},
+        {icon = "edit", label = "设置", fn = open_edit},
         {icon = "lock", label = "设为壁纸", fn = request_wallpaper, primary = true},
         {icon = "refresh", label = "清除残影", fn = clear_ghosting},
     }
@@ -472,6 +529,7 @@ local function cancel_label_picker()
     screen = "edit"
     update_keys()
     present("page")
+    sync_power()
 end
 
 local function finish_label_choice(name)
@@ -487,6 +545,7 @@ local function edit_label()
     hide_controls()
     screen = "label"
     picker_title = config.label:sub(-6) == "女士" and "女士" or "先生"
+    sync_power()
     update_keys()
     present("page")
 end
@@ -520,6 +579,7 @@ local function cancel_plate_picker()
     screen = "edit"
     update_keys()
     present("page")
+    sync_power()
 end
 
 local function clear_plate_choice()
@@ -536,6 +596,7 @@ local function edit_plate()
     screen = "plate"
     local province = split_plate(config.plate)
     plate_province = province or "京"
+    sync_power()
     update_keys()
     present("page")
 end
@@ -699,6 +760,145 @@ local function draw_setup_info_portrait(x, y, width)
     ctext(x + 26, y + 106, "03  显示你的车牌、称呼与完整号码", 17, false, G.INK, 0, width - 52)
 end
 
+local function draw_sleep_state_pill(right, y, height, size)
+    local state_text = auto_sleep and "已开启" or "未开启"
+    local pill_width = math.ceil(gfx.text_w(state_text, size, true)) + 24
+    local x = right - pill_width
+    if auto_sleep then
+        crrect(x, y, pill_width, height, height * 0.5, G.INK)
+    else
+        crrect(x, y, pill_width, height, height * 0.5, G.PAPER)
+        cring(x, y, pill_width, height, height * 0.5, 2, G.LINE)
+    end
+    ctext(
+        x + pill_width * 0.5,
+        y + (height - size * 1.15) * 0.5,
+        state_text,
+        size,
+        true,
+        auto_sleep and G.PAPER or G.MUTED,
+        1,
+        pill_width - 8
+    )
+    return pill_width
+end
+
+local function draw_sleep_button(x, y, width, height, label_size)
+    if auto_sleep then
+        crrect(x, y, width, height, 16, G.PAPER)
+        cring(x, y, width, height, 16, 2, G.INK)
+    else
+        crrect(x, y, width, height, 16, G.INK)
+    end
+    ctext(
+        x + width * 0.5,
+        y + (height - label_size * 1.15) * 0.5,
+        auto_sleep and "已开启休眠" or "自动休眠",
+        label_size,
+        true,
+        auto_sleep and G.INK or G.PAPER,
+        1,
+        width - 16
+    )
+    add_hit(x, y, width, height, toggle_auto_sleep)
+end
+
+local function draw_sleep_card_portrait(x, y, width, height)
+    crrect(x, y, width, height, 24, G.SURFACE)
+    cring(x, y, width, height, 24, 2, G.LINE)
+    local pad = 20
+    local ix = x + pad
+    local inner_width = width - pad * 2
+    local top = y + 14
+
+    gfx.icon("moon", ix, top, 24, 2, G.INK)
+    ctext(ix + 32, top + (24 - 22 * 1.15) * 0.5, "自动休眠", 22, true, G.INK, 0, 180)
+    local state_size = 15
+    local pill_height = 26
+    draw_sleep_state_pill(
+        x + width - pad,
+        top,
+        pill_height,
+        state_size
+    )
+
+    ctext(ix, y + 48, "空闲约 15 秒后进入浅睡", 21, true, G.INK, 0, inner_width)
+    ctext(
+        ix,
+        y + 76,
+        "触摸或物理键暂停，按电源键唤醒并退出休眠",
+        15,
+        false,
+        G.MUTED,
+        0,
+        inner_width
+    )
+    local second_note = auto_sleep
+        and "再次点击下方按钮可关闭"
+        or "浅睡时屏幕仍保留停车牌"
+    gfx.circle(ix + 4, y + 110, 4, G.INK)
+    ctext(ix + 16, y + 102, "插着电源时不会进入休眠", 15, false, G.MUTED, 0, inner_width - 16)
+    gfx.circle(ix + 4, y + 130, 4, G.INK)
+    ctext(ix + 16, y + 122, second_note, 15, false, G.MUTED, 0, inner_width - 16)
+
+    local button_height = 48
+    draw_sleep_button(
+        ix,
+        y + height - 16 - button_height,
+        inner_width,
+        button_height,
+        21
+    )
+end
+
+local function draw_sleep_card_landscape(x, y, width, height)
+    crrect(x, y, width, height, 22, G.SURFACE)
+    cring(x, y, width, height, 22, 2, G.LINE)
+    local pad = 18
+    local button_width = 196
+    local button_height = 54
+    local left_width = width - pad * 2 - button_width - 18
+    local ix = x + pad
+
+    gfx.icon("moon", ix, y + 14, 22, 2, G.INK)
+    ctext(ix + 30, y + 14 + (22 - 22 * 1.15) * 0.5, "自动休眠", 22, true, G.INK, 0, left_width - 120)
+    local state_size = 14
+    local pill_height = 24
+    draw_sleep_state_pill(
+        ix + left_width,
+        y + 13,
+        pill_height,
+        state_size
+    )
+
+    ctext(ix, y + 44, "空闲约 15 秒后进入浅睡", 20, true, G.INK, 0, left_width)
+    ctext(
+        ix,
+        y + 70,
+        "触摸或物理键暂停，按电源键唤醒并退出休眠",
+        15,
+        false,
+        G.MUTED,
+        0,
+        left_width
+    )
+    local second_note = auto_sleep
+        and "再次点击下方按钮可关闭"
+        or "浅睡时屏幕仍保留停车牌"
+    gfx.circle(ix + 4, y + 111, 4, G.INK)
+    ctext(ix + 16, y + 103, "插着电源时不会进入休眠", 15, false, G.MUTED, 0, left_width - 16)
+    gfx.circle(ix + 4, y + 131, 4, G.INK)
+    ctext(ix + 16, y + 123, second_note, 15, false, G.MUTED, 0, left_width - 16)
+
+    draw_sleep_button(
+        x + width - pad - button_width,
+        y + (height - button_height) * 0.5,
+        button_width,
+        button_height,
+        21
+    )
+end
+
 local function draw_edit(width, height)
     gfx.clear(G.PAPER)
     local phone_value = config.phone ~= "" and config.phone or "点击填写联系电话"
@@ -749,6 +949,10 @@ local function draw_edit(width, height)
         ctext(content_x, 366, "点选中文称呼；也可输入拼音、英文或数字。", 15, false, G.MUTED, 0, content_width)
         add_hit(content_x, 292, content_width, 74, edit_label)
 
+        if has_valid_phone() and qr_url then
+            draw_sleep_card_landscape(content_x, 392, content_width, 156)
+        end
+
         draw_primary_action(
             content_x,
             height - 32 - 76,
@@ -787,6 +991,9 @@ local function draw_edit(width, height)
         add_hit(40, 498, width - 80, 80, edit_label)
 
         draw_setup_info_portrait(40, 616, width - 80)
+        if has_valid_phone() and qr_url then
+            draw_sleep_card_portrait(40, 784, width - 80, 220)
+        end
 
         local cancel_y = height - 54 - 24
         local primary_y = cancel_y - 22 - 94
@@ -1017,25 +1224,23 @@ function on_init()
     end
     load_config()
     rebuild_qr()
-    if sys.keep_awake then
-        pcall(sys.keep_awake, true)
-    end
-    if sys.doze then
-        pcall(sys.doze, false)
-    end
+    auto_sleep = false
+    controls_open = false
+    pending_lock = false
+    lock_capture_ready = false
     if has_valid_phone() and qr_url then
         screen = "card"
         show_controls(FIRST_HINT_MS)
     else
         screen = "edit"
-        controls_open = false
+        sync_power()
     end
     update_keys()
 end
 
 function on_exit()
+    auto_sleep = false
     hide_controls()
-    stop_lock_timer()
     pending_lock = false
     lock_capture_ready = false
     if save_dirty then
@@ -1047,12 +1252,8 @@ function on_exit()
     if sys.keys_visible then
         pcall(sys.keys_visible, keys_were_visible)
     end
-    if sys.doze then
-        pcall(sys.doze, false)
-    end
-    if sys.keep_awake then
-        pcall(sys.keep_awake, false)
-    end
+    set_doze(false)
+    set_keep_awake(false)
 end
 
 local function render_current()
@@ -1102,16 +1303,73 @@ present = function(mode)
     gfx.flush(mode or "page")
 end
 
+local function enable_auto_sleep()
+    if auto_sleep then
+        return
+    end
+    if not has_valid_phone() or not qr_url then
+        toast("请先完成停车码设置")
+        return
+    end
+    if not sys.doze or not sys.set_timer then
+        toast("此固件不支持自动休眠")
+        return
+    end
+    auto_sleep = true
+    hide_controls()
+    screen = "card"
+    update_keys()
+    sync_power()
+    if not sleep_timer_running then
+        auto_sleep = false
+        stop_all_timers()
+        set_doze(false)
+        set_keep_awake(true)
+        toast("此固件不支持自动休眠")
+        return
+    end
+    present("full")
+    toast("已开启自动休眠")
+end
+
+local function cancel_auto_sleep()
+    if not auto_sleep then
+        return
+    end
+    auto_sleep = false
+    stop_all_timers()
+    set_doze(false)
+    set_keep_awake(true)
+    update_keys()
+    present("page")
+    toast("已关闭自动休眠")
+end
+
+toggle_auto_sleep = function()
+    if auto_sleep then
+        cancel_auto_sleep()
+    else
+        enable_auto_sleep()
+    end
+end
+
 function on_wake()
-    if sys.keep_awake then
-        pcall(sys.keep_awake, true)
+    auto_sleep = false
+    if sys.keys_visible then
+        pcall(sys.keys_visible, false)
     end
-    if sys.doze then
-        pcall(sys.doze, false)
+    set_doze(false)
+    set_keep_awake(true)
+    if not pending_lock and not lock_capture_ready then
+        stop_all_timers()
+        if screen == "card" then
+            show_controls(FIRST_HINT_MS)
+        else
+            controls_open = false
+            sync_power()
+        end
     end
-    if screen == "card" and not pending_lock and not lock_capture_ready then
-        show_controls(FIRST_HINT_MS)
-    end
+    update_keys()
     present("page")
 end
 
@@ -1141,6 +1399,7 @@ function on_touch(event, x, y)
             end
             hide_controls()
             present("page")
+            sync_power()
         else
             show_controls(CONTROLS_IDLE_MS)
             present("page")
@@ -1200,6 +1459,7 @@ function on_key(key)
             if controls_open then
                 hide_controls()
                 present("page")
+                sync_power()
             else
                 exit_app()
             end
@@ -1235,18 +1495,25 @@ end
 
 function on_timer()
     if pending_lock and not lock_capture_ready then
-        stop_lock_timer()
+        stop_all_timers()
         lock_capture_ready = true
         present("page")
+        sync_power()
         return
     end
-    if screen ~= "card" or not controls_open then
+    if controls_open then
+        local now = sys.millis and sys.millis() or 0
+        if now >= controls_expire_at then
+            hide_controls()
+            present("page")
+            sync_power()
+        end
         return
     end
-    local now = sys.millis and sys.millis() or 0
-    if now >= controls_expire_at then
-        hide_controls()
-        present("page")
+    if sleep_timer_running and auto_sleep then
+        set_doze(false)
+        sync_power()
+        return
     end
 end
 

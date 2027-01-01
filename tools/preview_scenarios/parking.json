@@ -38,6 +38,52 @@
           "now_ms": 6000
         }
       ]
+    },
+    {
+      "name": "竖版 · 设置 · 自动休眠",
+      "orientation": "portrait",
+      "commands": [
+        {
+          "cmd": "timer",
+          "timer_id": 0,
+          "now_ms": 6000
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 10,
+          "y": 10
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 260,
+          "y": 1110
+        }
+      ]
+    },
+    {
+      "name": "横版 · 设置 · 自动休眠",
+      "orientation": "landscape",
+      "commands": [
+        {
+          "cmd": "timer",
+          "timer_id": 0,
+          "now_ms": 6000
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 10,
+          "y": 10
+        },
+        {
+          "cmd": "touch",
+          "ev": "up",
+          "x": 674,
+          "y": 590
+        }
+      ]
     }
   ]
 }
